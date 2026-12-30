@@ -11,6 +11,7 @@ import {
   SLICE_FROM,
   shareText,
 } from '@/lib/agent-controller/knowledge-circle';
+import { type Writer, writerOf } from '@/lib/agent-controller/knowledge-pages';
 import type { MonitorStatus } from '@/lib/agent-controller/use-agent-monitor';
 import { cn } from '@/lib/utils';
 
@@ -18,15 +19,6 @@ const WIDTH = 1000;
 const HEIGHT = 770;
 /** The agent's part of the middle. */
 const AGENT = 54;
-
-/** Who wrote a page last: an agent by its id, a person, or a folder the pages came from. */
-export type Writer = { kind: 'agent'; id: string } | { kind: 'person' | 'source' };
-
-/** Mastra writes authors as `agent:<id>`, `user:<id>`, `sync:<source>` or `host`. */
-export function writerOf(author: string): Writer {
-  if (author.startsWith('agent:')) return { kind: 'agent', id: author.slice('agent:'.length) };
-  return { kind: author.startsWith('user:') ? 'person' : 'source' };
-}
 
 /** What a mark shows inside, besides its color: eyes, a person, or lines of text. */
 const WRITER_MARK = {
@@ -137,12 +129,14 @@ function OpenLine({ mark, still }: { mark: CircleMark; still: boolean }) {
 /**
  * The knowledge map's Circle (bead mastra-chat-kit-m7r.4): the agent in the middle, the
  * pages it opened most recently closest, one slice per topic. Tab reaches the marks, the
- * arrow keys move between them, Enter or a click keeps a page's card open.
+ * arrow keys move between them, Enter or a click selects one and Escape lets go of it.
  */
 export function KnowledgeCircle({
   circle,
   agent,
   openId,
+  selectedId,
+  onSelect,
   still,
   describe,
 }: {
@@ -150,19 +144,20 @@ export function KnowledgeCircle({
   agent: { id: string; name: string; status: MonitorStatus; tool?: string | undefined };
   /** The page the agent has open now. */
   openId: string | undefined;
+  selectedId: string | undefined;
+  onSelect: (id: string | undefined) => void;
   still: boolean;
   /** A page's lines under its name, on its card and in its accessible name. */
   describe: (mark: CircleMark) => string[];
 }) {
-  const [picked, setPicked] = useState<string>();
   const [near, setNear] = useState<string>();
   const svg = useRef<SVGSVGElement>(null);
   const { marks, topics } = circle;
   const find = (id: string | undefined) => marks.find((m) => m.page.id === id);
-  const card = find(near) ?? find(picked);
+  const card = find(near);
   const open = find(openId);
   // One mark is in the Tab order; the arrow keys reach the others.
-  const tabStop = (find(picked) ?? open ?? marks[0])?.page.id;
+  const tabStop = (find(selectedId) ?? open ?? marks[0])?.page.id;
 
   const onKeyDown = (e: KeyboardEvent, index: number, id: string) => {
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
@@ -172,9 +167,9 @@ export function KnowledgeCircle({
       svg.current?.querySelector<SVGGElement>(`[data-page-id="${next}"]`)?.focus();
     } else if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
-      setPicked(id);
+      onSelect(id);
     } else if (e.key === 'Escape') {
-      setPicked(undefined);
+      onSelect(undefined);
       setNear(undefined);
     }
   };
@@ -237,13 +232,13 @@ export function KnowledgeCircle({
                 key={page.id}
                 role="button"
                 tabIndex={page.id === tabStop ? 0 : -1}
-                aria-pressed={page.id === picked}
+                aria-pressed={page.id === selectedId}
                 aria-label={[page.name, ...describe(mark)].join('. ')}
                 data-page-id={page.id}
                 data-ring={RINGS[mark.ring]?.name}
                 className="group cursor-pointer outline-none transition-transform duration-700 motion-reduce:transition-none"
                 style={{ transform: `translate(${mark.x}px, ${mark.y}px)` }}
-                onClick={() => setPicked(page.id === picked ? undefined : page.id)}
+                onClick={() => onSelect(page.id === selectedId ? undefined : page.id)}
                 onKeyDown={(e) => onKeyDown(e, i, page.id)}
                 onMouseEnter={() => setNear(page.id)}
                 onMouseLeave={() => setNear(undefined)}
@@ -257,7 +252,7 @@ export function KnowledgeCircle({
                   strokeWidth={2}
                   className={cn(
                     'stroke-foreground opacity-0 group-hover:opacity-70 group-focus-visible:opacity-100',
-                    (page.id === picked || page.id === openId) && 'opacity-100',
+                    (page.id === selectedId || page.id === openId) && 'opacity-100',
                   )}
                 />
               </g>

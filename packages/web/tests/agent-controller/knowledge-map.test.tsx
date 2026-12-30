@@ -127,7 +127,7 @@ describe('KnowledgeMap', () => {
     expect(screen.getByText(/No pages yet\. Agents fill this map as they work/)).toBeVisible();
   });
 
-  it('is usable by keyboard: one Tab stop, arrows between pages, Enter keeps the card', () => {
+  it('is usable by keyboard: one Tab stop, arrows between pages, Enter opens, Escape closes', () => {
     openMap(PAGES);
     const drawing = screen.getByRole('group', { name: 'Pages around Chat' });
     const marks = within(drawing).getAllByRole('button');
@@ -135,12 +135,104 @@ describe('KnowledgeMap', () => {
     act(() => marks[0]?.focus());
     fireEvent.keyDown(marks[0] as Element, { key: 'ArrowRight' });
     expect(marks[1]).toHaveFocus();
-    fireEvent.keyDown(marks[1] as Element, { key: 'Enter' });
-    act(() => marks[1]?.blur());
     expect(screen.getByTestId('page-card')).toHaveTextContent(
       /marketmarketChat never opened itWritten by a person/,
     );
+    fireEvent.keyDown(marks[1] as Element, { key: 'Enter' });
+    expect(screen.getByRole('complementary', { name: 'Page: market' })).toBeInTheDocument();
     fireEvent.keyDown(marks[1] as Element, { key: 'Escape' });
-    expect(screen.queryByTestId('page-card')).toBeNull();
+    expect(screen.queryByRole('complementary')).toBeNull();
+  });
+});
+
+/** The page details the server answers with, by page id. */
+const DETAILS: Record<string, unknown> = {
+  guides: {
+    page: { ...PAGES[0], version: 2, body: '# guides\n\nRead [[org:x#market|the market]].' },
+    notes: [{ id: 'n1', text: 'Checked twice', by: 'agent:writer', at: now }],
+    mentions: [{ id: 'n2', text: 'See guides', by: 'user:me', at: now, pageId: 'loose' }],
+    linksTo: ['market'],
+    linkedFrom: [],
+    changes: [
+      { id: 'c2', action: 'page-updated', by: 'user:me', at: now },
+      {
+        id: 'c1',
+        action: 'page-created',
+        by: 'agent:writer',
+        at: now,
+        thread: { id: 't/1', title: 'Write the guides' },
+      },
+    ],
+    opens: [],
+  },
+};
+
+describe('page details', () => {
+  const panel = () => screen.getByRole('complementary');
+  beforeEach(() => {
+    const others = globalThis.fetch;
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+      const id = String(url).match(/knowledge\/pages\/(.+)$/)?.[1];
+      if (!id) return others(url, init);
+      return Promise.resolve(
+        DETAILS[id] ? Response.json(DETAILS[id]) : new Response('', { status: 404 }),
+      );
+    });
+  });
+
+  it('opens from a mark, with each change by who made it and its conversation', async () => {
+    openMap(PAGES.map((p) => (p.id === 'market' ? { ...p, path: 'market' } : p)));
+    fireEvent.click(mark('guides'));
+    const changes = await within(panel()).findByRole('region', { name: 'Changes' });
+    const [byPerson, byAgent] = within(changes).getAllByRole('listitem');
+    expect(byPerson).toHaveTextContent(/^A person changed the page/);
+    expect(within(byPerson as HTMLElement).queryByRole('link')).toBeNull();
+    expect(byAgent).toHaveTextContent(/^Writer wrote the page/);
+    expect(within(byAgent as HTMLElement).getByRole('link')).toHaveAttribute(
+      'href',
+      '/#thread=t%2F1',
+    );
+    expect(await within(panel()).findByText('Checked twice')).toBeInTheDocument();
+    expect(within(panel()).getByText('See guides')).toBeInTheDocument();
+
+    // A link in the text opens that page here.
+    fireEvent.click(await within(panel()).findByRole('link', { name: 'the market' }));
+    expect(screen.getByRole('complementary', { name: 'Page: market' })).toBeInTheDocument();
+    expect(await within(panel()).findByRole('alert')).toHaveTextContent('Could not load');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close page' }));
+    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(mark('market')).toHaveFocus();
+  });
+
+  it('filters the Circle and Groups in the same way', () => {
+    const old = 1_000;
+    openMap([
+      page('fresh', { topicId: 'fresh', updatedAt: now }),
+      page('stale', { topicId: 'fresh', updatedAt: old }),
+      page('mine', { topicId: 'fresh', updatedAt: old, updatedBy: 'user:me' }),
+      page('read', { updatedAt: old, opens: { chat: { last: now, count: 1 } } }),
+    ]);
+    const shown = () =>
+      [...document.querySelectorAll('[data-page-id]')]
+        .map((el) => el.getAttribute('data-page-id'))
+        .sort();
+    const both = (expected: string[]) => {
+      for (const view of ['Circle', 'Groups']) {
+        fireEvent.click(screen.getByRole('button', { name: view }));
+        expect(shown()).toEqual(expected);
+      }
+    };
+    both(['fresh', 'mine', 'read', 'stale']);
+    fireEvent.click(screen.getByRole('button', { name: 'Agents' }));
+    both(['fresh', 'read', 'stale']);
+    fireEvent.click(screen.getByRole('button', { name: '7 days' }));
+    both(['fresh', 'read']);
+    fireEvent.click(screen.getByRole('button', { name: 'People' }));
+    expect(screen.getByText('No pages match these filters.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Any time' }));
+    both(['mine']);
+    // Its topic keeps its name though the topic's own page is filtered out.
+    expect(screen.getByRole('heading', { name: /^fresh/ })).toBeInTheDocument();
   });
 });

@@ -94,11 +94,17 @@ function overlapScale(marks: CircleMark[]): number {
 }
 
 /**
- * The Circle for one agent. A page's angle depends only on the pages there are, so picking
- * another agent moves pages nearer or farther, never around.
+ * The Circle for one agent. A page's angle depends only on the pages shown, so picking
+ * another agent moves pages nearer or farther, never around. `all` names the topics whose
+ * own page is not shown.
  */
-export function circleOf(pages: MapPage[], agentId: string, now: number): Circle {
-  const names = new Map(pages.map((p) => [p.id, p.name]));
+export function circleOf(
+  pages: MapPage[],
+  agentId: string,
+  now: number,
+  all: MapPage[] = pages,
+): Circle {
+  const names = new Map(all.map((p) => [p.id, p.name]));
   const groups = new Map<string | undefined, MapPage[]>();
   for (const page of pages) {
     const group = groups.get(page.topicId);

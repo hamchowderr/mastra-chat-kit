@@ -1,0 +1,67 @@
+'use client';
+
+import { PageMark } from '@/components/knowledge/knowledge-circle';
+import { type Circle, RINGS, shareText } from '@/lib/agent-controller/knowledge-circle';
+import { writerOf } from '@/lib/agent-controller/knowledge-pages';
+import { cn } from '@/lib/utils';
+
+/**
+ * The map as a list (bead mastra-chat-kit-m7r.5): one block per topic with the same share as
+ * on the Circle, its most-opened pages first. The first view on a phone.
+ */
+export function KnowledgeGroups({
+  circle,
+  selectedId,
+  openId,
+  onSelect,
+}: {
+  circle: Circle;
+  selectedId: string | undefined;
+  /** The page the agent has open now. */
+  openId: string | undefined;
+  onSelect: (id: string) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-5">
+      {circle.topics.map((topic) => {
+        const marks = circle.marks
+          .filter((m) => m.page.topicId === topic.id)
+          .sort((a, b) => b.opens - a.opens);
+        return (
+          <section key={topic.id ?? 'none'} aria-label={topic.name}>
+            <h2 className="mb-2 flex items-baseline gap-2 border-b pb-1.5 font-semibold text-sm">
+              {topic.name}
+              <span className="font-normal text-xs text-zinc-600 dark:text-zinc-300">
+                {shareText(topic)} · {topic.pages} {topic.pages === 1 ? 'page' : 'pages'}
+              </span>
+            </h2>
+            <ul className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 xl:grid-cols-3">
+              {marks.map(({ page, opens, ring }) => (
+                <li key={page.id}>
+                  <button
+                    type="button"
+                    data-page-id={page.id}
+                    aria-pressed={page.id === selectedId}
+                    onClick={() => onSelect(page.id)}
+                    className={cn(
+                      'flex min-h-11 w-full items-center gap-2 rounded-lg border bg-card px-3 text-left text-card-foreground text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2',
+                      page.id === selectedId && 'border-foreground',
+                    )}
+                  >
+                    <svg aria-hidden="true" viewBox="-15 -15 30 30" className="size-6 shrink-0">
+                      <PageMark writer={writerOf(page.updatedBy)} r={13} opened={opens > 0} />
+                    </svg>
+                    <span className="min-w-0 flex-1 truncate">{page.name}</span>
+                    <span className="shrink-0 text-xs text-zinc-600 dark:text-zinc-300">
+                      {page.id === openId ? 'Open now' : opens ? RINGS[ring]?.name : 'Never'}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
