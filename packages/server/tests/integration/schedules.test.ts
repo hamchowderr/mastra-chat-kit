@@ -1,6 +1,7 @@
 import { Mastra } from '@mastra/core/mastra';
 import { InMemoryStore } from '@mastra/core/storage';
 import { afterEach, describe, expect, it } from 'vitest';
+import { createControllerRoutes } from '../../src/mastra/routes/controller';
 import {
   listSchedules,
   startSchedule,
@@ -8,6 +9,7 @@ import {
   stopSchedule,
 } from '../../src/mastra/tools/schedule';
 import { callTool } from '../helpers/call-tool';
+import { deps, find } from '../helpers/route-harness';
 
 type Schedule = {
   id: string;
@@ -134,6 +136,36 @@ describe('recurring schedules — start/stop/list tools (native mastra.schedules
     await expect(
       callTool<Schedule>(stopSchedule, { scheduleId: mine.id }, { mastra, agent: other }),
     ).rejects.toThrow(/No schedule/);
+    expect((await mastra.schedules.get(mine.id))?.status).toBe('active');
+  });
+
+  it("resumes only the user's own paused schedule (the monitor's Resume)", async () => {
+    mastra = new Mastra({ storage: new InMemoryStore() });
+    const mine = await callTool<Schedule>(
+      startSchedule,
+      { cron: FUTURE_CRON, prompt: 'Mine.' },
+      { mastra, agent },
+    );
+    await mastra.schedules.pause(mine.id);
+    const route = find(
+      createControllerRoutes(deps()),
+      '/agent-controller/schedules/:id/resume',
+      'POST',
+    );
+    const call = async (resourceId: string) => {
+      const out: { status?: number; body?: unknown } = {};
+      await route.handler({
+        json: (body: unknown, status?: number) =>
+          Object.assign(out, { body, status: status ?? 200 }),
+        req: { param: () => mine.id },
+        get: (key: string) => (key === 'mastra' ? mastra : { get: () => resourceId }),
+      });
+      return out;
+    };
+    expect((await call('r-other')).status).toBe(404);
+    expect((await mastra.schedules.get(mine.id))?.status).toBe('paused');
+    const ok = await call(agent.resourceId);
+    expect(ok.status).toBe(200);
     expect((await mastra.schedules.get(mine.id))?.status).toBe('active');
   });
 });

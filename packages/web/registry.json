@@ -167,6 +167,11 @@
           "target": "lib/agent-controller/use-agent-monitor.ts"
         },
         {
+          "path": "lib/agent-controller/monitor-extras.ts",
+          "type": "registry:lib",
+          "target": "lib/agent-controller/monitor-extras.ts"
+        },
+        {
           "path": "lib/agent-controller/tool-marks.ts",
           "type": "registry:lib",
           "target": "lib/agent-controller/tool-marks.ts"
@@ -207,6 +212,11 @@
           "target": "app/api/agent-controller/schedules/route.ts"
         },
         {
+          "path": "app/api/agent-controller/schedules/[id]/resume/route.ts",
+          "type": "registry:file",
+          "target": "app/api/agent-controller/schedules/[id]/resume/route.ts"
+        },
+        {
           "path": "app/api/agent-controller/knowledge/search/route.ts",
           "type": "registry:file",
           "target": "app/api/agent-controller/knowledge/search/route.ts"
@@ -215,6 +225,11 @@
           "path": "app/api/agent-controller/monitor/route.ts",
           "type": "registry:file",
           "target": "app/api/agent-controller/monitor/route.ts"
+        },
+        {
+          "path": "app/api/agent-controller/monitor/costs/route.ts",
+          "type": "registry:file",
+          "target": "app/api/agent-controller/monitor/costs/route.ts"
         },
         {
           "path": "app/api/agent-controller/threads/route.ts",
@@ -272,7 +287,7 @@
       "name": "chat-server",
       "type": "registry:file",
       "title": "Chat Server (AgentController route contract)",
-      "description": "The 17 Mastra endpoints the chat layer calls — threads, the AgentController stream and its approval/answer gates, what a work thread waits on, goals, observational memory, schedules, workspace and browser screencast. Register them on your own Mastra instance and supply a ChatServerDeps; nothing about this repo's agents or storage comes with it.",
+      "description": "The 19 Mastra endpoints the chat layer calls — threads, the AgentController stream and its approval/answer gates, what a work thread waits on, goals, observational memory, schedules, workspace and browser screencast. Register them on your own Mastra instance and supply a ChatServerDeps; nothing about this repo's agents or storage comes with it.",
       "dependencies": [
         "@mastra/core@1.91.0",
         "hono",

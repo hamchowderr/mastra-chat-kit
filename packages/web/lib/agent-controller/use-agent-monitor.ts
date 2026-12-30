@@ -5,7 +5,8 @@
 // titles and queued work threads, turned into one card per agent. UI-free: a skin draws it.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { type ThreadItem, useThreads } from './use-threads';
+import { toolMark } from './tool-marks';
+import { type ThreadItem, useThreads, type WorkThreadStatus } from './use-threads';
 
 /** One thread's status record, as the server sends it (server lib/agent-status.ts). */
 export type AgentStatusRecord = {
@@ -17,17 +18,43 @@ export type AgentStatusRecord = {
   runId?: string;
   waitingOn?: 'approval' | 'question';
   toolCallId?: string;
+  /** While waiting: what it asks, in one line. */
+  ask?: string;
   reason?: string;
   tool?: string;
   toolCount: number;
   helper?: string;
   lastSignalAt: number;
+  /** The thread's goal, when it has one (Mastra's objective record). */
+  goal?: {
+    objective: string;
+    status: 'active' | 'paused' | 'done';
+    runsUsed: number;
+    maxRuns?: number;
+    pausedReason?: string;
+  };
 };
+
+/** A schedule as the server lists it (server lib/schedule-view.ts), as far as the monitor needs. */
+export type MonitorSchedule = {
+  id: string;
+  status: 'active' | 'paused' | 'completed';
+  prompt: string;
+  cron: string;
+  name?: string;
+  threadId?: string;
+};
+
+/** What a Paused card has on hold, and what its Resume button resumes. */
+export type PausedWork =
+  | { kind: 'goal'; objective: string; runsUsed: number; maxRuns?: number; reason?: string }
+  | { kind: 'schedule'; scheduleId: string; name: string; cron: string };
 
 /** What a card says, in the order the epic numbers them. */
 export type MonitorStatus =
   | 'queued'
   | 'working'
+  | 'paused'
   | 'quiet'
   | 'needs-you'
   | 'done'
@@ -39,6 +66,7 @@ export type MonitorStatus =
 export const STATUS_LABEL: Record<MonitorStatus, string> = {
   queued: 'Queued',
   working: 'Working',
+  paused: 'Paused',
   quiet: 'Gone quiet',
   'needs-you': 'Waiting on you',
   done: 'Done',
@@ -55,10 +83,21 @@ const ORDER: Record<MonitorStatus, number> = {
   'no-signal': 2,
   quiet: 3,
   working: 4,
-  queued: 5,
-  stopped: 6,
-  done: 7,
-  sleeping: 8,
+  paused: 5,
+  queued: 6,
+  stopped: 7,
+  done: 8,
+  sleeping: 9,
+};
+
+/** A work thread's stored status (lib/work-threads.ts), for a thread with no live record. */
+const STORED_STATUS: Record<WorkThreadStatus, MonitorStatus> = {
+  queued: 'queued',
+  working: 'working',
+  needs_you: 'needs-you',
+  done: 'done',
+  failed: 'failed',
+  stopped: 'stopped',
 };
 
 /** Only these are announced on their own (WCAG 4.1.3, without moving focus). */
@@ -69,6 +108,8 @@ export type MonitorCard = {
   title: string;
   /** The agent's name: the specialist on a work thread, else "Chat". */
   agentName: string;
+  /** The agent's id (`chat` for the main chat): a skin picks its look by it. */
+  agentId: string;
   /** A work thread runs on its own Session (`me::work:<id>`); a main chat on `me`. */
   work: boolean;
   status: MonitorStatus;
@@ -80,6 +121,10 @@ export type MonitorCard = {
   helper?: string;
   waitingOn?: 'approval' | 'question';
   toolCallId?: string;
+  /** While waiting: what it asks, in one line (the question, or the command, URL or path). */
+  ask?: string;
+  /** For `paused`: the goal or schedule on hold. */
+  paused?: PausedWork;
 };
 
 export type MonitorSettings = {
@@ -123,15 +168,65 @@ export function cardStatus(
 
 function detailOf(record: AgentStatusRecord | undefined, thread: ThreadItem | undefined) {
   if (record?.status === 'suspended') {
-    return record.waitingOn === 'question'
-      ? 'Has a question for you. Answer it in the thread.'
-      : `Wants to use ${record.tool ?? 'a tool'}.`;
+    if (record.waitingOn === 'question') {
+      return record.ask
+        ? `Asks you: ${record.ask}`
+        : 'Has a question for you. Answer it in the thread.';
+    }
+    return approvalLine(record.tool, record.ask);
   }
   if (record?.reason && record.status !== 'running') {
     return record.reason;
   }
   if (record?.status === 'running' && record.helper) return `Working with ${record.helper}.`;
   return thread?.latest;
+}
+
+/**
+ * What an approval asks, in plain words: the tool's plain name ("running a command") and
+ * then what exactly ("pnpm run deploy --prod"), so the user can decide from the row.
+ */
+export function approvalLine(tool: string | undefined, ask: string | undefined): string {
+  const mark = toolMark(tool);
+  const what =
+    mark.kind === 'icon' && mark.icon === 'wrench'
+      ? `using ${tool ?? 'a tool'}`
+      : mark.label.charAt(0).toLowerCase() + mark.label.slice(1);
+  return ask ? `Needs your OK for ${what}: ${ask}` : `Needs your OK for ${what}.`;
+}
+
+/** Statuses a goal or schedule on hold may turn into Paused: the agent is not doing anything. */
+const AT_REST: ReadonlySet<MonitorStatus> = new Set(['done', 'stopped', 'sleeping']);
+
+/**
+ * What a thread has on hold (the Paused design, bead mastra-chat-kit-0z6): a paused goal,
+ * or schedules that are all paused. A running, waiting or failed agent is never Paused.
+ */
+export function pausedWork(
+  record: Pick<AgentStatusRecord, 'goal'> | undefined,
+  schedules: MonitorSchedule[],
+): PausedWork | undefined {
+  const goal = record?.goal;
+  if (goal?.status === 'paused') {
+    return {
+      kind: 'goal',
+      objective: goal.objective,
+      runsUsed: goal.runsUsed,
+      ...(goal.maxRuns !== undefined ? { maxRuns: goal.maxRuns } : {}),
+      ...(goal.pausedReason ? { reason: goal.pausedReason } : {}),
+    };
+  }
+  const live = schedules.filter((s) => s.status !== 'completed');
+  const first = live[0];
+  if (first && live.every((s) => s.status === 'paused')) {
+    return {
+      kind: 'schedule',
+      scheduleId: first.id,
+      name: first.name || first.prompt,
+      cron: first.cron,
+    };
+  }
+  return undefined;
 }
 
 /** Cards in display order: waiting first, then by most recent signal. */
@@ -141,8 +236,10 @@ export function buildCards(
   now: number,
   connected: boolean,
   settings: MonitorSettings = {},
+  schedules: MonitorSchedule[] = [],
 ): MonitorCard[] {
   const byId = new Map(threads.map((t) => [t.id, t]));
+  const schedulesOf = (threadId: string) => schedules.filter((s) => s.threadId === threadId);
   const cards = new Map<string, MonitorCard & { at: number }>();
   for (const record of records) {
     const thread = byId.get(record.threadId);
@@ -150,6 +247,7 @@ export function buildCards(
       threadId: record.threadId,
       title: thread?.title || 'Untitled chat',
       agentName: thread?.agent?.name ?? 'Chat',
+      agentId: thread?.agent?.id ?? 'chat',
       work: record.sessionId.includes('::work:') || Boolean(thread?.parentThreadId),
       status: cardStatus(record, now, connected, settings),
       since: record.since,
@@ -161,18 +259,30 @@ export function buildCards(
     if (record.helper) card.helper = record.helper;
     if (record.waitingOn) card.waitingOn = record.waitingOn;
     if (record.toolCallId) card.toolCallId = record.toolCallId;
+    if (record.ask && record.status === 'suspended') card.ask = record.ask;
+    const paused = AT_REST.has(card.status)
+      ? pausedWork(record, schedulesOf(record.threadId))
+      : undefined;
+    if (paused) {
+      card.status = 'paused';
+      card.paused = paused;
+    }
     cards.set(record.threadId, card);
   }
-  // A queued work thread has no Session yet, so only the thread list knows it.
+  // A work thread with no live record (queued, so no Session yet, or one this server
+  // process never saw run, such as after a restart) shows the status the thread itself
+  // stores. The server keeps that true across restarts: lib/work-threads.ts recover()
+  // marks a thread left working or waiting by a dead process as stopped.
   for (const thread of threads) {
-    if (cards.has(thread.id) || thread.status !== 'queued' || thread.archived) continue;
+    if (cards.has(thread.id) || !thread.status || thread.archived) continue;
     const at = Date.parse(thread.updatedAt) || now;
     cards.set(thread.id, {
       threadId: thread.id,
       title: thread.title || 'Untitled chat',
       agentName: thread.agent?.name ?? 'Chat',
+      agentId: thread.agent?.id ?? 'chat',
       work: true,
-      status: connected ? 'queued' : 'no-signal',
+      status: connected ? STORED_STATUS[thread.status] : 'no-signal',
       since: at,
       at,
       ...(thread.latest ? { detail: thread.latest } : {}),
@@ -209,6 +319,27 @@ export function useAgentMonitor(options: UseAgentMonitorOptions = {}) {
   const [refreshSignal, setRefreshSignal] = useState(0);
   const { threads } = useThreads({ refreshSignal });
   const known = useRef(new Set<string>());
+  const [schedules, setSchedules] = useState<MonitorSchedule[]>([]);
+
+  // Schedules decide whether an idle agent is Paused. They change rarely: read them when
+  // the thread list is read, and once a minute.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refreshSignal is the re-read trigger
+  useEffect(() => {
+    let live = true;
+    const read = () =>
+      fetch('/api/agent-controller/schedules', { cache: 'no-store' })
+        .then((res) => (res.ok ? res.json() : { schedules: [] }))
+        .then((data: { schedules?: MonitorSchedule[] }) => {
+          if (live) setSchedules(data.schedules ?? []);
+        })
+        .catch(() => undefined);
+    void read();
+    const id = setInterval(read, 60_000);
+    return () => {
+      live = false;
+      clearInterval(id);
+    };
+  }, [refreshSignal]);
 
   useEffect(() => {
     if (typeof EventSource === 'undefined') return;
@@ -242,11 +373,18 @@ export function useAgentMonitor(options: UseAgentMonitorOptions = {}) {
 
   const cards = useMemo(
     () =>
-      buildCards([...records.values()], threads, now, connected, {
-        ...(quietMs !== undefined ? { quietMs } : {}),
-        ...(quietToolMs !== undefined ? { quietToolMs } : {}),
-      }),
-    [records, threads, now, connected, quietMs, quietToolMs],
+      buildCards(
+        [...records.values()],
+        threads,
+        now,
+        connected,
+        {
+          ...(quietMs !== undefined ? { quietMs } : {}),
+          ...(quietToolMs !== undefined ? { quietToolMs } : {}),
+        },
+        schedules,
+      ),
+    [records, threads, now, connected, quietMs, quietToolMs, schedules],
   );
 
   const previous = useRef<MonitorCard[]>([]);
@@ -259,5 +397,5 @@ export function useAgentMonitor(options: UseAgentMonitorOptions = {}) {
 
   const refreshThreads = useCallback(() => setRefreshSignal((n) => n + 1), []);
 
-  return { cards, connected, announcement, now, refreshThreads };
+  return { cards, connected, announcement, now, refreshThreads, refreshSignal };
 }

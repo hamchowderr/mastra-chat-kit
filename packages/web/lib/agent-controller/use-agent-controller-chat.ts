@@ -19,6 +19,7 @@ import {
   uiMessagesToAgentController,
 } from './events';
 import { branchThread, browserTimeZone, fetchApprovalInfo, loadThread } from './kit-routes';
+import { markThreadSeen } from './monitor-extras';
 import { reduceAgentControllerEvent, reduceAgentControllerEvents } from './reduce';
 import { useWorkbenchPanels } from './workbench-panels';
 
@@ -441,6 +442,8 @@ export function useAgentControllerChat(options: UseAgentControllerChatOptions = 
         if (stale()) return { running: false, stale: true };
         running = pending.running === true;
         threadRef.current = threadId;
+        // The agent monitor stops showing this thread's result as unread.
+        markThreadSeen(threadId);
         workRef.current = pending.work === true;
         setStatus(running ? 'streaming' : 'ready');
         setTranscript(

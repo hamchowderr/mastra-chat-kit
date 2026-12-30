@@ -1,6 +1,14 @@
 {
   "fixtures": [
     {
+      "_comment": "MONITOR TRUTH AUDIT (tests/integration/agent-status.test.ts): a model call that fails, so a crashed run can be checked.",
+      "match": { "userMessage": "Monitor audit: crash this run." },
+      "response": {
+        "error": { "message": "The mock model crashed.", "type": "invalid_request_error" },
+        "status": 400
+      }
+    },
+    {
       "_comment": "WORK THREADS (lib/work-threads.ts, tests/integration/work-threads.test.ts). The main chat starts a thread with start_thread; the thread runs the brief on its own Session and reports back.",
       "match": {
         "userMessage": "Start a thread to plan the spring newsletter.",

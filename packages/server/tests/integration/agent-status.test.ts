@@ -27,8 +27,8 @@ async function waitFor(check: () => boolean, ms = 15_000) {
   }
 }
 
-async function setup(resourceId: string) {
-  controller = createChatAgentController({ storage: new InMemoryStore(), resourceId });
+async function setup(resourceId: string, storage = new InMemoryStore()) {
+  controller = createChatAgentController({ storage, resourceId });
   tracker = trackAgentStatus(controller, { agent: chatAgent });
   await controller.init();
   const session = await controller.createSession({ resourceId });
@@ -62,13 +62,19 @@ describe('agent status record', () => {
     });
     const done = session.sendMessage({ content: "What's the weather in Los Angeles?" });
     await waitFor(() => record()?.status === 'suspended');
-    expect(record()).toMatchObject({ waitingOn: 'approval', tool: 'getWeather' });
+    // What it asks, in one line: the approval's most telling argument (the city here).
+    expect(record()).toMatchObject({
+      waitingOn: 'approval',
+      tool: 'getWeather',
+      ask: expect.stringMatching(/Los Angeles/i),
+    });
     const gate = events.filter((e) => e.type === 'tool_approval_required').at(-1);
     session.respondToToolApproval({ decision: 'approve', toolCallId: gate.toolCallId });
     await done;
     await waitFor(() => record()?.status === 'success');
     expect(record()?.toolCount).toBeGreaterThanOrEqual(1);
     expect(record()?.waitingOn).toBeUndefined();
+    expect(record()?.ask).toBeUndefined();
   });
 
   it('records a stop as aborted with a reason', async () => {
@@ -86,5 +92,52 @@ describe('agent status record', () => {
     await session.sendMessage({ content: 'Hello' });
     expect(tracker?.list('u-status-a').length).toBe(1);
     expect(tracker?.list('u-status-b')).toEqual([]);
+  });
+
+  // Truth audit (bead mastra-chat-kit-0z6.6): the record never shows a false status.
+
+  it('truth: a crashed run is failed with the reason, and never left running', async () => {
+    const { session, record } = await setup('u-truth-crash');
+    await session.sendMessage({ content: 'Monitor audit: crash this run.' }).catch(() => undefined);
+    await waitFor(() => record()?.status === 'failed');
+    expect(record()?.reason).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(record()?.status).toBe('failed');
+  });
+
+  it('truth: after a restart a thread that waited on approval is not shown as waiting or running', async () => {
+    const storage = new InMemoryStore();
+    const first = await setup('u-truth-restart', storage);
+    void first.session
+      .sendMessage({ content: "What's the weather in Los Angeles?" })
+      .catch(() => undefined);
+    await waitFor(() => first.record()?.status === 'suspended');
+    // The restart: the old controller and tracker go away, a new pair starts on the same store.
+    tracker?.stop();
+    await controller?.destroy();
+    controller = createChatAgentController({ storage, resourceId: 'u-truth-restart' });
+    tracker = trackAgentStatus(controller, { agent: chatAgent });
+    await controller.init();
+    const session = await controller.createSession({ resourceId: 'u-truth-restart' });
+    await session.thread.switch({ threadId: first.threadId });
+    await new Promise((r) => setTimeout(r, 1_000));
+    const after = tracker.get('u-truth-restart', first.threadId);
+    expect(['running', 'suspended']).not.toContain(after?.status);
+  });
+
+  it('keeps the thread goal on the record, so the monitor can show a paused goal', async () => {
+    const { session, threadId, record } = await setup('u-status-goal');
+    const agent = controller?.getCurrentAgent(session);
+    await agent?.setObjective('Ship the pricing page', {
+      threadId,
+      resourceId: 'u-status-goal',
+      maxRuns: 3,
+    });
+    await agent?.updateObjectiveOptions({ threadId, status: 'paused' });
+    expect((await agent?.getObjective({ threadId }))?.status).toBe('paused');
+    // Each run's end reads the goal from Mastra again.
+    await session.sendMessage({ content: 'Hello' });
+    await waitFor(() => record()?.goal !== undefined);
+    expect(record()?.goal).toMatchObject({ objective: 'Ship the pricing page', status: 'paused' });
   });
 });

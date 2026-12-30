@@ -9,11 +9,18 @@
 // ──────────────────────────────────────────────────────────────────────────
 
 import { registerApiRoute } from '@mastra/core/server';
+import { toEntityType } from '@mastra/core/storage';
 import type { AgentStatusRecord } from '../lib/agent-status';
 import { resourceIdOf } from './resource';
 import type { ChatServerDeps } from './types';
 
 const DEFAULT_HEARTBEAT_MS = 15_000;
+
+/** Mastra's token metrics; TokenCostControl sums the same two for its cost (core 1.91). */
+const TOKEN_METRICS = ['mastra_model_total_input_tokens', 'mastra_model_total_output_tokens'];
+
+/** What one thread has used so far. */
+export type ThreadCost = { tokens: number; cost?: number; unit?: string };
 
 export const createMonitorRoutes = (deps: ChatServerDeps) => {
   const monitor = deps.monitor;
@@ -79,6 +86,40 @@ export const createMonitorRoutes = (deps: ChatServerDeps) => {
             connection: 'keep-alive',
           },
         });
+      },
+    }),
+    // What each of the user's threads has used so far, for the monitor's rows: Mastra's
+    // token metrics grouped by thread, with the estimated cost Mastra prices them at (the
+    // same metrics TokenCostControl reads). Empty when observability storage is off.
+    registerApiRoute('/agent-controller/monitor/costs', {
+      method: 'GET',
+      // biome-ignore lint/suspicious/noExplicitAny: the Hono context type is Mastra-internal
+      handler: async (c: any) => {
+        const resourceId = resourceIdOf(c) ?? monitor.defaultResourceId;
+        const store = await c.get('mastra')?.getStorage()?.getStore('observability');
+        if (!store?.getMetricBreakdown) return c.json({ costs: {} });
+        try {
+          const { groups } = await store.getMetricBreakdown({
+            name: TOKEN_METRICS,
+            groupBy: ['threadId'],
+            aggregation: 'sum',
+            filters: { resourceId, entityType: toEntityType('agent') ?? undefined },
+          });
+          const costs: Record<string, ThreadCost> = {};
+          for (const g of groups) {
+            const threadId = g.dimensions.threadId;
+            if (!threadId) continue;
+            costs[threadId] = {
+              tokens: g.value,
+              ...(typeof g.estimatedCost === 'number' ? { cost: g.estimatedCost } : {}),
+              ...(g.costUnit ? { unit: g.costUnit } : {}),
+            };
+          }
+          return c.json({ costs });
+        } catch {
+          // A store that can't group by thread: no costs rather than a broken monitor.
+          return c.json({ costs: {} });
+        }
       },
     }),
   ];

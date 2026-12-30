@@ -7,6 +7,8 @@ import {
   announcementFor,
   buildCards,
   cardStatus,
+  DEFAULT_QUIET_MS,
+  DEFAULT_QUIET_TOOL_MS,
 } from '@/lib/agent-controller/use-agent-monitor';
 import { fakeController } from './fake-controller';
 
@@ -118,6 +120,127 @@ describe('card status', () => {
       'Chat, Untitled chat: Waiting on you. Chat, Untitled chat: Failed',
     );
     expect(announcementFor(after, after)).toBe('');
+  });
+});
+
+describe('truth audit (mastra-chat-kit-0z6.6)', () => {
+  const thread = (over: { id: string; status: 'working' | 'stopped' | 'queued' }) => ({
+    title: over.id,
+    archived: false,
+    createdAt: '',
+    updatedAt: '',
+    ...over,
+  });
+
+  it('a cut connection shows No signal on every card, never the last status it heard', () => {
+    const records = [
+      rec({ threadId: 'run', status: 'running', lastSignalAt: 0 }),
+      rec({ threadId: 'wait', status: 'suspended', waitingOn: 'approval', lastSignalAt: 0 }),
+      rec({ threadId: 'done', status: 'success', lastSignalAt: 0 }),
+    ];
+    const cut = buildCards(records, [thread({ id: 'q', status: 'queued' })], 1, false);
+    expect(cut.map((c) => c.status)).toEqual(['no-signal', 'no-signal', 'no-signal', 'no-signal']);
+    // A new snapshot after reconnecting gives the true statuses back.
+    const back = buildCards(records, [], 1, true);
+    expect(back.map((c) => c.status).sort()).toEqual(['done', 'needs-you', 'working']);
+  });
+
+  it('a command that goes silent stays Working until the tool limit, then Gone quiet, never Done', () => {
+    const silent = rec({
+      threadId: 's',
+      status: 'running',
+      tool: 'execute_command',
+      lastSignalAt: 0,
+    });
+    expect(cardStatus(silent, DEFAULT_QUIET_TOOL_MS - 1, true)).toBe('working');
+    expect(cardStatus(silent, DEFAULT_QUIET_TOOL_MS + 1, true)).toBe('quiet');
+    const thinking = rec({ threadId: 't', status: 'running', lastSignalAt: 0 });
+    expect(cardStatus(thinking, DEFAULT_QUIET_MS + 1, true)).toBe('quiet');
+  });
+
+  it('after a server restart a work thread still shows, with the status it stores', () => {
+    // The new process has no live records yet; the server marked the dead run stopped.
+    const cards = buildCards([], [thread({ id: 'w', status: 'stopped' })], 1, true);
+    expect(cards).toMatchObject([{ threadId: 'w', status: 'stopped', work: true }]);
+    // A live record, once it arrives, wins over the stored status.
+    const live = buildCards(
+      [rec({ threadId: 'w', status: 'running', lastSignalAt: 1 })],
+      [thread({ id: 'w', status: 'stopped' })],
+      1,
+      true,
+    );
+    expect(live[0]?.status).toBe('working');
+  });
+});
+
+describe('paused (goals and schedules)', () => {
+  const goal = (status: 'active' | 'paused' | 'done') => ({
+    objective: 'Ship the pricing page',
+    status,
+    runsUsed: 10,
+    maxRuns: 10,
+  });
+  const schedule = (status: 'active' | 'paused', threadId = 'a') => ({
+    id: `s-${status}`,
+    status,
+    prompt: 'Daily sales report',
+    cron: '0 8 * * 1-5',
+    threadId,
+  });
+
+  it('shows an idle agent with a paused goal as Paused, with what is on hold', () => {
+    const [card] = buildCards(
+      [rec({ threadId: 'a', status: 'success', goal: goal('paused') })],
+      [],
+      1,
+      true,
+    );
+    expect(card).toMatchObject({
+      status: 'paused',
+      paused: { kind: 'goal', objective: 'Ship the pricing page', runsUsed: 10, maxRuns: 10 },
+    });
+  });
+
+  it('shows Paused for schedules only when every schedule of the thread is paused', () => {
+    const r = [rec({ threadId: 'a', status: 'success' })];
+    expect(buildCards(r, [], 1, true, {}, [schedule('paused')])[0]?.paused).toMatchObject({
+      kind: 'schedule',
+      scheduleId: 's-paused',
+      name: 'Daily sales report',
+    });
+    expect(
+      buildCards(r, [], 1, true, {}, [schedule('paused'), schedule('active')])[0]?.status,
+    ).toBe('done');
+    // Another thread's schedule changes nothing here.
+    expect(buildCards(r, [], 1, true, {}, [schedule('paused', 'b')])[0]?.status).toBe('done');
+  });
+
+  it('never shows a running, waiting or failed agent as Paused', () => {
+    for (const status of ['running', 'suspended', 'failed'] as const) {
+      const [card] = buildCards(
+        [rec({ threadId: 'a', status, goal: goal('paused'), lastSignalAt: 1 })],
+        [],
+        1,
+        true,
+        {},
+        [schedule('paused')],
+      );
+      expect(card?.status).not.toBe('paused');
+    }
+  });
+
+  it('sorts Paused after working agents and before finished ones', () => {
+    const cards = buildCards(
+      [
+        rec({ threadId: 'done', status: 'success', lastSignalAt: 9 }),
+        rec({ threadId: 'held', status: 'success', goal: goal('paused'), lastSignalAt: 1 }),
+        rec({ threadId: 'run', status: 'running', lastSignalAt: 1 }),
+      ],
+      [],
+      1,
+      true,
+    );
+    expect(cards.map((c) => c.threadId)).toEqual(['run', 'held', 'done']);
   });
 });
 
