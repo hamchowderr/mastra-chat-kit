@@ -1,0 +1,231 @@
+import type { Client } from '@libsql/client';
+import type { AgentController, Session } from '@mastra/core/agent-controller';
+import type { Knowledge } from '@mastra/core/knowledge';
+import { MODE_PREFIX } from './specialist-modes';
+
+// Which agent opened which Knowledge page, when, and in which conversation (bead
+// mastra-chat-kit-m7r.2). Mastra stores changes to pages, not reads, and the knowledge map
+// draws its rings and mark sizes from reads.
+//
+// An open is a `knowledge_read` that returned a page. A search is not one, and several
+// reads of a page in one run are one open. It is read off the Session's events, after the
+// tool has answered, so saving can neither delay nor fail the agent's read.
+//
+// Checked against @mastra/core 1.91: AgentControllerEvent `tool_end` / `subagent_tool_end`
+// (agent-controller/types.d.ts), knowledge_read's result (reference-knowledge-knowledge-tools.md),
+// Knowledge.onChange (knowledge/changes.d.ts).
+
+const READ_TOOL = 'knowledge_read';
+
+export type PageOpen = {
+  pageId: string;
+  /** The kit agent: `chat`, or a specialist's id (`research`, `code`, …). */
+  agentId: string;
+  /** Whose conversation it was. */
+  resourceId: string;
+  threadId: string;
+  /** Epoch ms. */
+  at: number;
+};
+
+const CREATE = [
+  `CREATE TABLE IF NOT EXISTS chat_kit_page_opens (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    page_id TEXT NOT NULL,
+    agent_id TEXT NOT NULL,
+    resource_id TEXT NOT NULL,
+    thread_id TEXT NOT NULL,
+    opened_at INTEGER NOT NULL
+  )`,
+  'CREATE INDEX IF NOT EXISTS chat_kit_page_opens_page ON chat_kit_page_opens (page_id, opened_at)',
+];
+
+const RETRIES = 6;
+
+/**
+ * Runs a write, trying again while another connection holds a local file's write lock. The
+ * wait is ours, not the driver's `timeout`: that one blocks the whole process, the lock's
+ * holder included, so an agent's own write could never finish meanwhile.
+ */
+async function whenFree<T>(write: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await write();
+    } catch (error) {
+      const code = String((error as { code?: unknown }).code);
+      if (attempt >= RETRIES || !/^SQLITE_(BUSY|LOCKED)/.test(code)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 50 * 2 ** attempt));
+    }
+  }
+}
+
+/** The saved opens, in a table of the kit's own. The table is made on first use. */
+export function createPageOpens(client: Client) {
+  const listeners = new Set<(open: PageOpen) => void>();
+  let ready: Promise<unknown> | undefined;
+  const db = async () => {
+    ready ??= whenFree(() => client.batch(CREATE, 'write')).catch((error: unknown) => {
+      ready = undefined;
+      throw error;
+    });
+    await ready;
+    return client;
+  };
+  return {
+    async record(open: PageOpen): Promise<void> {
+      const table = await db();
+      await whenFree(() =>
+        table.execute({
+          sql: 'INSERT INTO chat_kit_page_opens (page_id, agent_id, resource_id, thread_id, opened_at) VALUES (?, ?, ?, ?, ?)',
+          args: [open.pageId, open.agentId, open.resourceId, open.threadId, open.at],
+        }),
+      );
+      for (const listener of listeners) listener(open);
+    },
+    /** Every open, or one page's, newest first. */
+    async list(pageId?: string): Promise<PageOpen[]> {
+      const { rows } = await (await db()).execute({
+        sql: `SELECT * FROM chat_kit_page_opens ${pageId ? 'WHERE page_id = ?' : ''} ORDER BY opened_at DESC, id DESC`,
+        args: pageId ? [pageId] : [],
+      });
+      return rows.map((r) => ({
+        pageId: String(r.page_id),
+        agentId: String(r.agent_id),
+        resourceId: String(r.resource_id),
+        threadId: String(r.thread_id),
+        at: Number(r.opened_at),
+      }));
+    },
+    /** A page was deleted: its opens go too. */
+    async removePage(pageId: string): Promise<void> {
+      const table = await db();
+      await whenFree(() =>
+        table.execute({
+          sql: 'DELETE FROM chat_kit_page_opens WHERE page_id = ?',
+          args: [pageId],
+        }),
+      );
+    },
+    /** A page was merged into another: its opens count for that one. */
+    async mergePage(fromId: string, intoId: string): Promise<void> {
+      const table = await db();
+      await whenFree(() =>
+        table.execute({
+          sql: 'UPDATE chat_kit_page_opens SET page_id = ? WHERE page_id = ?',
+          args: [intoId, fromId],
+        }),
+      );
+    },
+    /** Called with each open once it is saved. Returns an unsubscribe. */
+    onOpen(listener: (open: PageOpen) => void): () => void {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+}
+
+export type PageOpens = ReturnType<typeof createPageOpens>;
+
+/** The page a knowledge_read returned: none for a scope's own page or a list of scopes. */
+export function openedPageId(result: unknown): string | undefined {
+  let value = result;
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return undefined;
+    }
+  }
+  const page = (value as { page?: { id?: unknown; address?: unknown } } | null | undefined)?.page;
+  return typeof page?.id === 'string' && !page.address ? page.id : undefined;
+}
+
+type OnError = (error: unknown) => void;
+
+/** Save an open for each page the controller's agents and their helpers read. */
+export function trackPageOpens(
+  controller: AgentController,
+  opens: Pick<PageOpens, 'record'>,
+  onError: OnError = () => undefined,
+): () => void {
+  const followed = new Map<string, { session: Session; stop: () => void }>();
+  const stopCreated = controller.onSessionCreated((session) => {
+    const sessionId = session.identity.getId();
+    /** Tool calls not ended yet, by id. `tool_end` doesn't name its tool. */
+    const calls = new Map<string, string>();
+    /** What this run has opened: agent or helper call, and page. */
+    const seen = new Set<string>();
+
+    const open = (reader: string, agentId: string, result: unknown) => {
+      const pageId = openedPageId(result);
+      const threadId = session.thread.getId();
+      if (!pageId || !threadId || seen.has(`${reader} ${pageId}`)) return;
+      seen.add(`${reader} ${pageId}`);
+      opens
+        .record({
+          pageId,
+          agentId,
+          resourceId: session.identity.getResourceId(),
+          threadId,
+          at: Date.now(),
+        })
+        .catch(onError);
+    };
+
+    followed.get(sessionId)?.stop();
+    const stop = session.subscribe((event) => {
+      switch (event.type) {
+        case 'agent_start':
+          calls.clear();
+          seen.clear();
+          return;
+        case 'tool_start':
+        case 'tool_approval_required':
+          calls.set(event.toolCallId, event.toolName);
+          return;
+        case 'tool_end': {
+          const tool = calls.get(event.toolCallId);
+          calls.delete(event.toolCallId);
+          if (tool !== READ_TOOL || event.isError || event.denied) return;
+          const mode = session.mode.get();
+          const agentId = mode.startsWith(MODE_PREFIX) ? mode.slice(MODE_PREFIX.length) : 'chat';
+          return open('', agentId, event.result);
+        }
+        case 'subagent_tool_end':
+          if (event.subToolName !== READ_TOOL || event.isError) return;
+          return open(event.toolCallId, event.agentType, event.subToolResult);
+        default:
+          return;
+      }
+    });
+    followed.set(sessionId, { session, stop });
+  });
+  const stopDeleted = controller.onSessionDeleted((session) => {
+    const id = session.identity.getId();
+    const entry = followed.get(id);
+    if (entry?.session !== session) return;
+    entry.stop();
+    followed.delete(id);
+  });
+  return () => {
+    stopCreated();
+    stopDeleted();
+    for (const { stop } of followed.values()) stop();
+    followed.clear();
+  };
+}
+
+/** Keep the opens in step with the pages: a deleted page's go, a merged page's move over. */
+export function followPageChanges(
+  knowledge: Knowledge,
+  opens: Pick<PageOpens, 'removePage' | 'mergePage'>,
+  onError: OnError = () => undefined,
+): () => void {
+  return knowledge.onChange((event) => {
+    if (event.kind !== 'page') return;
+    if (event.op === 'delete') opens.removePage(event.pageId).catch(onError);
+    if (event.op === 'merge' && event.sourceId) {
+      opens.mergePage(event.sourceId, event.pageId).catch(onError);
+    }
+  });
+}

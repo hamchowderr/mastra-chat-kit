@@ -34,10 +34,12 @@ import { reviewerSubagent } from '../agents/reviewer';
 import { writerSubagent } from '../agents/writer';
 import type { ScreencastBrowser } from '../routes/types';
 import { type AgentStatusTracker, trackAgentStatus } from './agent-status';
+import { chatPageOpens } from './chat-knowledge';
 import { type ChatFeatures, features as defaultFeatures } from './features';
 import { DISCOVERY_BACKOFF_MS, disconnectFirecrawl, getFirecrawlTools } from './firecrawl';
 import { releaseIdleSessions } from './idle-sessions';
 import { createDefaultMemory, getSharedStore } from './memory';
+import { type PageOpens, trackPageOpens } from './page-opens';
 import { specialistMode, threadAgentsFor } from './specialist-modes';
 import { AUTO_ALLOWED_TOOLS, PLAN_MODE_TOOLS, resolveToolCategory } from './tool-categories';
 import { withTurnContext } from './turn-context';
@@ -138,6 +140,8 @@ export function createChatAgentController(opts?: {
    * the `browser` option instead, keeping AIMock runs hermetic.
    */
   workspace?: Workspace;
+  /** Where the Knowledge pages its agents open are saved (lib/page-opens.ts). Omit to save none. */
+  pageOpens?: PageOpens;
 }): AgentController {
   const f = defaultFeatures;
   const agent = chatAgent;
@@ -301,6 +305,12 @@ export function createChatAgentController(opts?: {
   if (firecrawlBrowser) firecrawlBrowserLib?.closeSessionsAtRunEnd(controller, firecrawlBrowser);
   // One status per thread for the agent monitor (/agent-controller/monitor).
   statusOf.set(controller, trackAgentStatus(controller, { agent }));
+  // Which Knowledge pages the agents open, for the knowledge map.
+  if (opts?.pageOpens) {
+    trackPageOpens(controller, opts.pageOpens, (error) =>
+      controller.getMastra()?.getLogger().warn('Saving a page open failed', { error }),
+    );
+  }
   if (workThreads) {
     workThreadsOf.set(controller, workThreads);
     // Threads left working or waiting by an earlier process show as stopped.
@@ -370,6 +380,7 @@ export function getChatAgentControllerInstance(): AgentController {
     instance = createChatAgentController({
       workspace: getChatWorkspace(),
       storage: createAgentControllerStore(),
+      ...(defaultFeatures.knowledge ? { pageOpens: chatPageOpens } : {}),
     });
     // Sessions left idle are released (threads and messages stay stored).
     if (env.SESSION_IDLE_MINUTES > 0) {

@@ -16,9 +16,12 @@ import { PASS_TURN_TOOL } from './group-threads';
 import { LIST_THREADS_TOOL, MESSAGE_THREAD_TOOL, READ_THREAD_TOOL } from './work-thread-steering';
 import type { ThreadAgent } from './work-threads';
 
-/** A specialist's mode id: kept apart from the chat's own modes (`chat`, `plan`). */
+/** Marks a specialist's mode id, keeping it apart from the chat's own modes (`chat`, `plan`). */
+export const MODE_PREFIX = 'as-';
+
+/** A specialist's mode id. */
 export function specialistModeId(id: string): string {
-  return `as-${id}`;
+  return `${MODE_PREFIX}${id}`;
 }
 
 /**
