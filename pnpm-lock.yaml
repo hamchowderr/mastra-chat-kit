@@ -136,6 +136,9 @@ importers:
       '@mastra/client-js':
         specifier: 1.66.1
         version: 1.66.1(@opentelemetry/api@1.9.1)(ai@7.1.23(zod@4.4.3))(express@5.2.1)(zod@4.4.3)
+      '@meowsora/bloub-react':
+        specifier: 3.0.1
+        version: 3.0.1(react@19.2.4)
       '@radix-ui/react-slot':
         specifier: ^1.3.0
         version: 1.3.0(@types/react@19.2.17)(react@19.2.4)
@@ -1848,6 +1851,14 @@ packages:
     engines: {node: '>=22.13.0'}
     peerDependencies:
       '@mastra/core': '>=1.67.0-0 <2.0.0-0'
+
+  '@meowsora/bloub-core@3.0.1':
+    resolution: {integrity: sha512-Pgk8ihNs57HMXMUhlTBk2RMzrXKZVdQG/byY4eLRu3B6JWpIa63V0LTWbwp0no8+IUoyCZQm40iNbOQ6svNG3g==}
+
+  '@meowsora/bloub-react@3.0.1':
+    resolution: {integrity: sha512-NDFwaHNnjtzPwf5XK1AvHSvBlUwyzE1MOwEuFu3TbBfnFUh751tpqnIbEOQ/WSu5AJuEpcl92ugdF56E81TagA==}
+    peerDependencies:
+      react: ^19.0.0
 
   '@mermaid-js/parser@1.1.1':
     resolution: {integrity: sha512-VuHdsYMK1bT6X2JbcAaWAhugTRvRBRyuZgd+c22swUeI9g/ntaxF7CY7dYarhZovofCbUNO0G7JesfmNtjYOCw==}
@@ -9872,6 +9883,13 @@ snapshots:
     transitivePeerDependencies:
       - bare-abort-controller
       - react-native-b4a
+
+  '@meowsora/bloub-core@3.0.1': {}
+
+  '@meowsora/bloub-react@3.0.1(react@19.2.4)':
+    dependencies:
+      '@meowsora/bloub-core': 3.0.1
+      react: 19.2.4
 
   '@mermaid-js/parser@1.1.1':
     dependencies:

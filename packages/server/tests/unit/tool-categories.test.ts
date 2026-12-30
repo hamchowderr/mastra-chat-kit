@@ -114,6 +114,19 @@ const CONTROLLER_TOOLS = [
   'suggest_threads',
 ];
 
+describe('the agent monitor has a mark for every tool (web lib/agent-controller/tool-marks.ts)', () => {
+  it('every tool the kit offers, and every controller tool, has its own mark', async () => {
+    // A path in a variable: the web table sits outside this package's tsconfig rootDir.
+    const marksPath = new URL('../../../web/lib/agent-controller/tool-marks.ts', import.meta.url)
+      .href;
+    const { TOOL_MARKS } = (await import(marksPath)) as { TOOL_MARKS: Record<string, unknown> };
+    const missing = [...exposedToolNames(), ...CONTROLLER_TOOLS].filter(
+      (name) => !TOOL_MARKS[name] && !name.startsWith('browser_'),
+    );
+    expect(missing).toEqual([]);
+  });
+});
+
 describe('tool names match what the agent is offered', () => {
   it('every categorized name is a tool the agent really exposes', () => {
     const exposed = exposedToolNames();

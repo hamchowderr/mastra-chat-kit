@@ -27,7 +27,7 @@ export const createMonitorRoutes = (deps: ChatServerDeps) => {
         if (!tracker) return c.json({ error: 'The agent monitor is off.' }, 404);
         const resourceId = resourceIdOf(c) ?? monitor.defaultResourceId;
         const encoder = new TextEncoder();
-        let cleanup = () => undefined as void;
+        let cleanup: () => void = () => {};
 
         const body = new ReadableStream<Uint8Array>({
           start(controller) {

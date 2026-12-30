@@ -35,6 +35,8 @@ export type AgentStatusRecord = {
   runId?: string;
   /** For `suspended`: what the run waits on. */
   waitingOn?: 'approval' | 'question';
+  /** For `suspended`: the tool call it waits on, to approve or decline it from the monitor. */
+  toolCallId?: string;
   /** For `failed` and `aborted`: why, as far as the events said. */
   reason?: string;
   /** The newest tool the run started, and how many it has started. */
@@ -109,7 +111,10 @@ export function trackAgentStatus(controller: AgentController, options: AgentStat
     const next: AgentStatusRecord = { ...prev, sessionId, ...change, lastSignalAt: at };
     if (change.status && change.status !== prev.status) next.since = at;
     // Details that belong to one status don't outlive it.
-    if (next.status !== 'suspended') delete next.waitingOn;
+    if (next.status !== 'suspended') {
+      delete next.waitingOn;
+      delete next.toolCallId;
+    }
     if (next.status !== 'failed' && next.status !== 'aborted') delete next.reason;
     if (next.status !== 'running') delete next.helper;
     records.set(k, next);
@@ -192,9 +197,19 @@ export function trackAgentStatus(controller: AgentController, options: AgentStat
           return on({ tool: event.toolName, toolCount: (prev?.toolCount ?? 0) + 1 });
         }
         case 'tool_approval_required':
-          return on({ status: 'suspended', waitingOn: 'approval', tool: event.toolName });
+          return on({
+            status: 'suspended',
+            waitingOn: 'approval',
+            tool: event.toolName,
+            toolCallId: event.toolCallId,
+          });
         case 'tool_suspended':
-          return on({ status: 'suspended', waitingOn: 'question', tool: event.toolName });
+          return on({
+            status: 'suspended',
+            waitingOn: 'question',
+            tool: event.toolName,
+            toolCallId: event.toolCallId,
+          });
         case 'subagent_start':
           return on({ helper: event.agentType });
         case 'subagent_end':

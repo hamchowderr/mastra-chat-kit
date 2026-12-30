@@ -237,6 +237,9 @@ const ENGINE_FILES = [
   'lib/agent-controller/use-threads.ts',
   'lib/agent-controller/use-workspace.ts',
   'lib/agent-controller/workbench-panels.ts',
+  // The agent monitor's state (the status feed joined with the thread list) and its tool marks.
+  'lib/agent-controller/use-agent-monitor.ts',
+  'lib/agent-controller/tool-marks.ts',
 ];
 {
   const c = classify(ENGINE_FILES);
@@ -266,6 +269,8 @@ const ROUTE_FILES = [
   // The kit's own routes the engine and workbench panels fetch beside the built-ins.
   'app/api/agent-controller/schedules/route.ts',
   'app/api/agent-controller/knowledge/search/route.ts',
+  // The agent monitor's live status feed (Server-Sent Events).
+  'app/api/agent-controller/monitor/route.ts',
   'app/api/agent-controller/threads/route.ts',
   'app/api/agent-controller/threads/search/route.ts',
   'app/api/agent-controller/threads/[id]/route.ts',
@@ -471,6 +476,27 @@ const PROJECT_FILES = [
     registryDependencies: [...regDeps(c, 'chat-project'), NS('chat-routes')],
     files: PROJECT_FILES.map((f) => ({ path: f, type: 'registry:component', target: f })),
     docs: RADIX_NOTICE,
+  });
+}
+
+// 6c) chat-monitor: every agent of the signed-in user as a card, waiting ones first, with
+// approve, decline and stop. Needs the chat-server's /agent-controller/monitor feed.
+const MONITOR_FILES = [
+  'components/monitor/agent-monitor.tsx',
+  'components/monitor/agent-avatar.tsx',
+  'components/monitor/tool-mark.tsx',
+];
+{
+  const c = classify(MONITOR_FILES);
+  items.push({
+    name: 'chat-monitor',
+    type: 'registry:block',
+    title: 'Agent Monitor',
+    description:
+      "Every main chat and work thread of the signed-in user as a card with a status avatar and the tool in use, waiting ones first. Approve, decline and stop from the card; Open goes to the thread. Built on the chat-server's live status feed (Mastra's thread run status).",
+    dependencies: c.npm,
+    registryDependencies: [...regDeps(c, 'chat-monitor'), NS('chat-routes')],
+    files: MONITOR_FILES.map((f) => ({ path: f, type: 'registry:component', target: f })),
   });
 }
 
