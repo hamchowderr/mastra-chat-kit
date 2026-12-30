@@ -112,7 +112,7 @@ Every capability is **agent-driven** — no manual buttons; the agent calls the 
 | **Live tool streaming** | Tool arguments stream into an input-streaming Tool before the call settles. | *(fires on any tool call)* |
 | **Semantic search** | The sidebar searches message bodies via a local embedding index. | *type in the sidebar search* |
 
-![The in-app /events page — all 50 controller events mapped to the AI Element each drives, with a copy-paste prompt to trigger it live](docs/events.png)
+![The in-app /events page — all 54 controller events mapped to the AI Element each drives, with a copy-paste prompt to trigger it live](docs/events.png)
 
 ---
 
@@ -389,7 +389,7 @@ packages/
    ├─ components/chat-project/ fourth skin: a main chat that starts work threads
    ├─ components/ai-elements/  vendored AI Elements (you own these files)
    ├─ lib/agent-controller/             the engine — SSE client, reducer, data hooks (UI-free)
-   ├─ lib/agent-controller-event-map.ts the 50 events → elements + prompts (drives /events)
+   ├─ lib/agent-controller-event-map.ts the 54 events → elements + prompts (drives /events)
    └─ scripts/                 gen-registry.mjs (registry manifest) · screenshot.mjs
 ```
 

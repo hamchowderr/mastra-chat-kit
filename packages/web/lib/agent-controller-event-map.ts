@@ -1,5 +1,5 @@
 /**
- * Source of truth for the /events page: every one of the 50 `AgentControllerEvent`
+ * Source of truth for the /events page: every one of the 54 `AgentControllerEvent`
  * types the controller emits, whether this kit's reducer consumes it today, which AI
  * Element (or other surface) it drives, and — where a user can trigger it — a
  * copy-paste prompt that makes it happen live in the chat.
@@ -94,7 +94,7 @@ const P = {
   anyTurn: 'Send any message — this fires on every run.',
 } as const;
 
-/** All 50 events, in core-union order. `element` set ⇒ it links to source; `prompt` set ⇒ copy-paste to trigger. */
+/** All 54 events, grouped (`n` is the core-union order). `element` set ⇒ it links to source; `prompt` set ⇒ copy-paste to trigger. */
 export const AGENT_CONTROLLER_EVENTS: AgentControllerEventRow[] = [
   // ── Run lifecycle ──────────────────────────────────────────────────────────
   {
@@ -218,6 +218,24 @@ export const AGENT_CONTROLLER_EVENTS: AgentControllerEventRow[] = [
     consumed: false,
     group: 'Threads',
     target: 'Conversation sidebar (delete a chat).',
+    note: 'Sidebar refetches on run-settle.',
+  },
+  {
+    n: 52,
+    type: 'thread_owner_changed',
+    meaning: 'A thread moved to another owner.',
+    consumed: false,
+    group: 'Threads',
+    target: 'Conversation sidebar.',
+    note: 'Sidebar refetches on run-settle.',
+  },
+  {
+    n: 53,
+    type: 'thread_title_updated',
+    meaning: "A thread's title changed.",
+    consumed: false,
+    group: 'Threads',
+    target: 'Conversation sidebar.',
     note: 'Sidebar refetches on run-settle.',
   },
 
@@ -386,6 +404,15 @@ export const AGENT_CONTROLLER_EVENTS: AgentControllerEventRow[] = [
     consumed: true,
     group: 'Workspace',
     target: 'Workbench status dot.',
+  },
+  {
+    n: 51,
+    type: 'command_exit',
+    meaning: 'A sandbox command (or kill_process / get_process_output) finished.',
+    consumed: false,
+    group: 'Workspace',
+    target: 'Terminal.',
+    note: "Dropped: the shell tool's tool_end result already carries the exit code.",
   },
 
   // ── Observational memory (Memory panel) ──────────────────────────────────────
@@ -596,6 +623,15 @@ export const AGENT_CONTROLLER_EVENTS: AgentControllerEventRow[] = [
     target: 'Goal card.',
     prompt: P.goal,
     note: 'Wired in 698.29 (agent-driven setGoal).',
+  },
+  {
+    n: 54,
+    type: 'task_complete_evaluation',
+    meaning: 'The isTaskComplete check scored a run.',
+    consumed: false,
+    group: 'Tasks & goals',
+    target: 'A goal-card-style verdict.',
+    note: 'The kit sets no isTaskComplete check, so it never fires here.',
   },
 ];
 

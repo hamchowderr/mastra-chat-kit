@@ -36,6 +36,16 @@ describe('EventsPage — controller event → element reference', () => {
     expect(within(row as HTMLElement).getByText('Dropped')).toBeInTheDocument();
   });
 
+  // docs/agent-controller-events.md lists every event of the installed core's union; the
+  // map must name exactly the same ones, so a core upgrade that adds one fails here.
+  it('covers exactly the events docs/agent-controller-events.md lists', () => {
+    const web = resolve(fileURLToPath(import.meta.url), '../..');
+    const doc = readFileSync(resolve(web, '../../docs/agent-controller-events.md'), 'utf8');
+    const documented = [...doc.matchAll(/^\| \d+ \| `([a-z_]+)` \|/gm)].map((m) => m[1]);
+    expect(documented.length).toBe(54);
+    expect(AGENT_CONTROLLER_EVENTS.map((e) => e.type).sort()).toEqual([...documented].sort());
+  });
+
   it('every event in the map has a unique type + a target (element or plain surface)', () => {
     const types = AGENT_CONTROLLER_EVENTS.map((e) => e.type);
     expect(new Set(types).size).toBe(types.length); // no dupes
