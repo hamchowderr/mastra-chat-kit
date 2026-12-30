@@ -1,13 +1,14 @@
 'use client';
 
 import {
+  ActivityIcon,
   ArchiveIcon,
   ArchiveRestoreIcon,
   MoreHorizontalIcon,
   PanelLeftIcon,
   PencilIcon,
+  PlusIcon,
   SearchIcon,
-  SquarePenIcon,
   Trash2Icon,
   UsersIcon,
   XIcon,
@@ -61,6 +62,7 @@ export function AgentControllerSidebar({
   collapsed,
   onToggleCollapse,
   fill = false,
+  agentsHref,
 }: {
   activeThreadId: string | null;
   onSelect: (id: string) => void;
@@ -70,12 +72,20 @@ export function AgentControllerSidebar({
   onToggleCollapse: () => void;
   /** Fill the container's width (in a phone's sheet) instead of the fixed rail width. */
   fill?: boolean;
+  /** Where the agent monitor page is, shown as an "Agents" row; left out, no row. */
+  agentsHref?: string;
 }) {
   const [showArchived, setShowArchived] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<ThreadItem | null>(null);
   // Chats with a specialist directly are tagged with its name.
   const specialists = useSpecialists();
   const [groupOpen, setGroupOpen] = useState(false);
+  // The Search row turns into the search box; it closes again when left empty.
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (searchOpen) searchInput.current?.focus();
+  }, [searchOpen]);
 
   // All thread data + mutations live in the engine so a second skin inherits them
   // (bd h27). This component owns only presentation — including the toasts below,
@@ -171,54 +181,57 @@ export function AgentControllerSidebar({
           </button>
         </div>
 
-        {/* New chat */}
-        <div className="px-2 pb-2">
-          <button
-            type="button"
+        {/* Actions: one icon row each, like a menu. Search opens in place. */}
+        <nav aria-label="Chat actions" className="flex flex-col gap-0.5 px-2 pb-3">
+          <NavRow
+            icon={PlusIcon}
+            label="New chat"
             onClick={() => {
               setSearch('');
+              setSearchOpen(false);
               onNew();
             }}
-            className="flex h-10 w-full items-center gap-2 rounded-lg border border-border bg-background px-3 font-medium text-sm shadow-sm transition-[scale,background-color] hover:bg-accent active:scale-[0.98]"
-          >
-            <SquarePenIcon className="size-4" />
-            New chat
-          </button>
+          />
+          {searchOpen || search ? (
+            <div className="relative">
+              <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+              <input
+                ref={searchInput}
+                aria-label="Search conversations"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                onBlur={() => !search && setSearchOpen(false)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    setSearch('');
+                    setSearchOpen(false);
+                  }
+                }}
+                placeholder="Search chats…"
+                className="h-9 w-full rounded-lg border border-border bg-background pr-8 pl-9 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-ring"
+              />
+              {search && (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => {
+                    setSearch('');
+                    setSearchOpen(false);
+                  }}
+                  className="-translate-y-1/2 absolute top-1/2 right-1 flex size-7 items-center justify-center rounded-md text-muted-foreground transition-[scale,color] hover:text-foreground active:scale-[0.96]"
+                >
+                  <XIcon className="size-3.5" />
+                </button>
+              )}
+            </div>
+          ) : (
+            <NavRow icon={SearchIcon} label="Search chats" onClick={() => setSearchOpen(true)} />
+          )}
           {specialists.length >= 2 ? (
-            <button
-              type="button"
-              onClick={() => setGroupOpen(true)}
-              className="mt-1 flex h-9 w-full items-center gap-2 rounded-lg px-3 text-muted-foreground text-sm transition-[scale,background-color] hover:bg-accent hover:text-foreground active:scale-[0.98]"
-            >
-              <UsersIcon className="size-4" />
-              New group
-            </button>
+            <NavRow icon={UsersIcon} label="New group" onClick={() => setGroupOpen(true)} />
           ) : null}
-        </div>
-
-        {/* Search */}
-        <div className="px-2 pb-2">
-          <div className="relative">
-            <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <input
-              aria-label="Search conversations"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search chats…"
-              className="h-9 w-full rounded-lg border border-border bg-background pr-8 pl-9 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-ring"
-            />
-            {search && (
-              <button
-                type="button"
-                aria-label="Clear search"
-                onClick={() => setSearch('')}
-                className="-translate-y-1/2 absolute top-1/2 right-1 flex size-7 items-center justify-center rounded-md text-muted-foreground transition-[scale,color] hover:text-foreground active:scale-[0.96]"
-              >
-                <XIcon className="size-4" />
-              </button>
-            )}
-          </div>
-        </div>
+          {agentsHref ? <NavRow icon={ActivityIcon} label="Agents" href={agentsHref} /> : null}
+        </nav>
 
         {/* List */}
         <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
@@ -337,6 +350,37 @@ export function AgentControllerSidebar({
         </DialogContent>
       </Dialog>
     </aside>
+  );
+}
+
+/** One row of the sidebar's action list: an icon and a label, a button or a link. */
+function NavRow({
+  icon: Icon,
+  label,
+  onClick,
+  href,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  label: string;
+  onClick?: () => void;
+  href?: string;
+}) {
+  const className =
+    'flex h-9 w-full items-center gap-3 rounded-lg px-2.5 text-left text-sm text-sidebar-foreground transition-[scale,background-color] hover:bg-sidebar-accent active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-ring max-md:h-11';
+  const body = (
+    <>
+      <Icon className="size-4 shrink-0 text-muted-foreground" />
+      {label}
+    </>
+  );
+  return href ? (
+    <a href={href} className={className}>
+      {body}
+    </a>
+  ) : (
+    <button type="button" onClick={onClick} className={className}>
+      {body}
+    </button>
   );
 }
 
