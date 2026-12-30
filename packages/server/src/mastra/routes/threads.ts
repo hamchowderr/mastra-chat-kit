@@ -213,6 +213,43 @@ export const createThreadRoutes = (deps: ChatServerDeps) => [
   // including that message, stores only what follows, and binds the user's Session to the
   // branch. The browser then opens it. Mastra's built-in controller routes have clone but no
   // branch, so this is the kit's.
+  // A group thread the person sets up: two to six specialists and a first message
+  // (lib/group-threads.ts). Body: { members: string[], text }. It reports to the chat the
+  // person's Session is on, made now when there is none. Answers { threadId, title, status }.
+  ...(deps.startGroup
+    ? [
+        registerApiRoute('/agent-controller/threads/group', {
+          method: 'POST',
+          handler: async (c) => {
+            const startGroup = deps.startGroup;
+            if (!startGroup) return c.json({ error: 'not found' }, 404);
+            const body = await c.req
+              .json<{ members?: unknown; text?: unknown }>()
+              .catch(() => ({}) as { members?: unknown; text?: unknown });
+            const members = Array.isArray(body.members)
+              ? body.members.filter((m): m is string => typeof m === 'string')
+              : [];
+            if (typeof body.text !== 'string' || !body.text.trim()) {
+              return c.json({ error: 'text is required' }, 400);
+            }
+            const session = await deps.getSession(resourceIdOf(c));
+            try {
+              const parentThreadId = await session.thread.ensureId();
+              const started = await startGroup({
+                resourceId: session.identity.getResourceId(),
+                parentThreadId,
+                memberIds: members,
+                text: body.text,
+              });
+              return c.json(started);
+            } catch (err) {
+              return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+            }
+          },
+        }),
+      ]
+    : []),
+
   registerApiRoute('/agent-controller/threads/:id/branch', {
     method: 'POST',
     handler: async (c) => {

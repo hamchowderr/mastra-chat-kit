@@ -267,6 +267,11 @@
           "target": "app/api/agent-controller/threads/[id]/branch/route.ts"
         },
         {
+          "path": "app/api/agent-controller/threads/group/route.ts",
+          "type": "registry:file",
+          "target": "app/api/agent-controller/threads/group/route.ts"
+        },
+        {
           "path": "app/api/agent-controller/threads/[id]/pending/route.ts",
           "type": "registry:file",
           "target": "app/api/agent-controller/threads/[id]/pending/route.ts"
@@ -519,6 +524,11 @@
           "path": "components/chat/talk-to.tsx",
           "type": "registry:component",
           "target": "components/chat/talk-to.tsx"
+        },
+        {
+          "path": "components/chat/new-group.tsx",
+          "type": "registry:component",
+          "target": "components/chat/new-group.tsx"
         },
         {
           "path": "components/chat/agent-controller-sidebar.tsx",

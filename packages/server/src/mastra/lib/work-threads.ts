@@ -946,6 +946,42 @@ export function createWorkThreads(config: WorkThreadsConfig) {
     },
   });
 
+  /**
+   * Starts a group thread the person asked for themselves (the kit's "New group" button,
+   * POST /agent-controller/threads/group): `memberIds` are specialists' ids, the first one
+   * leading, and `text` is the person's first message, which also names the thread.
+   */
+  async function startGroup(opts: {
+    resourceId: string;
+    parentThreadId: string;
+    memberIds: readonly string[];
+    text: string;
+    requestContext?: RequestContext;
+  }) {
+    const ids = [...new Set(opts.memberIds)];
+    const members = ids.flatMap((id) => agents.filter((a) => a.id === id));
+    if (members.length !== ids.length) throw new Error('Unknown member');
+    if (members.length < MIN_GROUP || members.length > MAX_GROUP) {
+      throw new Error(`A group has ${MIN_GROUP} to ${MAX_GROUP} members`);
+    }
+    const text = opts.text.trim();
+    if (!text) throw new Error('A group starts with a message');
+    const store = await memory();
+    if (workThreadOf(await store.getThreadById({ threadId: opts.parentThreadId }))) {
+      throw new Error('Groups are started from the main chat');
+    }
+    const firstLine = text.split('\n')[0] ?? text;
+    const title = firstLine.length > 60 ? `${firstLine.slice(0, 57).trimEnd()}…` : firstLine;
+    return start({
+      resourceId: opts.resourceId,
+      parentThreadId: opts.parentThreadId,
+      title,
+      brief: text,
+      members,
+      ...(opts.requestContext ? { requestContext: opts.requestContext } : {}),
+    });
+  }
+
   /** The main chat's `list_threads`, `read_thread` and `message_thread` tools. */
   const steering = createSteeringTools({
     storage: config.storage,
@@ -966,6 +1002,7 @@ export function createWorkThreads(config: WorkThreadsConfig) {
     /** Group threads' members and speakers, for the routes that show a thread. */
     group,
     start,
+    startGroup,
     sessionForThread,
     message,
     /** Starts queued threads into free slots (it runs on its own as threads finish). */

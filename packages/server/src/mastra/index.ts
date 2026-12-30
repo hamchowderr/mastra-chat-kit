@@ -27,6 +27,7 @@ import {
   getChatSession,
   getChatThreadSession,
   specialists,
+  startChatGroup,
   WORKSPACE_ROOT,
 } from './lib/agent-controller';
 import { createServerAuth } from './lib/auth';
@@ -96,6 +97,7 @@ const chatServerDeps: ChatServerDeps = {
   getThreadSession: getChatThreadSession,
   // Group threads' members speak in their specialists' modes (lib/specialist-modes.ts).
   threadAgents: threadAgentsFor(specialists(features)),
+  ...(features.workThreads ? { startGroup: startChatGroup } : {}),
   agentId: 'chat',
   workspace: {
     root: WORKSPACE_ROOT,

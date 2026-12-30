@@ -289,6 +289,7 @@ const ROUTE_FILES = [
   'app/api/agent-controller/threads/[id]/route.ts',
   'app/api/agent-controller/threads/[id]/messages/route.ts',
   'app/api/agent-controller/threads/[id]/branch/route.ts',
+  'app/api/agent-controller/threads/group/route.ts',
   'app/api/agent-controller/threads/[id]/pending/route.ts',
   // Workbench panels (files viewer + live browser screencast).
   'app/api/workspace/file/route.ts',
@@ -416,6 +417,7 @@ const CHAT_FILES = [
   'components/chat/chat-switcher.tsx',
   'components/chat/agent-controller-chat.tsx',
   'components/chat/talk-to.tsx',
+  'components/chat/new-group.tsx',
   // AgentController mode's own shell. chat-switcher.tsx imports agent-controller-sidebar and
   // workbench-panel directly, and workbench-panel pulls the four panels — so
   // omitting them shipped a chat-switcher that could not compile (bd b5y).

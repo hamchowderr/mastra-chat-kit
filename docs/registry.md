@@ -502,7 +502,9 @@ you gets at most `maxGroupReplies` (default 6) member replies, then the lead tak
 and waits for you. Each member speaks as its own mode (`as-<id>`, lib/specialist-modes.ts),
 so the thread keeps one history and every reply is labelled with the member who wrote it.
 The next member is woken with a short system reminder (`queueSignal`); the router is
-`lib/group-threads.ts`. The main chat starts groups; the kit has no button for it yet.
+`lib/group-threads.ts`. The main chat starts groups, and so can the person: the sidebar's "New group" button
+(`components/chat/new-group.tsx`) picks the members and the first message and calls
+`POST /agent-controller/threads/group` (work threads' `startGroup`).
 
 The server half is in `chat-server`: `lib/work-threads.ts` (`createWorkThreads`, which
 gives the tool and the per-thread Sessions) and `routes/thread-session.ts`. Give the

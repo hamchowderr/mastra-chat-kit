@@ -108,3 +108,19 @@ export async function searchKnowledge(
   if (!res.ok) throw new Error(`knowledge search failed: ${res.status}`);
   return ((await res.json()) as { hits: KnowledgeHit[] }).hits;
 }
+
+/**
+ * Start a group thread the person set up (server routes/threads.ts, work threads'
+ * `startGroup`): two to six specialists by id, the first leading, and the first message.
+ * Resolves to the new thread's id; throws the server's reason when it refuses.
+ */
+export async function startGroupThread(members: readonly string[], text: string): Promise<string> {
+  const res = await fetch('/api/agent-controller/threads/group', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ members, text }),
+  });
+  const data = (await res.json().catch(() => ({}))) as { threadId?: string; error?: string };
+  if (!res.ok || !data.threadId) throw new Error(data.error ?? `group failed: ${res.status}`);
+  return data.threadId;
+}

@@ -133,6 +133,17 @@ export type ChatServerDeps = {
    * group thread's view knows which mode each member speaks in.
    */
   threadAgents?: ReadonlyArray<{ id: string; name: string; modeId: string }>;
+  /**
+   * OPTIONAL — starts a group thread the person set up themselves (work threads'
+   * `startGroup`), for `POST /agent-controller/threads/group`. Omit it and the route isn't
+   * registered. It throws, with a message for the person, on a member list it refuses.
+   */
+  startGroup?: (opts: {
+    resourceId: string;
+    parentThreadId: string;
+    memberIds: string[];
+    text: string;
+  }) => Promise<{ threadId: string; title: string; status: string }>;
 
   /**
    * OPTIONAL — the agent monitor feed (`/agent-controller/monitor`): one status record per

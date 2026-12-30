@@ -9,6 +9,7 @@ import {
   SearchIcon,
   SquarePenIcon,
   Trash2Icon,
+  UsersIcon,
   XIcon,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -31,6 +32,7 @@ import {
 import { useSpecialists } from '@/lib/agent-controller/specialists';
 import { type SearchHit, type ThreadItem, useThreads } from '@/lib/agent-controller/use-threads';
 import { cn } from '@/lib/utils';
+import { NewGroupDialog } from './new-group';
 
 const DAY = 86_400_000;
 const GROUP_ORDER = ['Today', 'Yesterday', 'Previous 7 days', 'Previous 30 days', 'Older'] as const;
@@ -73,6 +75,7 @@ export function AgentControllerSidebar({
   const [pendingDelete, setPendingDelete] = useState<ThreadItem | null>(null);
   // Chats with a specialist directly are tagged with its name.
   const specialists = useSpecialists();
+  const [groupOpen, setGroupOpen] = useState(false);
 
   // All thread data + mutations live in the engine so a second skin inherits them
   // (bd h27). This component owns only presentation — including the toasts below,
@@ -89,6 +92,7 @@ export function AgentControllerSidebar({
     archive,
     rename,
     remove,
+    refresh,
   } = useThreads({ refreshSignal });
 
   // Active chats grouped by last-activity day, in fixed order.
@@ -180,6 +184,16 @@ export function AgentControllerSidebar({
             <SquarePenIcon className="size-4" />
             New chat
           </button>
+          {specialists.length >= 2 ? (
+            <button
+              type="button"
+              onClick={() => setGroupOpen(true)}
+              className="mt-1 flex h-9 w-full items-center gap-2 rounded-lg px-3 text-muted-foreground text-sm transition-[scale,background-color] hover:bg-accent hover:text-foreground active:scale-[0.98]"
+            >
+              <UsersIcon className="size-4" />
+              New group
+            </button>
+          ) : null}
         </div>
 
         {/* Search */}
@@ -282,6 +296,17 @@ export function AgentControllerSidebar({
           )}
         </div>
       </div>
+
+      <NewGroupDialog
+        open={groupOpen}
+        onOpenChange={setGroupOpen}
+        specialists={specialists}
+        onStarted={(threadId) => {
+          setSearch('');
+          void refresh();
+          onSelect(threadId);
+        }}
+      />
 
       {/* Delete confirmation */}
       <Dialog open={!!pendingDelete} onOpenChange={(o) => !o && setPendingDelete(null)}>
