@@ -1,8 +1,8 @@
 'use client';
 
 import { PageMark, TalkShape, talkHref, talkTitle } from '@/components/knowledge/page-marks';
+import { topicClass } from '@/components/knowledge/topic-colors';
 import { type Circle, RINGS, shareText } from '@/lib/agent-controller/knowledge-circle';
-import { writerOf } from '@/lib/agent-controller/knowledge-pages';
 import { cn } from '@/lib/utils';
 
 /**
@@ -11,12 +11,14 @@ import { cn } from '@/lib/utils';
  */
 export function KnowledgeGroups({
   circle,
+  colorOf,
   selectedId,
   openId,
   found,
   onSelect,
 }: {
   circle: Circle;
+  colorOf: (topicId: string | undefined) => number;
   selectedId: string | undefined;
   /** The page the agent has open now. */
   openId: string | undefined;
@@ -25,21 +27,26 @@ export function KnowledgeGroups({
   onSelect: (id: string) => void;
 }) {
   return (
-    <div className="flex flex-col gap-5">
+    <div className="-mb-3.5 columns-[17rem] gap-3.5">
       {circle.topics.map((topic) => {
         const marks = circle.marks
           .filter((m) => m.page.topicId === topic.id)
           .sort((a, b) => b.opens - a.opens);
         const talks = circle.talks.filter((t) => t.topicId === topic.id);
         return (
-          <section key={topic.id ?? 'none'} aria-label={topic.name}>
-            <h2 className="mb-2 flex items-baseline gap-2 border-b pb-1.5 font-semibold text-sm">
-              {topic.name}
-              <span className="font-normal text-xs text-zinc-600 dark:text-zinc-300">
-                {shareText(topic)} · {topic.pages} {topic.pages === 1 ? 'page' : 'pages'}
-              </span>
-            </h2>
-            <ul className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 xl:grid-cols-3">
+          <section
+            key={topic.id ?? 'none'}
+            aria-label={topic.name}
+            className={cn(
+              topicClass(colorOf(topic.id)),
+              'mb-3.5 break-inside-avoid rounded-[20px] bg-[color-mix(in_oklab,var(--topic)_12%,var(--background))] px-2 pt-4 pb-2.5',
+            )}
+          >
+            <h2 className="px-3 font-semibold text-(--topic-text) text-lg">{topic.name}</h2>
+            <p className="px-3 pb-2 text-sm text-zinc-700 dark:text-zinc-300">
+              {shareText(topic)}, {topic.pages} {topic.pages === 1 ? 'page' : 'pages'}
+            </p>
+            <ul>
               {marks.map(({ page, opens, ring }) => (
                 <li key={page.id}>
                   <button
@@ -49,31 +56,29 @@ export function KnowledgeGroups({
                     aria-pressed={page.id === selectedId}
                     onClick={() => onSelect(page.id)}
                     className={cn(
-                      'flex min-h-11 w-full items-center gap-2 rounded-lg border bg-card px-3 text-left text-card-foreground text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2',
-                      (page.id === selectedId || found?.has(page.id)) && 'border-foreground',
+                      'flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 text-left hover:bg-card focus-visible:outline-2 focus-visible:outline-ring',
+                      (page.id === selectedId || found?.has(page.id)) && 'bg-card font-medium',
                       // Dimmed by color, so the name still has enough contrast to read.
-                      found &&
-                        !found.has(page.id) &&
-                        'border-dashed bg-transparent text-zinc-600 dark:text-zinc-400',
+                      found && !found.has(page.id) && 'text-sm text-zinc-700 dark:text-zinc-400',
                     )}
                   >
-                    <svg aria-hidden="true" viewBox="-15 -15 30 30" className="size-6 shrink-0">
+                    <svg aria-hidden="true" viewBox="-15 -15 30 30" className="size-4 shrink-0">
                       <PageMark
-                        writer={writerOf(page.updatedBy)}
+                        color={colorOf(page.topicId)}
                         r={13}
                         opened={opens > 0}
                         dim={found && !found.has(page.id)}
                       />
                     </svg>
                     <span className="min-w-0 flex-1 truncate">{page.name}</span>
-                    <span className="shrink-0 text-xs text-zinc-600 dark:text-zinc-300">
+                    <span className="shrink-0 text-sm text-zinc-700 dark:text-zinc-300">
                       {found?.has(page.id)
                         ? 'Found'
                         : page.id === openId
                           ? 'Open now'
                           : opens
                             ? RINGS[ring]?.name
-                            : 'Never'}
+                            : 'Never read'}
                     </span>
                   </button>
                 </li>
@@ -83,13 +88,13 @@ export function KnowledgeGroups({
                   <a
                     href={talkHref(talk)}
                     data-thread-id={talk.id}
-                    className="flex min-h-11 w-full items-center gap-2 rounded-lg border border-dashed px-3 text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
+                    className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 hover:bg-card focus-visible:outline-2 focus-visible:outline-ring"
                   >
-                    <svg aria-hidden="true" viewBox="-15 -15 30 30" className="size-6 shrink-0">
+                    <svg aria-hidden="true" viewBox="-15 -15 30 30" className="size-4 shrink-0">
                       <TalkShape r={13} opened={last !== undefined} />
                     </svg>
                     <span className="min-w-0 flex-1 truncate">{talkTitle(talk)}</span>
-                    <span className="shrink-0 text-xs text-zinc-600 dark:text-zinc-300">
+                    <span className="shrink-0 text-sm text-zinc-700 dark:text-zinc-300">
                       Conversation
                     </span>
                   </a>

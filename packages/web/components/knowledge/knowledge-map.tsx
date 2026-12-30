@@ -5,27 +5,22 @@ import { useEffect, useMemo, useState } from 'react';
 import { KnowledgeCircle } from '@/components/knowledge/knowledge-circle';
 import { KnowledgeGroups } from '@/components/knowledge/knowledge-groups';
 import { KnowledgeLinks } from '@/components/knowledge/knowledge-links';
-import { AskBox, Choice, type Options } from '@/components/knowledge/map-controls';
+import {
+  FilterButton,
+  SearchBox,
+  SearchResults,
+  type View,
+  ViewSwitch,
+} from '@/components/knowledge/map-controls';
+import { HowToRead, Lead } from '@/components/knowledge/map-words';
 import { PageDetailsView, when } from '@/components/knowledge/page-details';
-import { PageMark, TalkShape } from '@/components/knowledge/page-marks';
-import { AgentAvatar } from '@/components/monitor/agent-avatar';
+import { AgentAvatar, agentLook, BODY_COLORS } from '@/components/monitor/agent-avatar';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { useIsMobile } from '@/hooks/use-mobile';
-import {
-  type Circle,
-  circleOf,
-  NO_TOPIC,
-  openPage,
-  runsOf,
-  shareText,
-} from '@/lib/agent-controller/knowledge-circle';
-import { linksAround, mostLinked } from '@/lib/agent-controller/knowledge-links';
-import {
-  matches,
-  type PageFilters,
-  type Writer,
-  writerOf,
-} from '@/lib/agent-controller/knowledge-pages';
+import { circleOf, NO_TOPIC, openPage, runsOf } from '@/lib/agent-controller/knowledge-circle';
+import { linksAround, mostLinked, neighborsOf } from '@/lib/agent-controller/knowledge-links';
+import { matches, type PageFilters, writerOf } from '@/lib/agent-controller/knowledge-pages';
+import { topicColors } from '@/lib/agent-controller/knowledge-topics';
 import type { Draft } from '@/lib/agent-controller/page-edits';
 import { useSpecialists } from '@/lib/agent-controller/specialists';
 import {
@@ -73,79 +68,6 @@ export function agentState(
   if (!card) return { status: 'sleeping' };
   return { status: card.status, ...(card.tool ? { tool: card.tool } : {}) };
 }
-
-/** The sentence above the drawing: what took the most of the agent's opens, and what got none. */
-function Lead({
-  circle,
-  agent,
-  open,
-}: {
-  circle: Circle;
-  agent: MapAgent;
-  open: MapPage | undefined;
-}) {
-  const topics = circle.topics.filter((t) => t.id !== undefined);
-  const top = [...topics].sort((a, b) => b.opens - a.opens)[0];
-  const none = topics.filter((t) => !t.opens);
-  const opened = circle.marks.some((m) => m.opens);
-  return (
-    <p className="text-sm text-zinc-600 sm:text-base dark:text-zinc-300" aria-live="polite">
-      {!opened ? (
-        <b className="font-semibold text-foreground">{agent.name} has not opened a page yet.</b>
-      ) : top?.opens ? (
-        <b className="font-semibold text-foreground">
-          {top.name} took {shareText(top)} of {agent.name}’s page opens.
-        </b>
-      ) : null}
-      {opened && none.length > 0 && (
-        <>
-          {' '}
-          {none.length > 2 ? `${none.length} topics` : none.map((t) => t.name).join(' and ')} got
-          none.
-        </>
-      )}
-      {open && (
-        <>
-          {' '}
-          {agent.name} has “{open.name}” open now.
-        </>
-      )}
-    </p>
-  );
-}
-
-const KEY: { writer: Writer; opened: boolean; text: string }[] = [
-  {
-    writer: { kind: 'agent', id: 'chat' },
-    opened: true,
-    text: 'Written by an agent, in its color',
-  },
-  { writer: { kind: 'person' }, opened: true, text: 'Written by a person' },
-  { writer: { kind: 'source' }, opened: true, text: 'Copied from a folder' },
-  { writer: { kind: 'source' }, opened: false, text: 'Never opened by this agent' },
-];
-
-type View = 'circle' | 'groups' | 'links';
-const VIEWS: Options<View> = [
-  ['circle', 'Circle'],
-  ['groups', 'Groups'],
-  ['links', 'Links'],
-];
-const WRITTEN_BY: Options<PageFilters['writtenBy']> = [
-  ['all', 'Everyone'],
-  ['agents', 'Agents'],
-  ['people', 'People'],
-];
-const TIMES: Options<number | undefined> = [
-  [undefined, 'Any time'],
-  [7, '7 days'],
-  [30, '30 days'],
-];
-
-const SHOWN: Options<boolean> = [
-  [true, 'Shown'],
-  [false, 'Hidden'],
-];
 
 /** Whether there is room for a page's details beside the map. */
 function useWide(): boolean {
@@ -204,6 +126,11 @@ export function KnowledgeMap({ className }: { className?: string }) {
     };
   }, [pages, conversations, talksShown, agent.id, monitor.now, filters]);
   const open = pages && openPage(pages, monitor.cards, agent.id);
+  const colorOf = useMemo(() => topicColors(pages ?? []), [pages]);
+  const linked = useMemo(
+    () => neighborsOf(map?.links ?? []).get(selectedId ?? '') ?? new Set<string>(),
+    [map, selectedId],
+  );
 
   const links = useMemo(() => {
     const all = map?.links ?? [];
@@ -212,12 +139,19 @@ export function KnowledgeMap({ className }: { className?: string }) {
     return linksAround(shown, all, middle ?? '', agent.id);
   }, [map, shown, middleId, open?.id, agent.id]);
 
-  // A page once, though a note on it can match as well.
-  const foundPages =
-    search.kind === 'done'
-      ? [...new Map(search.hits.map((h) => [h.pageId, { id: h.pageId, name: h.name }])).values()]
-      : [];
-  const found = search.kind === 'done' ? new Set(foundPages.map((p) => p.id)) : undefined;
+  // By name first, also for pages no agent finds (made-up ones), then what agents would
+  // find. A page once, though a note on it can match as well.
+  const foundPages = useMemo(() => {
+    if (search.kind !== 'done') return [];
+    const asked = question.trim().toLowerCase();
+    const named = (pages ?? []).filter((p) => p.name.toLowerCase().includes(asked));
+    const hits = search.hits.map((h) => ({ id: h.pageId, name: h.name }));
+    return [...new Map([...named, ...hits].map(({ id, name }) => [id, { id, name }])).values()];
+  }, [search, question, pages]);
+  const found = useMemo(
+    () => (search.kind === 'done' ? new Set(foundPages.map((p) => p.id)) : undefined),
+    [search.kind, foundPages],
+  );
   const inView = new Set((view === 'links' ? links : circle).marks.map((m) => m.page.id));
   const testPages = pages?.filter((p) => p.test).length ?? 0;
 
@@ -230,15 +164,15 @@ export function KnowledgeMap({ className }: { className?: string }) {
   };
   const openedText = (page: MapPage) => {
     const { count, last } = page.opens[agent.id] ?? {};
-    if (!count || !last) return `${agent.name} never opened it`;
-    return `${agent.name} opened it ${count === 1 ? 'once' : `${count} times`}, last ${when(last)}`;
+    if (!count || !last) return `${agent.name} has never read it`;
+    return `${agent.name} read it ${count === 1 ? 'once' : `${count} times`}, last ${when(last)}`;
   };
   /** What was done to each page in a conversation, newest first. */
   const describeTalk = ({ pages: touched }: MapConversation): string[] => {
     const lines = touched.flatMap(({ pageId, agentId, changed }) => {
       const name = names.get(pageId);
       return name
-        ? [`${writerName(`agent:${agentId}`)} ${changed ? 'changed' : 'opened'} ${name}`]
+        ? [`${writerName(`agent:${agentId}`)} ${changed ? 'changed' : 'read'} ${name}`]
         : [];
     });
     return lines.length > 4 ? [...lines.slice(0, 3), `and ${lines.length - 3} more`] : lines;
@@ -285,22 +219,37 @@ export function KnowledgeMap({ className }: { className?: string }) {
   };
 
   return (
-    <div className={cn('mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 sm:p-6', className)}>
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-semibold text-xl">Knowledge</h1>
-        <button
-          type="button"
-          aria-pressed={paused}
-          onClick={() => setPaused((p) => !p)}
-          className="inline-flex min-h-6 items-center gap-1 rounded-md border bg-background px-2.5 py-1.5 font-medium text-sm focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 motion-reduce:hidden"
-        >
-          {paused ? (
-            <PlayIcon aria-hidden className="size-4" />
-          ) : (
-            <PauseIcon aria-hidden className="size-4" />
-          )}
-          {paused ? 'Play motion' : 'Pause motion'}
-        </button>
+    <div className={cn('mx-auto flex w-full max-w-[1400px] flex-col gap-5 p-4 sm:p-7', className)}>
+      <header className="flex flex-wrap items-center gap-3">
+        <h1 className="mr-auto font-semibold text-[28px] leading-tight tracking-tight sm:text-[32px]">
+          Knowledge
+        </h1>
+        {Boolean(pages?.length) && (
+          <>
+            <SearchBox question={question} onAsk={setQuestion} />
+            <FilterButton
+              filters={filters}
+              onChange={setFilters}
+              talksShown={view !== 'links' && conversations?.length ? talksShown : undefined}
+              onTalks={setTalksShown}
+            />
+            <ViewSwitch view={view} onChange={setView} />
+            <button
+              type="button"
+              aria-label="Pause motion"
+              title="Pause motion"
+              aria-pressed={paused}
+              onClick={() => setPaused((p) => !p)}
+              className="inline-flex size-11 items-center justify-center rounded-xl bg-zinc-100 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 motion-reduce:hidden dark:bg-zinc-800"
+            >
+              {paused ? (
+                <PlayIcon aria-hidden className="size-4" />
+              ) : (
+                <PauseIcon aria-hidden className="size-4" />
+              )}
+            </button>
+          </>
+        )}
       </header>
 
       {!pages ? (
@@ -321,71 +270,55 @@ export function KnowledgeMap({ className }: { className?: string }) {
             </p>
           ) : (
             <>
-              <fieldset className="flex flex-wrap gap-1 self-start rounded-lg border p-1">
-                <legend className="sr-only">Agent in the middle</legend>
-                {agents.map((a) => (
-                  <button
-                    key={a.id}
-                    type="button"
-                    aria-pressed={a.id === agent.id}
-                    onClick={() => setAgentId(a.id)}
-                    className={cn(
-                      'inline-flex min-h-9 items-center gap-2 rounded-md px-2.5 font-medium text-sm focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2',
-                      a.id === agent.id
-                        ? 'bg-accent text-accent-foreground'
-                        : 'text-zinc-600 hover:text-foreground dark:text-zinc-300',
-                    )}
-                  >
-                    <AgentAvatar
-                      {...agentState(monitor.cards, a.id, monitor.connected)}
-                      agentId={a.id}
-                      size={28}
-                      still={paused}
-                    />
-                    {a.name}
-                  </button>
-                ))}
-              </fieldset>
-              <Lead circle={circle} agent={agent} open={open} />
+              <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
+                <fieldset className="flex flex-wrap gap-1">
+                  <legend className="sr-only">Agent in the middle</legend>
+                  {agents.map((a) => (
+                    <button
+                      key={a.id}
+                      type="button"
+                      aria-pressed={a.id === agent.id}
+                      onClick={() => setAgentId(a.id)}
+                      className={cn(
+                        'relative inline-flex min-h-11 items-center gap-2 rounded-full py-1 pr-4 pl-1.5 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2',
+                        a.id === agent.id
+                          ? 'font-semibold'
+                          : 'text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800',
+                      )}
+                    >
+                      {a.id === agent.id && (
+                        <span
+                          aria-hidden
+                          className={cn(
+                            BODY_COLORS[agentLook(a.id).color].className,
+                            'absolute inset-0 rounded-full bg-current opacity-15',
+                          )}
+                        />
+                      )}
+                      <AgentAvatar
+                        {...agentState(monitor.cards, a.id, monitor.connected)}
+                        agentId={a.id}
+                        size={38}
+                        still={paused}
+                      />
+                      <span className="relative">{a.name}</span>
+                    </button>
+                  ))}
+                </fieldset>
+                <Lead circle={circle} agent={agent} open={open} />
+              </div>
               {testPages > 0 && (
                 <p className="self-start rounded-md border border-amber-600 px-2.5 py-1 text-amber-900 text-sm dark:border-amber-400 dark:text-amber-300">
                   Showing test data: {testPages} of these {pages.length} pages are made up. Agents
                   never see them.
                 </p>
               )}
-              <AskBox
-                question={question}
-                onAsk={setQuestion}
+              <SearchResults
                 search={search}
                 found={foundPages}
                 hidden={foundPages.filter((p) => !inView.has(p.id)).length}
                 onSelect={select}
               />
-              <div className="flex flex-wrap items-center gap-3">
-                <Choice label="View" value={view} onChange={setView} options={VIEWS} />
-                <Choice
-                  label="Written by"
-                  value={filters.writtenBy}
-                  onChange={(writtenBy) => setFilters((f) => ({ ...f, writtenBy }))}
-                  options={WRITTEN_BY}
-                />
-                <Choice
-                  label="Opened or changed"
-                  value={filters.days}
-                  onChange={(days) =>
-                    setFilters(({ writtenBy }) => ({ writtenBy, ...(days ? { days } : {}) }))
-                  }
-                  options={TIMES}
-                />
-                {view !== 'links' && Boolean(conversations?.length) && (
-                  <Choice
-                    label="Conversations"
-                    value={talksShown}
-                    onChange={setTalksShown}
-                    options={SHOWN}
-                  />
-                )}
-              </div>
               <div
                 className={cn(
                   'grid items-start gap-6',
@@ -399,6 +332,7 @@ export function KnowledgeMap({ className }: { className?: string }) {
                 ) : view === 'groups' ? (
                   <KnowledgeGroups
                     circle={circle}
+                    colorOf={colorOf}
                     selectedId={selectedId}
                     openId={open?.id}
                     found={found}
@@ -408,6 +342,7 @@ export function KnowledgeMap({ className }: { className?: string }) {
                   <KnowledgeLinks
                     links={links}
                     openId={open?.id}
+                    colorOf={colorOf}
                     selectedId={selectedId}
                     found={found}
                     onSelect={select}
@@ -416,8 +351,10 @@ export function KnowledgeMap({ className }: { className?: string }) {
                 ) : (
                   <KnowledgeCircle
                     circle={circle}
+                    linked={linked}
                     agent={{ ...agent, ...agentState(monitor.cards, agent.id, monitor.connected) }}
                     openId={open?.id}
+                    colorOf={colorOf}
                     selectedId={selectedId}
                     found={found}
                     onSelect={select}
@@ -460,31 +397,11 @@ export function KnowledgeMap({ className }: { className?: string }) {
                   <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6">{panel}</div>
                 </SheetContent>
               </Sheet>
-              <ul className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-zinc-600 dark:text-zinc-300">
-                {KEY.map(({ writer, opened, text }) => (
-                  <li key={text} className="flex items-center gap-1.5">
-                    <svg aria-hidden="true" viewBox="-15 -15 30 30" className="size-5">
-                      <PageMark writer={writer} r={13} opened={opened} />
-                    </svg>
-                    {text}
-                  </li>
-                ))}
-                {circle.talks.length > 0 && view !== 'links' && (
-                  <li className="flex items-center gap-1.5">
-                    <svg aria-hidden="true" viewBox="-15 -15 30 30" className="size-5">
-                      <TalkShape r={13} opened />
-                    </svg>
-                    One of your conversations
-                  </li>
-                )}
-                {view === 'circle' && (
-                  <>
-                    <li>Closer: opened more recently</li>
-                    <li>Bigger: opened more often</li>
-                    <li>Dotted line: the page it has open</li>
-                  </>
-                )}
-              </ul>
+              <HowToRead
+                agent={agent}
+                view={view}
+                talks={circle.talks.length > 0 && view !== 'links'}
+              />
             </>
           )}
         </>

@@ -4,7 +4,8 @@ import type { MouseEvent, ReactNode } from 'react';
 import { ChatMarkdown } from '@/components/chat/chat-markdown';
 import { PageEditor } from '@/components/knowledge/page-editor';
 import { PageMark } from '@/components/knowledge/page-marks';
-import { pageIdOf, withPageLinks, writerOf } from '@/lib/agent-controller/knowledge-pages';
+import { pageIdOf, withPageLinks } from '@/lib/agent-controller/knowledge-pages';
+import { topicColors } from '@/lib/agent-controller/knowledge-topics';
 import type { Draft } from '@/lib/agent-controller/page-edits';
 import type { MapPage } from '@/lib/agent-controller/use-knowledge-map';
 import type { MapThread, PageDetails } from '@/lib/agent-controller/use-page-details';
@@ -96,6 +97,7 @@ export function PageDetailsView({
   onDeleted: () => void;
 }) {
   const byId = new Map(pages.map((p) => [p.id, p]));
+  const colorOf = topicColors(pages);
   // A link in the text to another page opens that page here.
   const onClick = (e: MouseEvent) => {
     const id = pageIdOf((e.target as Element).closest('a')?.getAttribute('href'));
@@ -118,8 +120,8 @@ export function PageDetailsView({
                   onClick={() => onSelect(id)}
                   className="flex min-h-8 w-full items-center gap-2 rounded-md px-1 text-left text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
                 >
-                  <svg aria-hidden="true" viewBox="-15 -15 30 30" className="size-5 shrink-0">
-                    <PageMark writer={writerOf(to.updatedBy)} r={13} opened />
+                  <svg aria-hidden="true" viewBox="-15 -15 30 30" className="size-4 shrink-0">
+                    <PageMark color={colorOf(to.topicId)} r={13} opened />
                   </svg>
                   {to.name}
                 </button>

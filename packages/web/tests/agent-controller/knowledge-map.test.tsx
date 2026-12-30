@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { linkPath } from '@/components/knowledge/knowledge-circle';
 import { KnowledgeMap } from '@/components/knowledge/knowledge-map';
 import type { AgentStatusRecord } from '@/lib/agent-controller/use-agent-monitor';
 import type { MapConversation, MapLink, MapPage } from '@/lib/agent-controller/use-knowledge-map';
@@ -58,6 +59,12 @@ const openMap = (
   emit('knowledge', 'snapshot', { pages, links, conversations, heartbeatMs: 60_000 });
 };
 const mark = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}\\.`) });
+/** Picks an option behind the Filter button, and closes it again. */
+const filter = (option: string) => {
+  fireEvent.click(screen.getByRole('button', { name: /^Filter/ }));
+  fireEvent.click(screen.getByLabelText(option));
+  fireEvent.keyDown(screen.getByRole('dialog', { name: 'Filter' }), { key: 'Escape' });
+};
 const line = () => screen.queryByTestId('open-line');
 const slice = (id: string) => document.querySelector(`[data-slice="${id}"]`);
 
@@ -83,22 +90,55 @@ describe('KnowledgeMap', () => {
   it('opens on the chat, and picking another agent redraws rings and shares', () => {
     openMap(PAGES);
     expect(mark('guides').dataset.ring).toBe('Today');
-    expect(mark('market').dataset.ring).toBe('Longer');
-    expect(mark('loose').dataset.ring).toBe('Longer');
-    expect(screen.getByText('75%')).toBeInTheDocument();
-    expect(screen.getByText(/guides took 75% of Chat’s page opens/)).toBeInTheDocument();
+    expect(mark('market').dataset.ring).toBe('Longer ago');
+    expect(mark('loose').dataset.ring).toBe('Longer ago');
+    expect(screen.getByText('75% of reads')).toBeInTheDocument();
+    expect(screen.getByText(/^These are the pages/)).toHaveTextContent(
+      'These are the pages your agents keep. Chat reads guides the most and has never needed market.',
+    );
     expect(screen.getByText('No topic yet')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Research$/ }));
-    expect(mark('guides').dataset.ring).toBe('Longer');
+    expect(mark('guides').dataset.ring).toBe('Longer ago');
     expect(mark('market').dataset.ring).toBe('Today');
-    expect(screen.getByText('100%')).toBeInTheDocument();
+    expect(screen.getByText('100% of reads')).toBeInTheDocument();
   });
 
-  it('dashes the outline of a topic the agent never opened', () => {
+  it('says which topic the agent never read, and draws its slice paler', () => {
     openMap(PAGES);
-    expect(slice('market')).toHaveAttribute('stroke-dasharray');
-    expect(slice('guides')).not.toHaveAttribute('stroke-dasharray');
+    expect(slice('market')).toHaveAttribute('data-never-read');
+    expect(slice('market')).toHaveTextContent('marketnever read');
+    expect(slice('guides')).not.toHaveAttribute('data-never-read');
+    const strength = (id: string) =>
+      Number(slice(id)?.querySelector('path')?.getAttribute('fill-opacity'));
+    expect(strength('market')).toBeLessThan(strength('guides'));
+  });
+
+  it('gives a topic one color in every view, whoever is in the middle', () => {
+    openMap(PAGES);
+    const color = (el: Element | null | undefined) =>
+      el?.outerHTML.match(/\[--topic:(#\w+)\]/)?.[1];
+    const guides = color(slice('guides'));
+    expect(guides).toBeDefined();
+    expect(color(slice('market'))).not.toBe(guides);
+    expect(color(mark('guides'))).toBe(guides);
+    fireEvent.click(screen.getByRole('button', { name: /Research$/ }));
+    expect(color(mark('guides'))).toBe(guides);
+    fireEvent.click(screen.getByRole('button', { name: 'Groups' }));
+    expect(color(screen.getByRole('region', { name: 'guides' }))).toBe(guides);
+    fireEvent.click(screen.getByRole('button', { name: 'Links' }));
+    fireEvent.click(screen.getAllByRole('button', { name: /^guides\./ })[0] as Element);
+    expect(color(mark('guides'))).toBe(guides);
+  });
+
+  it("draws the pages' names, and lines to the pages linked with the selected one", () => {
+    openMap(PAGES, [{ from: 'guides', to: 'loose', kind: 'body' }]);
+    const names = () =>
+      [...document.querySelectorAll('[data-name-of]')].map((el) => el.textContent).sort();
+    expect(names()).toEqual(['guides', 'loose', 'market']);
+    expect(document.querySelector('[data-link]')).toBeNull();
+    fireEvent.click(mark('guides'));
+    expect(document.querySelector('[data-link]')).toHaveAttribute('data-link', 'guides loose');
   });
 
   it('draws the dotted line to the open page until another is opened or the run ends', () => {
@@ -112,7 +152,7 @@ describe('KnowledgeMap', () => {
       });
     open('a', Date.now());
     expect(line()).toHaveAttribute('data-page', 'a');
-    expect(screen.getByText(/Chat has “a” open now/)).toBeInTheDocument();
+    expect(screen.getByText(/^These are the pages/)).toHaveTextContent('Chat has a open now.');
     open('b', Date.now() + 1);
     expect(line()).toHaveAttribute('data-page', 'b');
     emit('monitor', 'status', status({ status: 'success' }));
@@ -140,7 +180,7 @@ describe('KnowledgeMap', () => {
     fireEvent.keyDown(marks[0] as Element, { key: 'ArrowRight' });
     expect(marks[1]).toHaveFocus();
     expect(screen.getByTestId('page-card')).toHaveTextContent(
-      /marketmarketChat never opened itWritten by a person/,
+      /marketmarketChat has never read itWritten by a person/,
     );
     fireEvent.keyDown(marks[1] as Element, { key: 'Enter' });
     expect(screen.getByRole('complementary', { name: 'Page: market' })).toBeInTheDocument();
@@ -229,13 +269,14 @@ describe('page details', () => {
       }
     };
     both(['fresh', 'mine', 'read', 'stale']);
-    fireEvent.click(screen.getByRole('button', { name: 'Agents' }));
+    filter('Agents');
     both(['fresh', 'read', 'stale']);
-    fireEvent.click(screen.getByRole('button', { name: '7 days' }));
+    filter('The last 7 days');
     both(['fresh', 'read']);
-    fireEvent.click(screen.getByRole('button', { name: 'People' }));
+    filter('People');
+    expect(screen.getByRole('button', { name: 'Filter (2)' })).toBeInTheDocument();
     expect(screen.getByText('No pages match these filters.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Any time' }));
+    filter('Any time');
     both(['mine']);
     // Its topic keeps its name though the topic's own page is filtered out.
     expect(screen.getByRole('heading', { name: /^fresh/ })).toBeInTheDocument();
@@ -262,7 +303,7 @@ describe('the ask box', () => {
     });
   };
   const ask = (question: string) =>
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Ask what agents would find' }), {
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Find a page' }), {
       target: { value: question },
     });
 
@@ -272,7 +313,7 @@ describe('the ask box', () => {
     openMap(PAGES);
     expect(ids('[data-found]')).toEqual([]);
     ask('what do we sell?');
-    expect(await screen.findByText(/^The search finds 2 pages, closest first/)).toBeInTheDocument();
+    expect(await screen.findByText(/^2 pages found, the best match first/)).toBeInTheDocument();
     expect(asked).toEqual(['what do we sell?']);
     const list = screen.getByRole('list', { name: 'Pages found' });
     expect(
@@ -288,20 +329,64 @@ describe('the ask box', () => {
     expect(ids('[data-found]')).toEqual(['guides', 'market']);
 
     // A page the filters leave out is counted, not dropped without a word.
-    fireEvent.click(screen.getByRole('button', { name: 'Agents' }));
+    filter('Agents');
     expect(screen.getByText(/1 of them is not in this view/)).toBeInTheDocument();
 
     ask('');
-    expect(screen.queryByText(/The search finds/)).toBeNull();
+    expect(screen.queryByText(/pages found/)).toBeNull();
     expect(ids('[data-found]')).toEqual([]);
+  });
+
+  it('finds a page by its name first, also one the search leaves out', async () => {
+    answer(['guides']);
+    openMap([...PAGES, page('Refunds', { test: true })]);
+    ask('refund');
+    expect(await screen.findByText(/^2 pages found/)).toBeInTheDocument();
+    const list = screen.getByRole('list', { name: 'Pages found' });
+    expect(
+      within(list)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Refunds', 'guides']);
+    expect(ids('[data-found]')).toEqual(['Refunds', 'guides']);
   });
 
   it('says that no page was found', async () => {
     answer([]);
     openMap(PAGES);
     ask('zebra');
-    expect(await screen.findByText(/^No page was found for this/)).toBeInTheDocument();
+    expect(await screen.findByText(/^No page was found\./)).toBeInTheDocument();
     expect(mark('guides')).toHaveAttribute('data-dim');
+  });
+});
+
+describe('a line between two pages', () => {
+  it('goes around the agent in the middle, also between pages right across from it', () => {
+    for (const [a, b] of [
+      [
+        { x: 100, y: 0, r: 9 },
+        { x: -100, y: 0, r: 9 },
+      ],
+      [
+        { x: 30, y: 200, r: 9 },
+        { x: 40, y: -110, r: 9 },
+      ],
+      [
+        { x: 0, y: 150, r: 9 },
+        { x: 120, y: 90, r: 9 },
+      ],
+    ] as const) {
+      const [cx = 0, cy = 0] = (
+        linkPath(a, b)
+          .match(/Q(\S+) (\S+)/)
+          ?.slice(1) ?? []
+      ).map(Number);
+      for (let t = 0; t <= 1; t += 0.05) {
+        const at = (p: number, c: number, q: number) =>
+          (1 - t) ** 2 * p + 2 * t * (1 - t) * c + t ** 2 * q;
+        expect(Math.hypot(at(a.x, cx, b.x), at(a.y, cy, b.y))).toBeGreaterThan(60);
+      }
+    }
   });
 });
 
@@ -353,13 +438,13 @@ describe('conversations', () => {
     openMap(PAGES, [], TALKS);
     const [first, second] = talks();
     expect(first).toHaveAccessibleName(
-      'Conversation: Pricing questions. Chat opened market. Writer changed guides',
+      'Conversation: Pricing questions. Chat read market. Writer changed guides',
     );
     expect(first).toHaveAttribute('href', '/#thread=t%2F1');
     expect(first).toHaveAttribute('data-ring', 'Today');
     // Chat took no part in it.
-    expect(second).toHaveAccessibleName('Conversation: Untitled chat. Research opened loose');
-    expect(second).toHaveAttribute('data-ring', 'Longer');
+    expect(second).toHaveAccessibleName('Conversation: Untitled chat. Research read loose');
+    expect(second).toHaveAttribute('data-ring', 'Longer ago');
 
     // The arrow keys go on from the pages to them, and back around.
     act(() => mark('loose').focus());
@@ -379,7 +464,7 @@ describe('conversations', () => {
       'href',
       '/#thread=t%2F1',
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Hidden' }));
+    filter('Show your conversations');
     expect(market.queryByRole('link')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Circle' }));
     expect(talks()).toEqual([]);
@@ -391,7 +476,7 @@ describe('conversations', () => {
     expect(screen.queryByRole('group', { name: 'Conversations' })).toBeNull();
     emit('knowledge', 'update', { pages: [], removed: [], conversations: TALKS });
     expect(talks()).toHaveLength(2);
-    fireEvent.click(screen.getByRole('button', { name: 'People' }));
+    filter('People');
     expect(talks().map((t) => t.dataset.threadId)).toEqual(['t/1']);
   });
 });

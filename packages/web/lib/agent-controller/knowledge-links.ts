@@ -6,10 +6,10 @@ import { overlapScale, type PlacedPage } from './knowledge-circle';
 import type { MapLink, MapPage } from './use-knowledge-map';
 
 /** The two ovals, wide as the drawing is: across, then down. */
-const OVALS = { 1: [205, 150], 2: [410, 300] } as const;
+const OVALS = { 1: [215, 165], 2: [425, 335] } as const;
 const MIDDLE = 26;
-const SMALLEST = 12;
-const LARGEST = 20;
+const SMALLEST = 11;
+const LARGEST = 22;
 
 export type LinkedPage = PlacedPage & {
   /** Links between this page and the one in the middle. */
