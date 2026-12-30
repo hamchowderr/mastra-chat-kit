@@ -340,29 +340,70 @@ this contract — the routes proxy 1:1:
 |---|---|
 | `GET /api/images/:id` | `GET /images/:id` |
 
-The controller surface is the rest of it — the workbench panels and
-`use-agent-controller-chat` call all of these:
+A turn runs on **Mastra's built-in AgentController routes** (`@mastra/server`,
+`/api/agent-controller/:controllerId/sessions/:sessionId/...`). The engine drives them
+with `@mastra/client-js` (`lib/agent-controller/controller-session.ts`) through one
+catch-all proxy, `app/api/mastra/[...path]`: send a message, subscribe to the session's
+events, answer an approval or an `ask_user` question, abort, read and clear the goal,
+read observational memory, switch mode and model. The browser calls its own Session
+`me` (a work thread's `me::work:<threadId>`), and the proxy swaps in the signed-in user,
+so the browser never learns its user id. Only `/agent-controller/chat/...` is forwarded.
+
+The server needs `agentControllers: { chat: <your AgentController> }` and the guard
+from `chat-server`, registered in `server.middleware`:
+
+```ts
+import { controllerGuard } from './routes/controller-guard';
+
+server: {
+  auth,
+  middleware: [
+    controllerGuard({
+      controllerId: 'chat',
+      defaultResourceId: 'chat-kit-user', // the user a request without auth acts as
+      auth,                               // the same MastraJwtAuth as `server.auth`
+      modelAllowlist,                     // models the composer may switch to
+      modeIds: new Set(['chat', 'plan']),
+    }),
+  ],
+}
+```
+
+Don't skip the guard. In `@mastra/server` 1.91 the built-in session routes authorize a
+thread against the *session's* resource, not the caller's `mapUserToResourceId`, and
+`POST /sessions` takes `sessionId` and `resourceId` from the body. Without the guard
+any signed-in user can open a session on another user's resource or post into another
+user's session. The guard lets a caller reach only their own sessions, allows only the
+routes the engine uses (no `active-runs`, `resource`, `state`, permission writes,
+notifications, owner transfer or clone), checks attachments (raw base64, the kit's
+media types, at most 4 files of 5 MB), allows only `webSearch`, `timeZone` and
+`connectorsOff` in a turn's request context, and keeps model and mode switches to
+their allowlists.
+
+The rest is the kit's own, for what the built-ins don't cover (work threads, search,
+schedules, the workspace and the browser):
 
 | Next route (installed) | → Mastra server endpoint |
 |---|---|
-| `/api/agent-controller/stream` | `/agent-controller/stream` (SSE) |
-| `POST /api/agent-controller/approve` | `POST /agent-controller/approve` (per-tool approval; body `{ decision, toolCallId }`, 409 when the gate is gone) |
-| `POST /api/agent-controller/answer` | `POST /agent-controller/answer` (`ask_user` reply) |
-| `GET`/`DELETE /api/agent-controller/goal` | `GET`/`DELETE /agent-controller/goal` (read + dismiss; the agent *sets* goals via its own `setGoal` tool, not a web POST) |
-| `GET /api/agent-controller/om` | `GET /agent-controller/om` (observational memory) |
+| `/api/mastra/*` | `/api/agent-controller/chat/*` (Mastra built-in; `me` → the user) |
+| `POST /api/agent-controller/approval-info` | `POST /agent-controller/approval-info` (an approval card's category and host preview) |
 | `GET /api/agent-controller/schedules` | `GET /agent-controller/schedules` |
 | `GET /api/agent-controller/threads` | `GET /agent-controller/threads` |
 | `GET /api/agent-controller/threads/search?q=` | `GET /agent-controller/threads/search?q=` |
 | `GET`/`DELETE /api/agent-controller/threads/:id` | `GET`/`DELETE /agent-controller/threads/:id` |
 | `GET /api/agent-controller/threads/:id/messages` | `GET /agent-controller/threads/:id/messages` |
-| `GET /api/agent-controller/threads/:id/pending` | `GET /agent-controller/threads/:id/pending` |
+| `GET /api/agent-controller/threads/:id/pending` | `GET /agent-controller/threads/:id/pending` (also says whether it is a work thread, and reopens a work thread's Session) |
 | `GET /api/workspace/files` | `GET /workspace/files` |
 | `GET /api/workspace/file?path=` | `GET /workspace/file?path=` |
 | `/api/browser/screencast` | `/browser/screencast` (SSE frames) |
 
-> A stock `mastra dev` server does **not** expose these — it serves Mastra's own
-> `/api/agents/*` shape. The kit's `packages/server` registers every route above
-> with `registerApiRoute()`; treat it as the reference implementation.
+The server still registers the old `/agent-controller/stream`, `approve`, `answer`,
+`abort`, `goal` and `om` routes for hosts on an older web layer. Nothing in the kit
+calls them, and they will be removed.
+
+> A stock `mastra dev` server serves the built-in routes but not the kit's own. The
+> kit's `packages/server` registers every route above with `registerApiRoute()`;
+> treat it as the reference implementation.
 
 Then mount `<ChatSwitcher />` (the AgentController shell — sidebar │ chat │ workbench;
 it is not a mode toggle — there is only one engine)
@@ -399,13 +440,12 @@ attachments with previews, a microphone for dictation, and send. The mic uses th
 browser's own speech recognition (Chrome, Edge, Safari 14.5+ including iOS) and is
 simply not shown where that is missing. Attached images reach the model as image
 parts (`tests/integration/attachments.test.ts`), and an image can be sent with no
-text. The server accepts only inline `data:` URLs of images, PDFs and plain text, at
-most 4 files of 5 MB each, and refuses an oversized body with a 413
-(`routes/stream-body.ts` in `chat-server`). That route check runs after Mastra has
-read the body, so a server on the internet also needs a body-size cap at its reverse
-proxy (README, Deployment). The same goes for the Next.js app in front of it: the
-browser posts to `chat-routes`' `/api/agent-controller/stream`, which reads the whole
-body before forwarding it. The composer applies the same limits when a file is added
+text. The server accepts only raw base64 images, PDFs and plain text, at most 4 files of
+5 MB each (`routes/controller-guard.ts` in `chat-server`). Mastra reads the whole body
+before any check runs, so a server on the internet also needs a body-size cap at its
+reverse proxy (README, Deployment). The same goes for the Next.js app in front of it:
+the browser posts to `chat-routes`' `/api/mastra/...`, which reads the whole body
+before forwarding it. The composer applies the same limits when a file is added
 and says why it refused one, and when the server refuses a message the composer keeps
 its text and attachments and the server's reason is shown. It ships no colours of its own:
 `className` sets the root (for example `bg-sidebar` to match your sidebar), and

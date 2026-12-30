@@ -296,8 +296,8 @@ Every capability above comes from one place.
 |---|---|
 | **Component** | `<ChatSwitcher />` — sidebar │ chat │ workbench |
 | **Backend** | `AgentController` → `Session`; commands in, events out |
-| **Route** | `POST /agent-controller/stream` (SSE) + `POST /agent-controller/approve` |
-| **Web client** | `useAgentControllerChat` hook (command POST + SSE) |
+| **Route** | Mastra's built-in `/api/agent-controller/chat/sessions/:id/*` (scoped per user by `controller-guard.ts`) |
+| **Web client** | `useAgentControllerChat` hook over `@mastra/client-js` |
 | **Wire format** | `AgentControllerEvent`s → `AgentControllerDisplayState` |
 
 It runs on Mastra's `AgentController` — the session controller Mastra's docs describe as handling *"managing conversation threads, switching between agent modes, persisting state, gating tool execution with approvals, and coordinating subagents."*
@@ -314,7 +314,7 @@ It runs on Mastra's `AgentController` — the session controller Mastra's docs d
    Browser  ·  AI Elements + useAgentControllerChat  ·  packages/web (Next.js 16, :3000)
         │                                                                │
         ▼                                                                │
-   POST /agent-controller/stream  (SSE)  ·  POST /agent-controller/approve                 │
+   @mastra/client-js → /api/agent-controller/chat/sessions/:id/*  (built-in)            │
         │                                                                │
         ▼                                                                │
    AgentController → Session                                             │
@@ -492,7 +492,7 @@ Vercel · Netlify · Cloudflare, via Mastra's deployers (added as `deployer:` on
 **Mastra Cloud — managed.**
 `mastra auth`, then `mastra deploy --org <id> --project <name>` — gateway auto-seeded, managed libSQL provisioned. Deploy the Next.js web separately.
 
-**Cap request bodies at the reverse proxy.** On the internet, put a proxy that limits the request body size in front of both servers a message passes through: the Next.js web app (its `/api/agent-controller/stream` route reads the whole body before forwarding it) and the Mastra server. 28 MiB covers the largest message the chat accepts (4 attachments of 5 MB, base64-encoded: 29,010,604 bytes). The Mastra `/agent-controller/stream` route refuses a bigger body with a 413, but only after Mastra's own context middleware has read the whole body into memory, so that route check does not protect the process. Use nginx `client_max_body_size 28m;`, Caddy `request_body { max_size 28MiB }` (Caddy's `MB` is 1,000,000 bytes, too small), or the equivalent on your host.
+**Cap request bodies at the reverse proxy.** On the internet, put a proxy that limits the request body size in front of both servers a message passes through: the Next.js web app (its `/api/mastra/...` proxy reads the whole body before forwarding it) and the Mastra server. 28 MiB covers the largest message the chat accepts (4 attachments of 5 MB, base64-encoded: 29,010,604 bytes). Mastra's own context middleware reads the whole body into memory before any route check runs, so the server's checks do not protect the process. Use nginx `client_max_body_size 28m;`, Caddy `request_body { max_size 28MiB }` (Caddy's `MB` is 1,000,000 bytes, too small), or the equivalent on your host.
 
 **Building the image yourself.** The build context is the **repo root**, not `packages/server` — the image installs from the workspace `pnpm-lock.yaml` so it can't drift onto versions dev and CI never used:
 

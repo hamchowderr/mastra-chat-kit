@@ -52,15 +52,18 @@ parts. That is enough for a chat box and nothing more. The controller wraps the 
 **Server** (`packages/server/src/mastra/lib/agent-controller.ts` + `index.ts`):
 `getChatSession()` builds/reuses an `AgentController` (one `default` mode wrapping
 `chatAgent`, plus the required `Workspace`) and gets-or-creates its `Session`.
-`POST /agent-controller/stream` subscribes to the Session, sends the user message, and
-streams each `AgentControllerEvent` as SSE. `POST /agent-controller/approve` resolves a
-parked approval gate on the same still-open stream. Its body is `{ decision, toolCallId }`:
-core (≥1.75) answers only the gate the `toolCallId` from `tool_approval_required` names, so
-a missing id is a 400 and a gate core no longer holds is a 409 with core's `reason`
-(`not_pending` / `stale_tool_call` / `aborting`) rather than a silent `{ ok: true }`. An `ask_user` suspension ends the
-run, so `/stream` closes; `POST /agent-controller/answer` resolves it and streams the
-resumed run as SSE of its own (it used to return `{ok: true}` — an installed client that
-expects JSON from `/answer` must read the stream instead).
+The controller is registered as `agentControllers: { chat }`, so Mastra serves its
+built-in session routes (`/api/agent-controller/chat/sessions/:sessionId/...`). The web
+engine drives them with `@mastra/client-js`: it subscribes to the Session's event stream,
+sends the message (`requestContext` carries `webSearch`, `timeZone`, `connectorsOff`),
+answers an approval gate by its `toolCallId` (`tool-approval`; a gate core no longer
+holds answers `{ ok: false, reason }`, `not_pending` / `stale_tool_call` / `aborting`) and
+an `ask_user` or `submit_plan` suspension (`tool-suspension`), then stops listening at
+`agent_end`. Each user's Session id is their resource id, and a work thread's is
+`<resourceId>::work:<threadId>`. `routes/controller-guard.ts` keeps every caller to their
+own sessions; `@mastra/server` 1.91 does not, see [registry.md](registry.md).
+`POST /agent-controller/approval-info` adds what the built-in stream doesn't carry: an
+approval card's tool category and the host's preview.
 
 The `Workspace` is what makes this a batteries-included agent rather than a chat loop.
 It bundles three capabilities, each auto-deriving its own approval-gated tools:

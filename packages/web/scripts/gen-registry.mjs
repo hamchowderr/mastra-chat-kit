@@ -227,6 +227,8 @@ for (const name of [...LOCAL_ELEMENTS]) {
 // the transcript reducer, and the data hooks that own every /api/* call. A skin
 // built on these is pure rendering — see bd h27 / 23d.
 const ENGINE_FILES = [
+  // The @mastra/client-js session client the hook drives Mastra's built-in routes with.
+  'lib/agent-controller/controller-session.ts',
   'lib/agent-controller/events.ts',
   'lib/agent-controller/reduce.ts',
   'lib/agent-controller/reduce-helpers.ts',
@@ -240,7 +242,8 @@ const ENGINE_FILES = [
     name: 'chat-engine',
     type: 'registry:lib',
     title: 'Chat Engine',
-    description: 'Agent Controller SSE client + transcript reducer.',
+    description:
+      "Agent Controller client (Mastra's built-in session routes via @mastra/client-js) + transcript reducer.",
     dependencies: c.npm,
     registryDependencies: regDeps(c, 'chat-engine'),
     files: ENGINE_FILES.map((f) => ({ path: f, type: 'registry:lib', target: f })),
@@ -253,6 +256,11 @@ const ENGINE_FILES = [
 // explicit targets so they land at the exact app/ paths the components expect.
 const ROUTE_FILES = [
   'lib/mastra-proxy.ts',
+  // Mastra's built-in AgentController routes, signed for the user, for @mastra/client-js.
+  'lib/controller-proxy.ts',
+  'app/api/mastra/[...path]/route.ts',
+  // An approval card's category and host preview (the built-in stream carries neither).
+  'app/api/agent-controller/approval-info/route.ts',
   // use-agent-controller-chat.ts + the workbench panels fetch ALL of these — shipping
   // only stream+approve left the controller dead on arrival for consumers (bd b5y).
   'app/api/agent-controller/stream/route.ts',
@@ -308,6 +316,9 @@ const SERVER_FILES = [
   ['../server/src/mastra/routes/types.ts', 'src/mastra/routes/types.ts'],
   ['../server/src/mastra/routes/threads.ts', 'src/mastra/routes/threads.ts'],
   ['../server/src/mastra/routes/controller.ts', 'src/mastra/routes/controller.ts'],
+  // Scopes Mastra's built-in /api/agent-controller routes to the signed-in user: register
+  // it in `server.middleware`. Imports zod and siblings that ship here.
+  ['../server/src/mastra/routes/controller-guard.ts', 'src/mastra/routes/controller-guard.ts'],
   // What /agent-controller/stream accepts: the body schema, attachment rules, body cap.
   ['../server/src/mastra/routes/stream-body.ts', 'src/mastra/routes/stream-body.ts'],
   // The SSE forwarder /stream and /answer share. Imports only @mastra/core types.
@@ -534,18 +545,32 @@ function validate(allItems) {
     .filter((p) => p.startsWith('app/api/') && p.endsWith('/route.ts'))
     .map((p) => p.slice('app/'.length, -'/route.ts'.length).split('/'));
   const isDynamic = (s) => s.startsWith('[') || s.startsWith('${') || s.startsWith(':');
-  const hasRoute = (segs) =>
-    routeSegs.some(
-      (r) =>
-        r.length === segs.length &&
-        r.every((rs, i) => rs === segs[i] || isDynamic(rs) || isDynamic(segs[i])),
+  // A catch-all segment (`[...path]`) matches the segments from where it stands. Its bare
+  // prefix counts as a call too: a client given `/api/mastra` as its base appends the rest.
+  const isCatchAll = (s) => s.startsWith('[...');
+  const segsMatch = (route, path) => {
+    const last = route.length - 1;
+    if (route.length > 0 && isCatchAll(route[last])) {
+      if (path.length < last) return false;
+      return route
+        .slice(0, last)
+        .every((rs, i) => rs === path[i] || isDynamic(rs) || isDynamic(path[i]));
+    }
+    return (
+      route.length === path.length &&
+      route.every((rs, i) => rs === path[i] || isDynamic(rs) || isDynamic(path[i]))
     );
+  };
+  const hasRoute = (segs) => routeSegs.some((r) => segsMatch(r, segs));
 
   // Strip comments first: JSDoc routinely names endpoints as backticked globs
   // (`/api/workspace/*`), which are prose, not calls.
   const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 
-  for (const rel of shipped) {
+  // Server files (chat-server) run on the Mastra server: an /api/* there is the server's
+  // own route, never a fetch through the Next proxy.
+  const browserSide = [...shipped].filter((rel) => !rel.startsWith('../server/'));
+  for (const rel of browserSide) {
     const src = stripComments(readFileSync(resolve(WEB, rel), 'utf8'));
     for (const m of src.matchAll(/["'`](\/api\/[^"'`\s]*)["'`]|["'`](\/api\/[^"'`\s]*)\?/g)) {
       const raw = (m[1] ?? m[2]).split('?')[0].replace(/\/$/, '');
@@ -572,14 +597,7 @@ function validate(allItems) {
       fetched.add(raw.slice(1).split('/').join('/'));
     }
   }
-  const isCalled = (segs) =>
-    [...fetched].some((f) => {
-      const fs = f.split('/');
-      return (
-        fs.length === segs.length &&
-        fs.every((s, i) => s === segs[i] || isDynamic(s) || isDynamic(segs[i]))
-      );
-    });
+  const isCalled = (segs) => [...fetched].some((f) => segsMatch(segs, f.split('/')));
   for (const segs of routeSegs) {
     // A route file is only reachable from the browser via a fetch in shipped
     // source; the proxy lib itself is called with a SERVER path, not /api/*.

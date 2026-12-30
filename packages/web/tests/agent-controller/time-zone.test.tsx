@@ -30,10 +30,10 @@ describe('time zone on each turn', () => {
     const api = fakeController();
     renderPanel();
     fireEvent.click(screen.getByText('Go'));
-    await waitFor(() => expect(api.sent('/api/agent-controller/stream')).toHaveLength(1));
-    expect(api.sent('/api/agent-controller/stream')[0].body).toMatchObject({
-      text: 'Add a task for Friday',
-      timeZone: 'America/Los_Angeles',
+    await waitFor(() => expect(api.sent('me/messages')).toHaveLength(1));
+    expect(api.sent('me/messages')[0].body).toMatchObject({
+      message: 'Add a task for Friday',
+      requestContext: { timeZone: 'America/Los_Angeles' },
     });
   });
 
