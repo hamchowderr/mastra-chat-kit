@@ -14,7 +14,8 @@ import { createClient } from '@libsql/client';
 import { fastembed } from '@mastra/fastembed';
 import { env } from '../../lib/env';
 import { createChatKnowledge, folderSource, syncNotes } from './knowledge';
-import { addTestData, removeTestData } from './knowledge-test-data';
+import { createKnowledgeMap } from './knowledge-map';
+import { addTestData, removeTestData, TEST_DATA_SCOPE, testOpens } from './knowledge-test-data';
 import { getSharedStore, getSharedVector } from './memory';
 import { createPageOpens, followPageChanges } from './page-opens';
 
@@ -38,6 +39,22 @@ export const chatPageOpens = createPageOpens(
   }),
 );
 followPageChanges(chatKnowledge, chatPageOpens);
+
+/** What the knowledge map shows (lib/knowledge-map.ts). */
+export const chatKnowledgeMap = createKnowledgeMap({
+  knowledge: chatKnowledge,
+  orgScope: KNOWLEDGE_SCOPE,
+  opens: chatPageOpens,
+  getThread: async (threadId, resourceId) => {
+    const memory = await getSharedStore().getStore('memory');
+    const thread = await memory?.getThreadById({ threadId, resourceId });
+    // Checked here too: another user's conversation must never be linked.
+    return thread?.resourceId === resourceId
+      ? { id: thread.id, title: thread.title ?? '' }
+      : undefined;
+  },
+  ...(env.KNOWLEDGE_TEST_DATA ? { testData: { scope: TEST_DATA_SCOPE, opens: testOpens() } } : {}),
+});
 
 /** Mirror KNOWLEDGE_DIR into the org scope. index.ts runs it at boot. */
 export function syncChatKnowledge() {

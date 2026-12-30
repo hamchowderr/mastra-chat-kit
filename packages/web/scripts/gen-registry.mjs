@@ -242,6 +242,8 @@ const ENGINE_FILES = [
   'lib/agent-controller/workbench-panels.ts',
   // The agent monitor's state (the status feed joined with the thread list) and its tool marks.
   'lib/agent-controller/use-agent-monitor.ts',
+  // The connection the monitor reads through: notices a silent feed and starts afresh.
+  'lib/agent-controller/live-feed.ts',
   // Unread marks, counts, per-thread cost and hidden-tab alerts (opening a thread marks it read).
   'lib/agent-controller/monitor-extras.ts',
   'lib/agent-controller/tool-marks.ts',
@@ -339,6 +341,7 @@ const SERVER_FILES = [
   // The agent monitor's live feed, and the per-thread status record it streams (built on
   // Mastra's thread run status). Import only @mastra/core.
   ['../server/src/mastra/routes/monitor.ts', 'src/mastra/routes/monitor.ts'],
+  ['../server/src/mastra/routes/event-stream.ts', 'src/mastra/routes/event-stream.ts'],
   ['../server/src/mastra/lib/agent-status.ts', 'src/mastra/lib/agent-status.ts'],
   // Scopes Mastra's built-in /api/agent-controller routes to the signed-in user: register
   // it in `server.middleware`. Imports zod and siblings that ship here.

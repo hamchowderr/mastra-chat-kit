@@ -34,6 +34,7 @@ import { createServerAuth } from './lib/auth';
 import {
   applyTestData,
   chatKnowledge,
+  chatKnowledgeMap,
   KNOWLEDGE_SCOPE,
   syncChatKnowledge,
 } from './lib/chat-knowledge';
@@ -54,6 +55,7 @@ import { readWorkspaceFile, readWorkspaceTree } from './lib/workspace-files';
 import { createControllerRoutes } from './routes/controller';
 import { controllerGuard } from './routes/controller-guard';
 import { createKnowledgeRoutes } from './routes/knowledge';
+import { createKnowledgeMapRoutes } from './routes/knowledge-map';
 import { createMonitorRoutes } from './routes/monitor';
 import { createThreadRoutes } from './routes/threads';
 import type { ChatServerDeps } from './routes/types';
@@ -163,6 +165,16 @@ const serverConfig = {
     ...createThreadRoutes(chatServerDeps),
     ...createControllerRoutes(chatServerDeps),
     ...createKnowledgeRoutes(chatServerDeps),
+    ...createKnowledgeMapRoutes(
+      features.knowledge
+        ? {
+            source: chatKnowledgeMap,
+            defaultResourceId: CHAT_RESOURCE_ID,
+            onError: (error) =>
+              mastra.getLogger().error('Reading the knowledge map failed', { error }),
+          }
+        : undefined,
+    ),
     ...createMonitorRoutes(chatServerDeps),
     ...createWorkspaceRoutes(chatServerDeps),
     // Studio's Knowledge page: a read-only tree, graph and search over the pages, served

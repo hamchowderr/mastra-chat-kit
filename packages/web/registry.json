@@ -167,6 +167,11 @@
           "target": "lib/agent-controller/use-agent-monitor.ts"
         },
         {
+          "path": "lib/agent-controller/live-feed.ts",
+          "type": "registry:lib",
+          "target": "lib/agent-controller/live-feed.ts"
+        },
+        {
           "path": "lib/agent-controller/monitor-extras.ts",
           "type": "registry:lib",
           "target": "lib/agent-controller/monitor-extras.ts"
@@ -339,6 +344,11 @@
           "path": "../server/src/mastra/routes/monitor.ts",
           "type": "registry:file",
           "target": "src/mastra/routes/monitor.ts"
+        },
+        {
+          "path": "../server/src/mastra/routes/event-stream.ts",
+          "type": "registry:file",
+          "target": "src/mastra/routes/event-stream.ts"
         },
         {
           "path": "../server/src/mastra/lib/agent-status.ts",
