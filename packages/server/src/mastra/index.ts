@@ -20,6 +20,7 @@ import { embed } from 'ai';
 import { chatAgent } from './agents/chat';
 import {
   CHAT_RESOURCE_ID,
+  getAgentStatus,
   getChatAgentController,
   getChatAgentControllerInstance,
   getChatBrowser,
@@ -44,6 +45,7 @@ import { readWorkspaceFile, readWorkspaceTree } from './lib/workspace-files';
 import { createControllerRoutes } from './routes/controller';
 import { controllerGuard } from './routes/controller-guard';
 import { createKnowledgeRoutes } from './routes/knowledge';
+import { createMonitorRoutes } from './routes/monitor';
 import { createThreadRoutes } from './routes/threads';
 import type { ChatServerDeps } from './routes/types';
 import { createWorkspaceRoutes } from './routes/workspace';
@@ -98,6 +100,10 @@ const chatServerDeps: ChatServerDeps = {
   },
   getImage,
   getBrowser: getChatBrowser,
+  monitor: {
+    getTracker: async () => getAgentStatus(await getChatAgentController()),
+    defaultResourceId: CHAT_RESOURCE_ID,
+  },
   ...(features.knowledge
     ? {
         knowledge: {
@@ -143,6 +149,7 @@ const serverConfig = {
     ...createThreadRoutes(chatServerDeps),
     ...createControllerRoutes(chatServerDeps),
     ...createKnowledgeRoutes(chatServerDeps),
+    ...createMonitorRoutes(chatServerDeps),
     ...createWorkspaceRoutes(chatServerDeps),
     // Studio's Knowledge page: a read-only tree, graph and search over the pages, served
     // under /api/knowledge and gated by the same auth as the rest of /api/*.

@@ -291,6 +291,16 @@
           "target": "src/mastra/routes/knowledge.ts"
         },
         {
+          "path": "../server/src/mastra/routes/monitor.ts",
+          "type": "registry:file",
+          "target": "src/mastra/routes/monitor.ts"
+        },
+        {
+          "path": "../server/src/mastra/lib/agent-status.ts",
+          "type": "registry:file",
+          "target": "src/mastra/lib/agent-status.ts"
+        },
+        {
           "path": "../server/src/mastra/routes/controller-guard.ts",
           "type": "registry:file",
           "target": "src/mastra/routes/controller-guard.ts"

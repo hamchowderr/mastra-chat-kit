@@ -317,6 +317,10 @@ const SERVER_FILES = [
   ['../server/src/mastra/lib/schedule-view.ts', 'src/mastra/lib/schedule-view.ts'],
   // Knowledge search for the signed-in user (Knowledge.searchPages). Imports @mastra/core.
   ['../server/src/mastra/routes/knowledge.ts', 'src/mastra/routes/knowledge.ts'],
+  // The agent monitor's live feed, and the per-thread status record it streams (built on
+  // Mastra's thread run status). Import only @mastra/core.
+  ['../server/src/mastra/routes/monitor.ts', 'src/mastra/routes/monitor.ts'],
+  ['../server/src/mastra/lib/agent-status.ts', 'src/mastra/lib/agent-status.ts'],
   // Scopes Mastra's built-in /api/agent-controller routes to the signed-in user: register
   // it in `server.middleware`. Imports zod and siblings that ship here.
   ['../server/src/mastra/routes/controller-guard.ts', 'src/mastra/routes/controller-guard.ts'],

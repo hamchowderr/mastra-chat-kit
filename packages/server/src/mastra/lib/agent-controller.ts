@@ -33,6 +33,7 @@ import { researchSubagentFor } from '../agents/research';
 import { reviewerSubagent } from '../agents/reviewer';
 import { writerSubagent } from '../agents/writer';
 import type { ScreencastBrowser } from '../routes/types';
+import { type AgentStatusTracker, trackAgentStatus } from './agent-status';
 import { type ChatFeatures, features as defaultFeatures } from './features';
 import { DISCOVERY_BACKOFF_MS, disconnectFirecrawl, getFirecrawlTools } from './firecrawl';
 import { releaseIdleSessions } from './idle-sessions';
@@ -285,6 +286,8 @@ export function createChatAgentController(opts?: {
     { blocking: true },
   );
   if (firecrawlBrowser) firecrawlBrowserLib?.closeSessionsAtRunEnd(controller, firecrawlBrowser);
+  // One status per thread for the agent monitor (/agent-controller/monitor).
+  statusOf.set(controller, trackAgentStatus(controller, { agent }));
   if (workThreads) {
     workThreadsOf.set(controller, workThreads);
     // Threads left working or waiting by an earlier process show as stopped.
@@ -294,6 +297,12 @@ export function createChatAgentController(opts?: {
 }
 
 const workThreadsOf = new WeakMap<AgentController, WorkThreads>();
+const statusOf = new WeakMap<AgentController, AgentStatusTracker>();
+
+/** A controller's agent status tracker (lib/agent-status.ts), for the monitor feed. */
+export function getAgentStatus(controller: AgentController): AgentStatusTracker | undefined {
+  return statusOf.get(controller);
+}
 
 /** A controller's work threads (lib/work-threads.ts), or undefined when they are off. */
 export function getWorkThreads(controller: AgentController): WorkThreads | undefined {

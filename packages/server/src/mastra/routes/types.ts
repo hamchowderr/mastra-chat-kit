@@ -1,3 +1,4 @@
+import type { AgentStatusTracker } from '../lib/agent-status';
 // The dependency contract for the AgentController route modules.
 //
 // WHY THIS EXISTS. The routes are the portable half of this server — the HTTP
@@ -127,6 +128,19 @@ export type ChatServerDeps = {
    * reports what it waits on. Omit it and every thread runs on the user's Session.
    */
   getThreadSession?: (threadId: string, resourceId?: string) => Promise<Session | undefined>;
+
+  /**
+   * OPTIONAL — the agent monitor feed (`/agent-controller/monitor`): one status record per
+   * thread (lib/agent-status.ts) and the controller's active runs. Omit it and the route
+   * isn't registered.
+   */
+  monitor?: {
+    getTracker: () => Promise<Pick<AgentStatusTracker, 'list' | 'onChange'> | undefined>;
+    /** The one shared user's resource id, for a request without a signed-in user. */
+    defaultResourceId: string;
+    /** Heartbeat interval for the feed; 15 s by default. */
+    heartbeatMs?: number;
+  };
 
   /**
    * What an approval card should show beside the tool's arguments: a preview of what the

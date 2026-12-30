@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createControllerRoutes } from '../../src/mastra/routes/controller';
 import { createKnowledgeRoutes } from '../../src/mastra/routes/knowledge';
+import { createMonitorRoutes } from '../../src/mastra/routes/monitor';
 import { createThreadRoutes } from '../../src/mastra/routes/threads';
 import { createWorkspaceRoutes } from '../../src/mastra/routes/workspace';
 import { ctx, deps, find } from '../helpers/route-harness';
@@ -19,7 +20,7 @@ import { ctx, deps, find } from '../helpers/route-harness';
 describe('the route contract', () => {
   // The web layer fetches these exact paths. Adding or renaming one is a breaking
   // change for every installed consumer, so pin the whole surface.
-  it('registers all 14 endpoints the kit serves itself', () => {
+  it('registers all 15 endpoints the kit serves itself', () => {
     const d = deps();
     const knowledge = deps({
       knowledge: {
@@ -33,6 +34,9 @@ describe('the route contract', () => {
       ...createControllerRoutes(d),
       ...createWorkspaceRoutes(d),
       ...createKnowledgeRoutes(knowledge),
+      ...createMonitorRoutes(
+        deps({ monitor: { getTracker: async () => undefined, defaultResourceId: 'shared' } }),
+      ),
     ].map((r) => `${r.method} ${r.path}`);
 
     expect(all).toEqual(
@@ -47,13 +51,14 @@ describe('the route contract', () => {
         'POST /agent-controller/threads/:id/branch',
         'GET /agent-controller/schedules',
         'GET /agent-controller/knowledge/search',
+        'GET /agent-controller/monitor',
         'GET /images/:id',
         'GET /workspace/files',
         'GET /workspace/file',
         'GET /browser/screencast',
       ]),
     );
-    expect(all).toHaveLength(14);
+    expect(all).toHaveLength(15);
   });
 });
 
