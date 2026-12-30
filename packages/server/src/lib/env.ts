@@ -126,6 +126,10 @@ const envSchema = z
     // Work threads (lib/work-threads.ts): the chat agent's start_thread tool, which hands a
     // piece of work to a thread of its own that reports back to the chat.
     WORK_THREADS: boolish.default(true),
+    // Minutes a user's Session may sit idle, with no run and nothing waiting on them,
+    // before it is released (lib/idle-sessions.ts). Threads and messages stay stored; the
+    // next request creates the Session again. 0 = never release.
+    SESSION_IDLE_MINUTES: z.coerce.number().min(0).default(30),
 
     // Firecrawl web search (lib/firecrawl.ts). Setting the key turns it on: the agent
     // and the research subagent get Firecrawl's search and scrape tools from Firecrawl's

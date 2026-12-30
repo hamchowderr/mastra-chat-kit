@@ -35,6 +35,7 @@ import { writerSubagent } from '../agents/writer';
 import type { ScreencastBrowser } from '../routes/types';
 import { type ChatFeatures, features as defaultFeatures } from './features';
 import { DISCOVERY_BACKOFF_MS, disconnectFirecrawl, getFirecrawlTools } from './firecrawl';
+import { releaseIdleSessions } from './idle-sessions';
 import { createDefaultMemory, getSharedStore } from './memory';
 import { AUTO_ALLOWED_TOOLS, PLAN_MODE_TOOLS, resolveToolCategory } from './tool-categories';
 import { withTurnContext } from './turn-context';
@@ -330,10 +331,16 @@ export function getChatAgentControllerInstance(): AgentController {
   // Drive the session with the SHARED workspace singleton — the very same instance
   // the chat agent carries (getChatWorkspace), so Studio + the controller + the
   // screencast route all point at one workspace/browser. No double-provision.
-  instance ??= createChatAgentController({
-    workspace: getChatWorkspace(),
-    storage: createAgentControllerStore(),
-  });
+  if (!instance) {
+    instance = createChatAgentController({
+      workspace: getChatWorkspace(),
+      storage: createAgentControllerStore(),
+    });
+    // Sessions left idle are released (threads and messages stay stored).
+    if (env.SESSION_IDLE_MINUTES > 0) {
+      releaseIdleSessions(instance, { idleMs: env.SESSION_IDLE_MINUTES * 60_000 });
+    }
+  }
   return instance;
 }
 

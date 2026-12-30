@@ -1,6 +1,6 @@
 'use client';
 
-import type { AgentControllerSubscription } from '@mastra/client-js';
+import { type AgentControllerSubscription, MastraClientError } from '@mastra/client-js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   type AgentControllerSession,
@@ -174,6 +174,9 @@ export function useAgentControllerChat(options: UseAgentControllerChatOptions = 
         onError: (err: unknown) => {
           if (subscription.current?.sub !== sub) return;
           subscription.current = null;
+          // The server released the Session while it sat idle (lib/idle-sessions.ts):
+          // nothing was running, and the next turn creates it again.
+          if (err instanceof MastraClientError && err.status === 404) return;
           setTranscript((s) => ({ ...s, error: failureReason(err) }));
           setStatus('error');
         },

@@ -1,7 +1,8 @@
 'use client';
 
+import { MastraClientError } from '@mastra/client-js';
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useState } from 'react';
-import { controllerSession, SELF_SESSION } from './controller-session';
+import { type AgentControllerSession, controllerSession, SELF_SESSION } from './controller-session';
 import type {
   AgentControllerGoal,
   AgentControllerSchedule,
@@ -27,6 +28,25 @@ export function startOwnSession(): Promise<unknown> {
 }
 
 /**
+ * Read from the user's own Session. The server releases a Session that sat idle
+ * (server lib/idle-sessions.ts) and the built-in routes then answer 404, so a 404
+ * creates it again and reads once more.
+ */
+export async function withOwnSession<T>(
+  read: (session: AgentControllerSession) => Promise<T>,
+): Promise<T> {
+  await startOwnSession();
+  try {
+    return await read(controllerSession(SELF_SESSION));
+  } catch (err) {
+    if (!(err instanceof MastraClientError) || err.status !== 404) throw err;
+    ownSession = null;
+    await startOwnSession();
+    return read(controllerSession(SELF_SESSION));
+  }
+}
+
+/**
  * The workbench panels' data that isn't folded from events: the goal already set on the
  * user's Session, the facts observational memory has distilled, and the agent's
  * schedules. Each loads on mount; the chat hook calls `refreshMemory` after a thread
@@ -47,8 +67,7 @@ export function useWorkbenchPanels(
     let cancelled = false;
     (async () => {
       try {
-        await startOwnSession();
-        const goal = (await controllerSession(SELF_SESSION).getGoal()) as
+        const goal = (await withOwnSession((session) => session.getGoal())) as
           | {
               objective?: string;
               maxRuns?: number;
@@ -81,8 +100,7 @@ export function useWorkbenchPanels(
   // state — the live token windows still fill in from `om_status` on the next run.
   const refreshMemory = useCallback(async () => {
     try {
-      await startOwnSession();
-      const record = (await controllerSession(SELF_SESSION).getOMRecord()) as
+      const record = (await withOwnSession((session) => session.getOMRecord())) as
         | { activeObservations?: string | null }
         | undefined;
       // Resource scope wraps each fact in a `<thread id="…">` attribution: show plain text.
