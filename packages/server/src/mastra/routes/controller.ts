@@ -7,7 +7,9 @@
 // ──────────────────────────────────────────────────────────────────────────
 
 import { registerApiRoute } from '@mastra/core/server';
+import { SPEAKERS_KEY } from '../lib/group-threads';
 import { toScheduleView } from '../lib/schedule-view';
+import { workThreadOf } from '../lib/work-thread-info';
 import { resourceIdOf } from './resource';
 import { sessionForThread } from './thread-session';
 import type { ChatServerDeps } from './types';
@@ -74,6 +76,16 @@ export const createControllerRoutes = (deps: ChatServerDeps) => [
       const stored = await target.session.thread.getById({ threadId }).catch(() => null);
       const mode = (stored?.metadata as Record<string, unknown> | undefined)?.currentModeId;
       const modeId = typeof mode === 'string' ? { modeId: mode } : {};
+      // A group thread's members (with the mode each speaks in) and who wrote each reply.
+      const info = workThreadOf(stored);
+      const members = (info?.members ?? []).flatMap((m) => {
+        const agent = deps.threadAgents?.find((a) => a.id === m.id);
+        return agent ? [{ id: m.id, name: m.name, modeId: agent.modeId }] : [];
+      });
+      const speakers = (stored?.metadata as Record<string, unknown> | undefined)?.[SPEAKERS_KEY];
+      const group = members.length
+        ? { members, ...(speakers && typeof speakers === 'object' ? { speakers } : {}) }
+        : {};
       // `work` tells the browser which Session to drive: `me::work:<threadId>` or `me`.
       if (!target.work) return c.json({ work: false, running: false, events: [], ...modeId });
       const state = target.session.displayState.get();
@@ -99,7 +111,7 @@ export const createControllerRoutes = (deps: ChatServerDeps) => [
           suspendPayload: s.suspendPayload,
         });
       }
-      return c.json({ work: true, running: state.isRunning, events, ...modeId });
+      return c.json({ work: true, running: state.isRunning, events, ...modeId, ...group });
     },
   }),
 

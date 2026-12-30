@@ -494,6 +494,18 @@ context (`THREAD_HOPS_KEY`), and after `maxThreadHops` (default 10) in a row a t
 another, so two threads can't keep each other running. A message from you or the main chat
 starts the count again.
 
+A thread can also be a group: `start_thread` with `members` (two to six of the kit's
+specialists) puts them in one thread with you. Who answers follows one rule: the members you
+name with `@Name` reply in the order you named them; with no name, the group's lead (the first
+member) replies, and any member can hand the conversation on with `pass_turn`. A message from
+you gets at most `maxGroupReplies` (default 6) member replies, then the lead takes over again
+and waits for you. Each member speaks as its own mode (`as-<id>`, lib/specialist-modes.ts),
+so the thread keeps one history and every reply is labelled with the member who wrote it.
+The next member is woken with a short system reminder (`queueSignal`); the router is
+`lib/group-threads.ts`. The main chat starts groups, and so can the person: the sidebar's "New group" button
+(`components/chat/new-group.tsx`) picks the members and the first message and calls
+`POST /agent-controller/threads/group` (work threads' `startGroup`).
+
 The server half is in `chat-server`: `lib/work-threads.ts` (`createWorkThreads`, which
 gives the tool and the per-thread Sessions) and `routes/thread-session.ts`. Give the
 tool to your controller (`tools`), and `getThreadSession` to the routes, so `/stream`,

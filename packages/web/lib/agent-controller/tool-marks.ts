@@ -103,6 +103,7 @@ export const TOOL_MARKS: Readonly<Record<string, ToolMark>> = {
   read_thread: icon('threads', 'Reading a thread'),
   message_thread: icon('threads', 'Messaging a thread'),
   suggest_threads: icon('threads', 'Suggesting threads'),
+  pass_turn: icon('threads', 'Passing the turn'),
   // The demo tool.
   getWeather: icon('weather', 'Checking the weather'),
 };

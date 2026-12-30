@@ -29,6 +29,8 @@ export type ThreadItem = {
   parentThreadId?: string;
   /** The controller mode the chat runs in; a specialist's mode marks a chat with it. */
   modeId?: string;
+  /** A group thread: the person and several specialists talking it through. */
+  group?: boolean;
   status?: WorkThreadStatus;
   /** Its progress checklist, as the thread's agent last left it. */
   tasks?: WorkThreadTask[];

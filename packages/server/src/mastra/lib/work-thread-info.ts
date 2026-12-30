@@ -34,6 +34,11 @@ export type WorkThreadInfo = {
   /** The specialist agent doing the work, when the host offers several (`agents`). */
   agent?: { id: string; name: string };
   /**
+   * A group thread's members (lib/group-threads.ts), the lead first. Absent on a thread one
+   * agent works alone.
+   */
+  members?: Array<{ id: string; name: string }>;
+  /**
    * The run that started it had read untrusted content, by the host's own rule
    * (`startsUntrusted`). The host applies its rules for such runs to every run here.
    */
@@ -68,6 +73,9 @@ export function workThreadOf(
     ...(typeof v.latest === 'string' && v.latest ? { latest: v.latest } : {}),
     ...(v.resolved === true ? { resolved: true } : {}),
     ...(isAgent(v.agent) ? { agent: { id: v.agent.id, name: v.agent.name } } : {}),
+    ...(Array.isArray(v.members) && v.members.every(isAgent)
+      ? { members: v.members.map((m) => ({ id: m.id, name: m.name })) }
+      : {}),
   };
 }
 

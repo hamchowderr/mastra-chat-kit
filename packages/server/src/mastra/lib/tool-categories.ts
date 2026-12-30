@@ -1,6 +1,7 @@
 import type { ToolCategory } from '@mastra/core/agent-controller';
 import { WORKSPACE_TOOLS } from '@mastra/core/workspace';
 import { FIRECRAWL_TOOLS } from './firecrawl';
+import { PASS_TURN_TOOL } from './group-threads';
 import { START_THREAD_TOOL } from './work-thread-info';
 import {
   LIST_THREADS_TOOL,
@@ -195,6 +196,8 @@ export const AUTO_ALLOWED_TOOLS = [
   LIST_THREADS_TOOL,
   READ_THREAD_TOOL,
   MESSAGE_THREAD_TOOL,
+  // Hand a group thread's turn to another member; the turn cap still applies.
+  PASS_TURN_TOOL,
   ...FIRECRAWL_TOOLS,
   ...BROWSER_AUTO_ALLOWED_TOOLS,
 ] as const;

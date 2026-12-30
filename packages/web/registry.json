@@ -180,6 +180,11 @@
           "path": "lib/agent-controller/specialists.ts",
           "type": "registry:lib",
           "target": "lib/agent-controller/specialists.ts"
+        },
+        {
+          "path": "lib/agent-controller/group.ts",
+          "type": "registry:lib",
+          "target": "lib/agent-controller/group.ts"
         }
       ]
     },
@@ -260,6 +265,11 @@
           "path": "app/api/agent-controller/threads/[id]/branch/route.ts",
           "type": "registry:file",
           "target": "app/api/agent-controller/threads/[id]/branch/route.ts"
+        },
+        {
+          "path": "app/api/agent-controller/threads/group/route.ts",
+          "type": "registry:file",
+          "target": "app/api/agent-controller/threads/group/route.ts"
         },
         {
           "path": "app/api/agent-controller/threads/[id]/pending/route.ts",
@@ -391,6 +401,11 @@
           "target": "src/mastra/lib/work-thread-steering.ts"
         },
         {
+          "path": "../server/src/mastra/lib/group-threads.ts",
+          "type": "registry:file",
+          "target": "src/mastra/lib/group-threads.ts"
+        },
+        {
           "path": "../server/src/mastra/lib/work-thread-text.ts",
           "type": "registry:file",
           "target": "src/mastra/lib/work-thread-text.ts"
@@ -509,6 +524,11 @@
           "path": "components/chat/talk-to.tsx",
           "type": "registry:component",
           "target": "components/chat/talk-to.tsx"
+        },
+        {
+          "path": "components/chat/new-group.tsx",
+          "type": "registry:component",
+          "target": "components/chat/new-group.tsx"
         },
         {
           "path": "components/chat/agent-controller-sidebar.tsx",

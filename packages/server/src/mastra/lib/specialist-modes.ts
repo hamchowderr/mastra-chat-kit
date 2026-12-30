@@ -12,6 +12,7 @@
  */
 
 import type { AgentControllerMode, AgentControllerSubagent } from '@mastra/core/agent-controller';
+import { PASS_TURN_TOOL } from './group-threads';
 import { LIST_THREADS_TOOL, MESSAGE_THREAD_TOOL, READ_THREAD_TOOL } from './work-thread-steering';
 import type { ThreadAgent } from './work-threads';
 
@@ -22,7 +23,7 @@ export function specialistModeId(id: string): string {
 
 /**
  * What a narrowed specialist keeps beside its own allowlist: asking the person, its
- * checklist, and reaching the other threads. Mastra's interaction and bookkeeping tools,
+ * checklist, reaching the other threads, and passing the turn in a group thread. Mastra's interaction and bookkeeping tools,
  * none of which changes anything.
  */
 const ALWAYS_AVAILABLE = [
@@ -34,6 +35,7 @@ const ALWAYS_AVAILABLE = [
   LIST_THREADS_TOOL,
   READ_THREAD_TOOL,
   MESSAGE_THREAD_TOOL,
+  PASS_TURN_TOOL,
 ] as const;
 
 /** One specialist as a mode. Its instructions must be plain text (all the kit's are). */

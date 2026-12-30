@@ -42,6 +42,9 @@ export type ThreadPending = {
   events?: ControllerEvent[];
   /** The controller mode the thread runs in (a specialist's, for a chat with one). */
   modeId?: string;
+  /** A group thread's members, lead first, and who wrote each reply (message id → member). */
+  members?: Array<{ id: string; name: string; modeId: string }>;
+  speakers?: Record<string, string>;
 };
 
 /** A stored conversation's messages and what it waits on, fetched together. */
@@ -104,4 +107,20 @@ export async function searchKnowledge(
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`knowledge search failed: ${res.status}`);
   return ((await res.json()) as { hits: KnowledgeHit[] }).hits;
+}
+
+/**
+ * Start a group thread the person set up (server routes/threads.ts, work threads'
+ * `startGroup`): two to six specialists by id, the first leading, and the first message.
+ * Resolves to the new thread's id; throws the server's reason when it refuses.
+ */
+export async function startGroupThread(members: readonly string[], text: string): Promise<string> {
+  const res = await fetch('/api/agent-controller/threads/group', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ members, text }),
+  });
+  const data = (await res.json().catch(() => ({}))) as { threadId?: string; error?: string };
+  if (!res.ok || !data.threadId) throw new Error(data.error ?? `group failed: ${res.status}`);
+  return data.threadId;
 }

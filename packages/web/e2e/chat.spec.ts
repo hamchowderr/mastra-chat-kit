@@ -61,6 +61,42 @@ test('talks to a specialist directly, and the chat stays with it', async ({ page
   await expect(page.getByRole('button', { name: /plan/i })).toHaveCount(0);
 });
 
+test('runs a group thread: each named member replies, labelled with its name', async ({ page }) => {
+  await send(page, 'Start a group with Writer and Reviewer to name the spring newsletter.');
+  await expect(convo(page).getByText('Started a group with Writer and Reviewer.')).toBeVisible();
+  // Open the group thread from the conversation list, where it is tagged as a group.
+  await page.getByRole('button', { name: 'Name the spring newsletter Group' }).first().click();
+  await expect(page.getByText('My pick is Spring Bloom.')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("I'd keep Spring Bloom", { exact: false })).toBeVisible({
+    timeout: 30_000,
+  });
+  const log = convo(page);
+  await expect(log.getByText('Writer', { exact: true })).toBeVisible();
+  await expect(log.getByText('Reviewer', { exact: true })).toBeVisible();
+});
+
+test('sets up a group from the New group button', async ({ page }) => {
+  await page.getByRole('button', { name: 'New group' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Writer', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Reviewer', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: 'Writer · lead' })).toBeVisible();
+  await dialog.getByRole('textbox').fill('@Writer @Reviewer Name the spring newsletter.');
+  await dialog.getByRole('button', { name: 'Start group' }).click();
+  await expect(dialog).toBeHidden();
+  const log = convo(page);
+  await expect(log.getByText('My pick is Spring Bloom.')).toBeVisible({ timeout: 30_000 });
+  await expect(log.getByText("I'd keep Spring Bloom", { exact: false })).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(log.getByText('Reviewer', { exact: true })).toBeVisible();
+  await expect(
+    page
+      .getByRole('button', { name: '@Writer @Reviewer Name the spring newsletter. Group' })
+      .first(),
+  ).toBeVisible();
+});
+
 /**
  * The controller gates every tool behind approval, so a tool turn parks on a
  * Confirmation card until someone decides. Assert the card, approve, and let the

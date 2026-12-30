@@ -323,6 +323,18 @@ export function getWorkThreads(controller: AgentController): WorkThreads | undef
 }
 
 /**
+ * Starts a group thread the person set up (the routes' `startGroup`). Throws when work
+ * threads are off.
+ */
+export async function startChatGroup(
+  opts: Parameters<WorkThreads['startGroup']>[0],
+): ReturnType<WorkThreads['startGroup']> {
+  const workThreads = getWorkThreads(await getChatAgentController());
+  if (!workThreads) throw new Error('Threads are turned off');
+  return workThreads.startGroup(opts);
+}
+
+/**
  * The Session a work thread runs on, for the routes (`getThreadSession`): undefined when
  * work threads are off or the thread is not one of this user's work threads.
  */

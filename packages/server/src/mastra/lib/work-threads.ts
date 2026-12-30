@@ -27,6 +27,7 @@ import { RequestContext } from '@mastra/core/request-context';
 import type { MastraStorage } from '@mastra/core/storage';
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
+import { createGroupRouter, MAX_GROUP, MIN_GROUP, PASS_TURN_TOOL } from './group-threads';
 import {
   START_THREAD_TOOL,
   WORK_THREAD_KEY,
@@ -145,6 +146,8 @@ export type WorkThreadsConfig = {
    * leave it to the main chat (work-thread-steering.ts). Default `MAX_THREAD_HOPS` (10).
    */
   maxThreadHops?: number;
+  /** Agent replies one message may get in a group thread (default `MAX_GROUP_REPLIES`, 6). */
+  maxGroupReplies?: number;
   /**
    * Asked before a queued thread starts, since nobody's request is behind that start: why the
    * resource may not run its agent now (a host's billing check, say), or null when it may. A
@@ -231,6 +234,12 @@ export function createWorkThreads(config: WorkThreadsConfig) {
    * opened, so two requests for the same thread share one Session and one subscription.
    */
   const live = new Map<string, Promise<Tracked>>();
+  /** Who speaks next in a group thread (lib/group-threads.ts). */
+  const group = createGroupRouter({
+    storage: config.storage,
+    agents: config.agents ?? [],
+    maxReplies: config.maxGroupReplies,
+  });
   const idleTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const idleMs = config.idleMs ?? 60_000;
   const retryMs = config.mayStartRetryMs ?? 60_000;
@@ -290,9 +299,11 @@ export function createWorkThreads(config: WorkThreadsConfig) {
    * Puts a work thread's Session in its agent's mode: the agent it was started as, or the first
    * one offered for a thread from before it had one (or whose agent is gone).
    */
-  async function holdMode(session: Session, info: WorkThreadInfo) {
+  async function holdMode(session: Session, info: WorkThreadInfo, text = '') {
     const offered = config.agents ?? [];
-    const agent = offered.find((a) => a.id === info.agent?.id) ?? offered[0];
+    // A group thread goes to the member the words name, else its lead.
+    const agent =
+      group.firstSpeaker(info, text) ?? offered.find((a) => a.id === info.agent?.id) ?? offered[0];
     if (agent && session.mode.get() !== agent.modeId) {
       await session.mode.switch({ modeId: agent.modeId });
     }
@@ -424,6 +435,7 @@ export function createWorkThreads(config: WorkThreadsConfig) {
       switch (event.type) {
         case 'agent_start': {
           clearTimeout(idleTimers.get(threadId));
+          group.runStarted(threadId);
           tracked.lastReply = '';
           tracked.waitingOn = undefined;
           // A run the kit queued (a brief, a message from the main chat) is reported.
@@ -463,6 +475,15 @@ export function createWorkThreads(config: WorkThreadsConfig) {
           // The display state still holds the finished message here.
           const finished = session.displayState.get().currentMessage;
           if (finished) tracked.runMessages.push(finished);
+          // In a group thread, who wrote this reply, for the thread view.
+          if (finished?.role === 'assistant' && finished.id) {
+            const id = finished.id;
+            later(async () => {
+              const info = await threadInfo(threadId);
+              const speaker = group.speaking(session, group.membersOf(info));
+              if (speaker) await group.recordSpeaker(threadId, id, speaker.id);
+            });
+          }
           const text = messageText(finished);
           if (text) tracked.lastReply = text;
           break;
@@ -524,6 +545,11 @@ export function createWorkThreads(config: WorkThreadsConfig) {
             // A Stop stops what the kit queued behind the run too.
             if (reason === 'aborted') tracked.pending = [];
             later(async () => {
+              // In a group thread, the next member may take the turn: still working then.
+              if (reason !== 'aborted' && (await group.runEnded(threadId, session))) {
+                if (background) tracked.background = true;
+                return;
+              }
               if (reason === 'aborted') await setStatus(threadId, 'stopped', 'Stopped');
               else await setStatus(threadId, 'done', reply ? line(reply) : 'Done');
               if (background && reason !== 'aborted')
@@ -602,7 +628,7 @@ export function createWorkThreads(config: WorkThreadsConfig) {
       }
       const tracked = await opening;
       clearTimeout(idleTimers.get(threadId));
-      await holdMode(tracked.session, info);
+      await holdMode(tracked.session, info, brief);
       send(threadId, resourceId, tracked, brief, contextFor(requestContext, info));
       return true;
     } catch (err) {
@@ -674,6 +700,7 @@ export function createWorkThreads(config: WorkThreadsConfig) {
     title,
     brief,
     agent,
+    members,
     requestContext,
   }: {
     resourceId: string;
@@ -682,11 +709,13 @@ export function createWorkThreads(config: WorkThreadsConfig) {
     brief: string;
     /** The specialist to run; the first of `agents` when left out. */
     agent?: ThreadAgent;
+    /** A group thread's members, the lead first (lib/group-threads.ts). */
+    members?: readonly ThreadAgent[];
     requestContext?: RequestContext;
   }): Promise<{ threadId: string; title: string; status: WorkThreadStatus; agent?: string }> {
     const threadId = globalThis.crypto.randomUUID();
     const untrusted = config.startsUntrusted?.(requestContext) ?? false;
-    const runs = agent ?? config.agents?.[0];
+    const runs = members?.[0] ?? agent ?? config.agents?.[0];
     return inTurn(resourceId, async () => {
       const status: WorkThreadStatus = (await hasSlot(resourceId)) ? 'working' : 'queued';
       const info: WorkThreadInfo = {
@@ -696,6 +725,9 @@ export function createWorkThreads(config: WorkThreadsConfig) {
         ...(status === 'queued' ? { latest: 'Waiting for another thread to finish' } : {}),
         ...(untrusted ? { untrusted } : {}),
         ...(runs ? { agent: { id: runs.id, name: runs.name } } : {}),
+        ...(members && members.length >= MIN_GROUP
+          ? { members: members.map((m) => ({ id: m.id, name: m.name })) }
+          : {}),
       };
       const store = await memory();
       const now = new Date();
@@ -827,6 +859,9 @@ export function createWorkThreads(config: WorkThreadsConfig) {
     if (!info) throw new Error('That thread could not be opened.');
     // A run is going, or one the kit queued has yet to start: this one waits for it.
     const running = session.displayState.get().isRunning || tracked.pending.length > 0;
+    // A group thread's message goes to the member it names, else the lead; a message queued
+    // behind a run keeps whoever is speaking, and the router hands it on.
+    if (!running && info.members) await holdMode(session, info, text);
     send(threadId, resourceId, tracked, text, contextFor(requestContext, info), author);
     return { running };
   }
@@ -850,6 +885,19 @@ export function createWorkThreads(config: WorkThreadsConfig) {
             ),
         }
       : {};
+  const membersField =
+    agents.length >= MIN_GROUP
+      ? {
+          members: z
+            .array(z.enum(agentIds))
+            .min(MIN_GROUP)
+            .max(Math.min(MAX_GROUP, agents.length))
+            .optional()
+            .describe(
+              `Start a group thread instead: ${MIN_GROUP} to ${MAX_GROUP} specialists who work it together with the person, the first one leading. The person names one with @name to hear from them; otherwise the lead answers and members hand each other the turn. Use it when the work needs several specialists talking it through; leave it out for one agent's job.`,
+            ),
+        }
+      : {};
 
   const tool = createTool({
     id: START_THREAD_TOOL,
@@ -863,6 +911,7 @@ export function createWorkThreads(config: WorkThreadsConfig) {
         .max(8000)
         .describe("The whole task, in the user's words where possible."),
       ...agentField,
+      ...membersField,
     }),
     ...(config.requireApproval
       ? {
@@ -873,6 +922,8 @@ export function createWorkThreads(config: WorkThreadsConfig) {
     execute: async (input, ctx) => {
       const { title, brief } = input;
       const chosen = agents.find((a) => a.id === (input as { agent?: string }).agent);
+      const memberIds = [...new Set((input as { members?: string[] }).members ?? [])];
+      const members = memberIds.flatMap((id) => agents.filter((a) => a.id === id));
       const parentThreadId = ctx?.agent?.threadId;
       const resourceId = ctx?.agent?.resourceId;
       if (!parentThreadId || !resourceId) {
@@ -889,10 +940,47 @@ export function createWorkThreads(config: WorkThreadsConfig) {
         title: title.trim(),
         brief,
         ...(chosen ? { agent: chosen } : {}),
+        ...(members.length >= MIN_GROUP ? { members } : {}),
         ...(ctx?.requestContext ? { requestContext: ctx.requestContext } : {}),
       });
     },
   });
+
+  /**
+   * Starts a group thread the person asked for themselves (the kit's "New group" button,
+   * POST /agent-controller/threads/group): `memberIds` are specialists' ids, the first one
+   * leading, and `text` is the person's first message, which also names the thread.
+   */
+  async function startGroup(opts: {
+    resourceId: string;
+    parentThreadId: string;
+    memberIds: readonly string[];
+    text: string;
+    requestContext?: RequestContext;
+  }) {
+    const ids = [...new Set(opts.memberIds)];
+    const members = ids.flatMap((id) => agents.filter((a) => a.id === id));
+    if (members.length !== ids.length) throw new Error('Unknown member');
+    if (members.length < MIN_GROUP || members.length > MAX_GROUP) {
+      throw new Error(`A group has ${MIN_GROUP} to ${MAX_GROUP} members`);
+    }
+    const text = opts.text.trim();
+    if (!text) throw new Error('A group starts with a message');
+    const store = await memory();
+    if (workThreadOf(await store.getThreadById({ threadId: opts.parentThreadId }))) {
+      throw new Error('Groups are started from the main chat');
+    }
+    const firstLine = text.split('\n')[0] ?? text;
+    const title = firstLine.length > 60 ? `${firstLine.slice(0, 57).trimEnd()}…` : firstLine;
+    return start({
+      resourceId: opts.resourceId,
+      parentThreadId: opts.parentThreadId,
+      title,
+      brief: text,
+      members,
+      ...(opts.requestContext ? { requestContext: opts.requestContext } : {}),
+    });
+  }
 
   /** The main chat's `list_threads`, `read_thread` and `message_thread` tools. */
   const steering = createSteeringTools({
@@ -910,8 +998,11 @@ export function createWorkThreads(config: WorkThreadsConfig) {
     /** The `start_thread` tool, for the controller's `tools`. */
     tool,
     /** The tools that steer started threads, for the controller's `tools` beside `tool`. */
-    steering,
+    steering: { ...steering, [PASS_TURN_TOOL]: group.passTurn },
+    /** Group threads' members and speakers, for the routes that show a thread. */
+    group,
     start,
+    startGroup,
     sessionForThread,
     message,
     /** Starts queued threads into free slots (it runs on its own as threads finish). */

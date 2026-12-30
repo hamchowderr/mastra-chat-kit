@@ -109,11 +109,26 @@ export function reduceAgentControllerEvent(
       } else {
         return state;
       }
+      // In a group thread, a reply is labelled with the member whose mode is speaking.
+      const started =
+        event.type === 'message_start'
+          ? (event.message as { id?: unknown; role?: unknown } | undefined)
+          : undefined;
+      const speaker =
+        started?.role === 'assistant' &&
+        typeof started.id === 'string' &&
+        !state.speakers[started.id]
+          ? state.members.find((m) => m.modeId === state.activeMode)
+          : undefined;
+      const speakers =
+        speaker && typeof started?.id === 'string'
+          ? { ...state.speakers, [started.id]: speaker.id }
+          : state.speakers;
       const settled = settledToolCallIds(messages);
       const activeTools = settled.size
         ? state.activeTools.filter((t) => !settled.has(t.toolCallId))
         : state.activeTools;
-      return { ...state, messages, activeTools };
+      return { ...state, messages, activeTools, speakers };
     }
     // ── Live tool-input streaming (698.25) ──────────────────────────────────────
     // The granular input events fold into `activeTools` so a tool renders in its

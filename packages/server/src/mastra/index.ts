@@ -27,6 +27,7 @@ import {
   getChatSession,
   getChatThreadSession,
   specialists,
+  startChatGroup,
   WORKSPACE_ROOT,
 } from './lib/agent-controller';
 import { createServerAuth } from './lib/auth';
@@ -36,7 +37,7 @@ import { features } from './lib/features';
 import { getImage } from './lib/image-store';
 import { createMcpServer } from './lib/mcp';
 import { getSharedStore, getSharedVector, MESSAGE_VECTOR_INDEX } from './lib/memory';
-import { specialistModeId } from './lib/specialist-modes';
+import { specialistModeId, threadAgentsFor } from './lib/specialist-modes';
 import { readWorkspaceFile, readWorkspaceTree } from './lib/workspace-files';
 // The AgentController route contract, split by surface — see routes/. The modules
 // are FACTORIES over a dependency contract (routes/types.ts) rather than importers
@@ -94,6 +95,9 @@ const chatServerDeps: ChatServerDeps = {
   getSession: getChatSession,
   getAgentController: getChatAgentController,
   getThreadSession: getChatThreadSession,
+  // Group threads' members speak in their specialists' modes (lib/specialist-modes.ts).
+  threadAgents: threadAgentsFor(specialists(features)),
+  ...(features.workThreads ? { startGroup: startChatGroup } : {}),
   agentId: 'chat',
   workspace: {
     root: WORKSPACE_ROOT,

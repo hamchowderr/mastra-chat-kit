@@ -262,6 +262,10 @@ export type AgentControllerTranscript = {
   subagents: SubagentRun[];
   /** Active controller mode id, reflected from `mode_changed` (→ the mode switcher). */
   activeMode: string | null;
+  /** A group thread's members (empty for any other thread), lead first. */
+  members: Array<{ id: string; name: string; modeId: string }>;
+  /** In a group thread, who wrote each reply: message id → member id. */
+  speakers: Record<string, string>;
   /** Current goal-run state, folded from `goal_evaluation` (→ the goal card). */
   goal: AgentControllerGoal | null;
   /** Observational-Memory state, folded from `om_*` (→ the workbench Memory panel). */
@@ -297,6 +301,8 @@ export const emptyTranscript = (): AgentControllerTranscript => ({
   info: null,
   subagents: [],
   activeMode: null,
+  members: [],
+  speakers: {},
   goal: null,
   memory: null,
   activeTools: [],

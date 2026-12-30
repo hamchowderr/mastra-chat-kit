@@ -45,6 +45,75 @@
       }
     },
     {
+      "_comment": "A group thread end to end (e2e/chat.spec.ts): the main chat starts Writer and Reviewer together; each member's reply is told apart by its mode's instructions (lib/specialist-modes.ts).",
+      "match": {
+        "userMessage": "Start a group with Writer and Reviewer to name the spring newsletter.",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_group_start",
+            "name": "start_thread",
+            "arguments": {
+              "title": "Name the spring newsletter",
+              "brief": "@Writer @Reviewer Name the spring newsletter.",
+              "members": ["writer", "review"]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "Start a group with Writer and Reviewer to name the spring newsletter.",
+        "hasToolResult": true
+      },
+      "response": { "content": "Started a group with Writer and Reviewer." }
+    },
+    {
+      "match": {
+        "systemMessage": "you are Reviewer",
+        "userMessage": "asked for you by name"
+      },
+      "response": {
+        "content": "I'd keep Spring Bloom: short, seasonal and easy to say. Fresh Picks reads like a grocery flyer."
+      }
+    },
+    {
+      "match": {
+        "systemMessage": "you are Writer",
+        "userMessage": "@Writer @Reviewer Name the spring newsletter."
+      },
+      "response": {
+        "content": "Three options: Spring Bloom, Fresh Picks and The Thaw. My pick is Spring Bloom."
+      }
+    },
+    {
+      "_comment": "Group threads (lib/group-threads.ts): named members reply in turn; pass_turn hands it on, up to the reply cap.",
+      "match": {
+        "userMessage": "@Planner @Helper Name the spring newsletter.",
+        "hasToolResult": false
+      },
+      "response": { "content": "Name: Spring Bloom." }
+    },
+    {
+      "match": { "userMessage": "Group: keep passing this along.", "hasToolResult": false },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_group_pass",
+            "name": "pass_turn",
+            "arguments": { "to": "Planner", "note": "take it from here" }
+          }
+        ]
+      }
+    },
+    {
+      "match": { "userMessage": "Group: keep passing this along.", "hasToolResult": true },
+      "response": { "content": "Passed it on." }
+    },
+    {
       "_comment": "One thread messages another (message_thread from inside a thread, lib/work-thread-steering.ts).",
       "match": { "userMessage": "Collect three spring recipes.", "hasToolResult": false },
       "response": { "content": "Recipes: pea soup, asparagus tart, rhubarb crumble." }

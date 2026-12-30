@@ -18,6 +18,7 @@ import {
 import { AskUserPrompt, GoalCard } from '@/components/chat/tool-views';
 import { ApprovalCards, partKey, TranscriptPart } from '@/components/chat/transcript';
 import { CopyTurn, QueuedFollowUps, SubagentCard } from '@/components/chat/turn-extras';
+import { speakerName } from '@/lib/agent-controller/group';
 import type { UseAgentControllerChat } from '@/lib/agent-controller/use-agent-controller-chat';
 import type { ThreadItem } from '@/lib/agent-controller/use-threads';
 import type { ThreadOutput } from './thread-groups';
@@ -92,6 +93,12 @@ export function ChatView({
             const live = busy && at === lastAssistant;
             return (
               <Message key={m.id} from={m.role === 'user' ? 'user' : 'assistant'}>
+                {/* In a group thread, who wrote the reply. */}
+                {m.role === 'assistant' && speakerName(transcript, m.id) && (
+                  <p className="font-medium text-xs text-zinc-700 dark:text-zinc-300">
+                    {speakerName(transcript, m.id)}
+                  </p>
+                )}
                 <MessageContent>
                   {messagePieces(m.id, m.content, views, live).map((piece) => {
                     if (piece.kind === 'steps') {

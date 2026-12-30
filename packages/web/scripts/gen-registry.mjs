@@ -247,6 +247,8 @@ const ENGINE_FILES = [
   'lib/agent-controller/tool-marks.ts',
   // The specialists a person can talk to directly (modes named as-<id> on the server).
   'lib/agent-controller/specialists.ts',
+  // Group threads: who answers a message (@name, else the lead) and who wrote each reply.
+  'lib/agent-controller/group.ts',
 ];
 {
   const c = classify(ENGINE_FILES);
@@ -287,6 +289,7 @@ const ROUTE_FILES = [
   'app/api/agent-controller/threads/[id]/route.ts',
   'app/api/agent-controller/threads/[id]/messages/route.ts',
   'app/api/agent-controller/threads/[id]/branch/route.ts',
+  'app/api/agent-controller/threads/group/route.ts',
   'app/api/agent-controller/threads/[id]/pending/route.ts',
   // Workbench panels (files viewer + live browser screencast).
   'app/api/workspace/file/route.ts',
@@ -360,6 +363,8 @@ const SERVER_FILES = [
   ['../server/src/mastra/lib/work-thread-info.ts', 'src/mastra/lib/work-thread-info.ts'],
   // The main chat's list_threads, read_thread and message_thread. Imports @mastra/core and zod.
   ['../server/src/mastra/lib/work-thread-steering.ts', 'src/mastra/lib/work-thread-steering.ts'],
+  // Group threads: who speaks next, and the pass_turn tool. Imports @mastra/core and zod.
+  ['../server/src/mastra/lib/group-threads.ts', 'src/mastra/lib/group-threads.ts'],
   // The words a work thread's brief, reports and excerpts are made of. No imports.
   ['../server/src/mastra/lib/work-thread-text.ts', 'src/mastra/lib/work-thread-text.ts'],
 ];
@@ -412,6 +417,7 @@ const CHAT_FILES = [
   'components/chat/chat-switcher.tsx',
   'components/chat/agent-controller-chat.tsx',
   'components/chat/talk-to.tsx',
+  'components/chat/new-group.tsx',
   // AgentController mode's own shell. chat-switcher.tsx imports agent-controller-sidebar and
   // workbench-panel directly, and workbench-panel pulls the four panels — so
   // omitting them shipped a chat-switcher that could not compile (bd b5y).
