@@ -28,6 +28,9 @@ export type PageOpen = {
   at: number;
 };
 
+/** One agent's opens of one page. `last` is epoch ms. */
+export type OpenSummary = { pageId: string; agentId: string; last: number; count: number };
+
 const CREATE = [
   `CREATE TABLE IF NOT EXISTS chat_kit_page_opens (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -61,7 +64,10 @@ async function whenFree<T>(write: () => Promise<T>): Promise<T> {
 
 /** The saved opens, in a table of the kit's own. The table is made on first use. */
 export function createPageOpens(client: Client) {
-  const listeners = new Set<(open: PageOpen) => void>();
+  const listeners = new Set<() => void>();
+  const changed = () => {
+    for (const listener of listeners) listener();
+  };
   let ready: Promise<unknown> | undefined;
   const db = async () => {
     ready ??= whenFree(() => client.batch(CREATE, 'write')).catch((error: unknown) => {
@@ -80,7 +86,7 @@ export function createPageOpens(client: Client) {
           args: [open.pageId, open.agentId, open.resourceId, open.threadId, open.at],
         }),
       );
-      for (const listener of listeners) listener(open);
+      changed();
     },
     /** Every open, or one page's, newest first. */
     async list(pageId?: string): Promise<PageOpen[]> {
@@ -105,6 +111,7 @@ export function createPageOpens(client: Client) {
           args: [pageId],
         }),
       );
+      changed();
     },
     /** A page was merged into another: its opens count for that one. */
     async mergePage(fromId: string, intoId: string): Promise<void> {
@@ -115,9 +122,22 @@ export function createPageOpens(client: Client) {
           args: [intoId, fromId],
         }),
       );
+      changed();
     },
-    /** Called with each open once it is saved. Returns an unsubscribe. */
-    onOpen(listener: (open: PageOpen) => void): () => void {
+    /** Each page's last open and number of opens, per agent. */
+    async summary(): Promise<OpenSummary[]> {
+      const { rows } = await (await db()).execute(
+        'SELECT page_id, agent_id, MAX(opened_at) AS last, COUNT(*) AS count FROM chat_kit_page_opens GROUP BY page_id, agent_id',
+      );
+      return rows.map((r) => ({
+        pageId: String(r.page_id),
+        agentId: String(r.agent_id),
+        last: Number(r.last),
+        count: Number(r.count),
+      }));
+    },
+    /** Called when the saved opens changed. Returns an unsubscribe. */
+    onChange(listener: () => void): () => void {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },

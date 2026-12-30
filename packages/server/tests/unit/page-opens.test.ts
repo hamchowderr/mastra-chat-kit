@@ -55,9 +55,9 @@ describe('page opens store', () => {
   it('tells its listeners after an open is saved', async () => {
     const opens = store();
     const heard = vi.fn();
-    const stop = opens.onOpen(heard);
+    const stop = opens.onChange(heard);
     await opens.record(open('a'));
-    expect(heard).toHaveBeenCalledWith(open('a'));
+    expect(heard).toHaveBeenCalledTimes(1);
     stop();
     await opens.record(open('b'));
     expect(heard).toHaveBeenCalledTimes(1);

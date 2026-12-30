@@ -5,6 +5,7 @@
 // titles and queued work threads, turned into one card per agent. UI-free: a skin draws it.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { openLiveFeed } from './live-feed';
 import { type CommandSystem, toolMark } from './tool-marks';
 import { type ThreadItem, useThreads, type WorkThreadStatus } from './use-threads';
 
@@ -136,11 +137,6 @@ export type MonitorSettings = {
 
 export const DEFAULT_QUIET_MS = 2 * 60_000;
 export const DEFAULT_QUIET_TOOL_MS = 10 * 60_000;
-
-/** The server's heartbeat interval until a snapshot states it (server routes/monitor.ts). */
-const DEFAULT_HEARTBEAT_MS = 15_000;
-/** Silence for this many heartbeats means the feed is lost. */
-const MISSED_HEARTBEATS = 2.5;
 
 /** A record's status on a card, at time `now`, with the feed `connected` or not. */
 export function cardStatus(
@@ -347,54 +343,25 @@ export function useAgentMonitor(options: UseAgentMonitorOptions = {}) {
     };
   }, [refreshSignal]);
 
-  useEffect(() => {
-    if (typeof EventSource === 'undefined') return;
-    let source: EventSource;
-    let silence: ReturnType<typeof setTimeout>;
-    let limit = DEFAULT_HEARTBEAT_MS * MISSED_HEARTBEATS;
-    // A dead connection often raises no error, it only goes silent. After missed heartbeats
-    // nothing is certain: say so, and open a new connection, which starts with a snapshot.
-    const heard = () => {
-      clearTimeout(silence);
-      silence = setTimeout(() => {
-        setConnected(false);
-        source.close();
-        open();
-      }, limit);
-    };
-    const open = () => {
-      const current = new EventSource(url);
-      source = current;
-      heard();
-      current.addEventListener('snapshot', (e) => {
-        const data = JSON.parse((e as MessageEvent).data) as {
-          records?: AgentStatusRecord[];
-          heartbeatMs?: number;
-          system?: CommandSystem;
-        };
-        if (data.heartbeatMs) limit = data.heartbeatMs * MISSED_HEARTBEATS;
-        heard();
-        setSystem(data.system);
-        setRecords(new Map((data.records ?? []).map((r) => [r.threadId, r])));
-        setConnected(true);
-      });
-      current.addEventListener('heartbeat', heard);
-      current.addEventListener('status', (e) => {
-        const record = JSON.parse((e as MessageEvent).data) as AgentStatusRecord;
-        heard();
-        setRecords((prev) => new Map(prev).set(record.threadId, record));
-        // A thread the list hasn't seen yet: fetch titles again.
-        if (!known.current.has(record.threadId)) setRefreshSignal((n) => n + 1);
-      });
-      // EventSource reconnects by itself; until a new snapshot comes, nothing is certain.
-      current.onerror = () => setConnected(false);
-    };
-    open();
-    return () => {
-      clearTimeout(silence);
-      source.close();
-    };
-  }, [url]);
+  useEffect(
+    () =>
+      openLiveFeed({
+        url,
+        on: {
+          snapshot: (data: { records?: AgentStatusRecord[]; system?: CommandSystem }) => {
+            setSystem(data.system);
+            setRecords(new Map((data.records ?? []).map((r) => [r.threadId, r])));
+          },
+          status: (record: AgentStatusRecord) => {
+            setRecords((prev) => new Map(prev).set(record.threadId, record));
+            // A thread the list hasn't seen yet: fetch titles again.
+            if (!known.current.has(record.threadId)) setRefreshSignal((n) => n + 1);
+          },
+        },
+        onConnected: setConnected,
+      }),
+    [url],
+  );
 
   useEffect(() => {
     known.current = new Set(threads.map((t) => t.id));
