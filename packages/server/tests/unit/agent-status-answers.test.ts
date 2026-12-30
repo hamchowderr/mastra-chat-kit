@@ -90,6 +90,23 @@ describe('answers and running tools', () => {
     expect(tracker.get('u', 't')?.status).toBe('running');
   });
 
+  it('names a helper that starts right after its approval, also when another call still waits', () => {
+    const s = fakeSession();
+    tracker = track(s.session);
+    s.emit('agent_start');
+    s.park('a', 'subagent', 'first');
+    s.pendingApprovals.delete('a');
+    s.emit('subagent_start', { agentType: 'code' });
+    expect(tracker.get('u', 't')).toMatchObject({ status: 'running', helper: 'code' });
+    s.park('b', 'run', 'second');
+    expect(tracker.get('u', 't')?.helper).toBeUndefined();
+    s.pendingApprovals.delete('b');
+    vi.advanceTimersByTime(500);
+    expect(tracker.get('u', 't')).toMatchObject({ status: 'running', helper: 'code' });
+    s.emit('subagent_end');
+    expect(tracker.get('u', 't')?.helper).toBeUndefined();
+  });
+
   it('does not take a thread switch for an answer', () => {
     const s = fakeSession();
     tracker = track(s.session);
