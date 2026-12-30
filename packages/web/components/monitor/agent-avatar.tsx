@@ -8,17 +8,19 @@ import {
   HandIcon,
   type LucideIcon,
   MoonIcon,
+  PauseIcon,
   WifiOffIcon,
   XIcon,
 } from 'lucide-react';
 import { useTheme } from 'next-themes';
-import { useEffect, useRef, useState } from 'react';
+import { type ComponentProps, useEffect, useRef, useState } from 'react';
 import { type MonitorStatus, STATUS_LABEL } from '@/lib/agent-controller/use-agent-monitor';
 import { cn } from '@/lib/utils';
 
 /** One solid bubble per status, with a mark cut through it (white on the color). */
 const BUBBLE: Partial<Record<MonitorStatus, { icon: LucideIcon; className: string }>> = {
   queued: { icon: ClockIcon, className: 'bg-slate-600' },
+  paused: { icon: PauseIcon, className: 'bg-slate-700' },
   quiet: { icon: ClockIcon, className: 'bg-amber-700' },
   'needs-you': { icon: HandIcon, className: 'bg-blue-700' },
   done: { icon: CheckIcon, className: 'bg-green-700' },
@@ -28,10 +30,62 @@ const BUBBLE: Partial<Record<MonitorStatus, { icon: LucideIcon; className: strin
   'no-signal': { icon: WifiOffIcon, className: 'bg-zinc-600' },
 };
 
+type Look = {
+  shape: NonNullable<ComponentProps<typeof BloubBot>['shape']>;
+  color: NonNullable<ComponentProps<typeof BloubBot>['color']>;
+};
+
+/**
+ * Each agent's own bloub shape and color, so agents are told apart on sight (the owner's
+ * choice, docs/agent-monitor.md). Keyed by agent id; an agent not listed here gets a look
+ * picked from its id, so a host's own agents differ from each other too.
+ */
+export const AGENT_LOOKS: Record<string, Look> = {
+  chat: { shape: 'squircle', color: 'purple' },
+  code: { shape: 'hexagon', color: 'turquoise' },
+  research: { shape: 'cloud', color: 'blue' },
+  writer: { shape: 'flower', color: 'amber' },
+  review: { shape: 'diamond', color: 'green' },
+  data: { shape: 'pentagon', color: 'pink' },
+};
+
+const SPARE_LOOKS: Look[] = [
+  { shape: 'spark', color: 'red' },
+  { shape: 'ghost', color: 'purple' },
+  { shape: 'droplet', color: 'turquoise' },
+  { shape: 'capsule', color: 'pink' },
+  { shape: 'pebble', color: 'brown' },
+  { shape: 'octopus', color: 'orange' },
+  { shape: 'triangle', color: 'orange' },
+];
+
+/** The look for an agent id: its own, or a stable pick from the spares. */
+export function agentLook(agentId: string): Look {
+  const own = AGENT_LOOKS[agentId];
+  if (own) return own;
+  let h = 0;
+  for (const ch of agentId) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return SPARE_LOOKS[h % SPARE_LOOKS.length] as Look;
+}
+
+/** Fallback body colors (no WebGL), matching the bloub palette names roughly. */
+const FALLBACK_BG: Record<string, string> = {
+  purple: 'bg-purple-600',
+  turquoise: 'bg-teal-500',
+  blue: 'bg-blue-600',
+  amber: 'bg-amber-500',
+  green: 'bg-green-600',
+  pink: 'bg-pink-500',
+  red: 'bg-red-600',
+  brown: 'bg-amber-800',
+  orange: 'bg-orange-500',
+};
+
 /** The bloub behavior that matches each status (its states: idle, listen, think, work, sleep). */
 const BLOUB_STATE = {
   queued: 'idle',
   working: 'work',
+  paused: 'idle',
   quiet: 'think',
   'needs-you': 'listen',
   done: 'idle',
@@ -51,16 +105,20 @@ const BLOUB_STATE = {
  */
 export function AgentAvatar({
   status,
+  agentId = 'chat',
   size = 40,
   still = false,
   className,
 }: {
   status: MonitorStatus;
+  /** Picks the agent's own shape and color (AGENT_LOOKS). */
+  agentId?: string;
   size?: number;
   still?: boolean;
   className?: string;
 }) {
   const bubble = BUBBLE[status];
+  const look = agentLook(agentId);
   const working = status === 'working';
   const dim = status === 'sleeping' || status === 'stopped' || status === 'no-signal';
   const { resolvedTheme } = useTheme();
@@ -94,11 +152,12 @@ export function AgentAvatar({
     >
       {webgl ? (
         <BloubBot
-          shape="circle"
+          shape={look.shape}
+          color={look.color}
           size={size}
           state={BLOUB_STATE[status]}
           theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
-          paused={still || status === 'no-signal'}
+          paused={still || status === 'no-signal' || status === 'paused'}
           className={cn('size-full', dim && 'opacity-70')}
           onRenderStatus={(next) => {
             if (next === 'unavailable' || next === 'error') setWebgl(false);
@@ -108,20 +167,21 @@ export function AgentAvatar({
         <span
           aria-hidden
           className={cn(
-            'flex size-full items-center justify-center gap-[14%] rounded-full bg-zinc-900 dark:bg-zinc-100',
+            'flex size-full items-center justify-center gap-[14%] rounded-full',
+            FALLBACK_BG[String(look.color)] ?? 'bg-zinc-900',
             dim && 'opacity-70',
           )}
         >
           {/* The kit's eyes: two rounded bars, closed to slits while asleep. */}
           <span
             className={cn(
-              'w-[14%] rounded-full bg-white dark:bg-zinc-900',
+              'w-[14%] rounded-full bg-white',
               status === 'sleeping' ? 'h-[6%]' : 'h-[28%]',
             )}
           />
           <span
             className={cn(
-              'w-[14%] rounded-full bg-white dark:bg-zinc-900',
+              'w-[14%] rounded-full bg-white',
               status === 'sleeping' ? 'h-[6%]' : 'h-[28%]',
             )}
           />

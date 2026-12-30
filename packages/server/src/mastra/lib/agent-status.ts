@@ -1,3 +1,4 @@
+import type { Agent } from '@mastra/core/agent';
 import type { AgentController } from '@mastra/core/agent-controller';
 
 // One current status per agent thread, for the agent monitor (bead mastra-chat-kit-0z6.1).
@@ -46,6 +47,19 @@ export type AgentStatusRecord = {
   helper?: string | undefined;
   /** Epoch ms of the newest event or chunk seen for it. */
   lastSignalAt: number;
+  /** While waiting: what it asks, in one line (the question, or the approval's main argument). */
+  ask?: string | undefined;
+  /** The thread's goal, when it has one (Mastra's durable objective record). */
+  goal?: GoalView | undefined;
+};
+
+/** What the monitor needs of a goal (GoalObjectiveRecord / GoalEvaluationPayload). */
+export type GoalView = {
+  objective: string;
+  status: 'active' | 'paused' | 'done';
+  runsUsed: number;
+  maxRuns?: number;
+  pausedReason?: string;
 };
 
 type Listener = (record: AgentStatusRecord) => void;
@@ -60,10 +74,44 @@ type SubscribeToThread = (options: {
 }>;
 
 export type AgentStatusOptions = {
-  /** The controller's agent: its thread streams carry the run outcomes. */
-  agent: { subscribeToThread: SubscribeToThread };
+  /** The controller's agent: its thread streams carry the run outcomes, its store the goals. */
+  agent: { subscribeToThread: SubscribeToThread; getObjective: Agent['getObjective'] };
   now?: () => number;
 };
+
+function goalView(g: {
+  objective: string;
+  status: 'active' | 'paused' | 'done';
+  runsUsed: number;
+  maxRuns?: number | undefined;
+  pausedReason?: string | undefined;
+}): GoalView {
+  return {
+    objective: g.objective,
+    status: g.status,
+    runsUsed: g.runsUsed,
+    ...(g.maxRuns !== undefined ? { maxRuns: g.maxRuns } : {}),
+    ...(g.pausedReason ? { pausedReason: g.pausedReason } : {}),
+  };
+}
+
+/** Argument names that say what a call does, most telling first. */
+const ASK_KEYS = ['question', 'command', 'url', 'path', 'query', 'prompt', 'message', 'title'];
+
+/**
+ * One line saying what a waiting call asks: a question's text, or the approval's most
+ * telling argument (`ls -la`, a URL, a path). The full arguments stay on the approval card.
+ */
+export function askLine(value: unknown): string | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const fields = value as Record<string, unknown>;
+  const pick =
+    ASK_KEYS.map((k) => fields[k]).find((v) => typeof v === 'string' && v.trim()) ??
+    Object.values(fields).find((v) => typeof v === 'string' && v.trim());
+  if (typeof pick !== 'string') return undefined;
+  const line = pick.replace(/\s+/g, ' ').trim();
+  return line.length > 160 ? `${line.slice(0, 159)}…` : line;
+}
 
 const key = (resourceId: string, threadId: string) => `${resourceId}\u0000${threadId}`;
 
@@ -114,11 +162,31 @@ export function trackAgentStatus(controller: AgentController, options: AgentStat
     if (next.status !== 'suspended') {
       delete next.waitingOn;
       delete next.toolCallId;
+      delete next.ask;
     }
     if (next.status !== 'failed' && next.status !== 'aborted') delete next.reason;
     if (next.status !== 'running') delete next.helper;
     records.set(k, next);
     emit(next);
+  }
+
+  /**
+   * Read the thread's goal from Mastra (the Session's agent's objective record,
+   * docs-harness-goals.md) and keep it on the record. No record is made for no goal.
+   */
+  function readGoal(sessionId: string, resourceId: string, threadId: string) {
+    if (!watched.has(sessionId)) return;
+    // The goal store is the Mastra instance's, so the tracked agent can read any thread's
+    // goal. Not controller.getCurrentAgent(): it re-wires the session's agent (memory,
+    // pubsub), and calling it at a work thread's agent_end lost the thread's next reply.
+    void Promise.resolve()
+      .then(() => options.agent.getObjective({ threadId }))
+      .then((record) => {
+        const k = key(resourceId, threadId);
+        if (!record && !records.get(k)?.goal) return;
+        update(resourceId, threadId, sessionId, { goal: record ? goalView(record) : undefined });
+      })
+      .catch(() => undefined);
   }
 
   /** Watch a thread's stream for Mastra's run outcomes. */
@@ -133,6 +201,7 @@ export function trackAgentStatus(controller: AgentController, options: AgentStat
       stopped = true;
     };
     entry.thread = { key: k, stop: () => unsubscribe() };
+    readGoal(sessionId, resourceId, threadId);
     void options.agent
       .subscribeToThread({ resourceId, threadId, withRunStatus: true })
       .then(async (subscription) => {
@@ -202,6 +271,7 @@ export function trackAgentStatus(controller: AgentController, options: AgentStat
             waitingOn: 'approval',
             tool: event.toolName,
             toolCallId: event.toolCallId,
+            ask: askLine(event.args),
           });
         case 'tool_suspended':
           return on({
@@ -209,6 +279,7 @@ export function trackAgentStatus(controller: AgentController, options: AgentStat
             waitingOn: 'question',
             tool: event.toolName,
             toolCallId: event.toolCallId,
+            ask: askLine(event.suspendPayload) ?? askLine(event.args),
           });
         case 'subagent_start':
           return on({ helper: event.agentType });
@@ -216,7 +287,13 @@ export function trackAgentStatus(controller: AgentController, options: AgentStat
           return on({ helper: undefined });
         case 'error':
           return on({ status: 'failed', reason: errorText(event.error) });
+        case 'goal_evaluation':
+          return on({
+            goal: goalView({ ...event.payload, runsUsed: event.payload.iteration }),
+          });
         case 'agent_end': {
+          // A goal can change without an evaluation (resumed, raised budget): read it again.
+          if (threadId) readGoal(sessionId, resourceId, threadId);
           if (event.reason === 'aborted') {
             return on({
               status: 'aborted',

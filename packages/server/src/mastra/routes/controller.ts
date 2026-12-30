@@ -53,6 +53,12 @@ export function approvalDecorator(
   };
 }
 
+/** Whose schedules a request may see: the signed-in user, or without auth the shared one. */
+// biome-ignore lint/suspicious/noExplicitAny: the Hono context type is Mastra-internal
+async function scheduleOwner(deps: ChatServerDeps, c: any): Promise<string> {
+  return resourceIdOf(c) ?? (await deps.getSession()).identity.getResourceId();
+}
+
 export const createControllerRoutes = (deps: ChatServerDeps) => [
   // What a work thread waits on, for a skin opening it: whether its run is going, and the
   // approvals and questions it is parked on, as the same events the stream would have sent
@@ -124,9 +130,8 @@ export const createControllerRoutes = (deps: ChatServerDeps) => [
   registerApiRoute('/agent-controller/schedules', {
     method: 'GET',
     handler: async (c) => {
-      // The signed-in user's own schedules only: with no user, list none rather than everyone's.
-      const resourceId = resourceIdOf(c);
-      if (!resourceId) return c.json({ schedules: [] });
+      // The signed-in user's own schedules only (without auth, the shared user's).
+      const resourceId = await scheduleOwner(deps, c);
       const rows = await c.get('mastra').schedules.list({ agentId: deps.agentId, resourceId });
       const schedules = rows
         // biome-ignore lint/suspicious/noExplicitAny: AnySchedule union — agent schedules carry agentId
@@ -134,6 +139,22 @@ export const createControllerRoutes = (deps: ChatServerDeps) => [
         .map(toScheduleView)
         .sort((a, b) => a.nextFireAt - b.nextFireAt);
       return c.json({ schedules });
+    },
+  }),
+
+  // Resume one of the signed-in user's paused schedules (the agent monitor's Resume button).
+  // Mastra's own schedules.resume; another user's id reads as not found.
+  registerApiRoute('/agent-controller/schedules/:id/resume', {
+    method: 'POST',
+    handler: async (c) => {
+      const resourceId = await scheduleOwner(deps, c);
+      const schedules = c.get('mastra').schedules;
+      // biome-ignore lint/suspicious/noExplicitAny: AnySchedule union
+      const found = (await schedules.get(c.req.param('id'))) as any;
+      if (!found?.agentId || found.resourceId !== resourceId) {
+        return c.json({ error: 'not found' }, 404);
+      }
+      return c.json({ schedule: toScheduleView(await schedules.resume(found.id)) });
     },
   }),
 ];

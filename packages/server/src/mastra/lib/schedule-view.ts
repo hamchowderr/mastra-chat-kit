@@ -22,6 +22,8 @@ export const scheduleView = z.object({
   /** The IANA zone its cron is read in. */
   timezone: z.string().optional(),
   name: z.string().optional(),
+  /** The conversation it posts into (the agent monitor shows a paused one on that thread). */
+  threadId: z.string().optional(),
 });
 export type ScheduleView = z.infer<typeof scheduleView>;
 
@@ -43,5 +45,6 @@ export function toScheduleView(s: any): ScheduleView {
     ...(endAt !== undefined ? { endAt } : {}),
     ...(s?.timezone ? { timezone: String(s.timezone) } : {}),
     ...(s?.name ? { name: String(s.name) } : {}),
+    ...(s?.threadId ? { threadId: String(s.threadId) } : {}),
   };
 }

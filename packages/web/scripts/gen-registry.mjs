@@ -242,6 +242,8 @@ const ENGINE_FILES = [
   'lib/agent-controller/workbench-panels.ts',
   // The agent monitor's state (the status feed joined with the thread list) and its tool marks.
   'lib/agent-controller/use-agent-monitor.ts',
+  // Unread marks, counts, per-thread cost and hidden-tab alerts (opening a thread marks it read).
+  'lib/agent-controller/monitor-extras.ts',
   'lib/agent-controller/tool-marks.ts',
 ];
 {
@@ -271,9 +273,13 @@ const ROUTE_FILES = [
   'app/api/agent-controller/approval-info/route.ts',
   // The kit's own routes the engine and workbench panels fetch beside the built-ins.
   'app/api/agent-controller/schedules/route.ts',
+  // The monitor's Resume on a paused schedule.
+  'app/api/agent-controller/schedules/[id]/resume/route.ts',
   'app/api/agent-controller/knowledge/search/route.ts',
   // The agent monitor's live status feed (Server-Sent Events).
   'app/api/agent-controller/monitor/route.ts',
+  // What each thread has used so far (tokens and Mastra's estimated cost).
+  'app/api/agent-controller/monitor/costs/route.ts',
   'app/api/agent-controller/threads/route.ts',
   'app/api/agent-controller/threads/search/route.ts',
   'app/api/agent-controller/threads/[id]/route.ts',
@@ -360,7 +366,7 @@ items.push({
   type: 'registry:file',
   title: 'Chat Server (AgentController route contract)',
   description:
-    "The 17 Mastra endpoints the chat layer calls — threads, the AgentController stream and its approval/answer gates, what a work thread waits on, goals, observational memory, schedules, workspace and browser screencast. Register them on your own Mastra instance and supply a ChatServerDeps; nothing about this repo's agents or storage comes with it.",
+    "The 19 Mastra endpoints the chat layer calls — threads, the AgentController stream and its approval/answer gates, what a work thread waits on, goals, observational memory, schedules, workspace and browser screencast. Register them on your own Mastra instance and supply a ChatServerDeps; nothing about this repo's agents or storage comes with it.",
   // Every import in these files is @mastra/core/*, hono (the route body cap), zod (the
   // stream body's schema) or a sibling that ships here.
   dependencies: ['@mastra/core', 'hono', 'zod'].map(withVersion),

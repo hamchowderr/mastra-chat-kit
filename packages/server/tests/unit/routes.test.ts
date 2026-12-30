@@ -20,7 +20,7 @@ import { ctx, deps, find } from '../helpers/route-harness';
 describe('the route contract', () => {
   // The web layer fetches these exact paths. Adding or renaming one is a breaking
   // change for every installed consumer, so pin the whole surface.
-  it('registers all 15 endpoints the kit serves itself', () => {
+  it('registers all 17 endpoints the kit serves itself', () => {
     const d = deps();
     const knowledge = deps({
       knowledge: {
@@ -50,15 +50,17 @@ describe('the route contract', () => {
         'PATCH /agent-controller/threads/:id',
         'POST /agent-controller/threads/:id/branch',
         'GET /agent-controller/schedules',
+        'POST /agent-controller/schedules/:id/resume',
         'GET /agent-controller/knowledge/search',
         'GET /agent-controller/monitor',
+        'GET /agent-controller/monitor/costs',
         'GET /images/:id',
         'GET /workspace/files',
         'GET /workspace/file',
         'GET /browser/screencast',
       ]),
     );
-    expect(all).toHaveLength(15);
+    expect(all).toHaveLength(17);
   });
 });
 
@@ -204,5 +206,63 @@ describe('/agent-controller/approval-info', () => {
     const { c, captured } = ctx({ body: {} });
     await route()(c as never);
     expect(captured.status).toBe(400);
+  });
+});
+
+describe('GET /agent-controller/monitor/costs', () => {
+  const route = () =>
+    find(
+      createMonitorRoutes(
+        deps({ monitor: { getTracker: async () => undefined, defaultResourceId: 'shared' } }),
+      ),
+      '/agent-controller/monitor/costs',
+      'GET',
+    ).handler;
+  // A context whose Mastra has an observability store answering getMetricBreakdown.
+  const withStore = (store: unknown, resourceId?: string) => {
+    const { c, captured } = ctx(resourceId ? { resourceId } : {});
+    const get = c.get;
+    (c as { get: (k: string) => unknown }).get = (key: string) =>
+      key === 'mastra' ? { getStorage: () => ({ getStore: async () => store }) } : get(key);
+    return { c, captured };
+  };
+
+  it("sums Mastra's token metrics per thread for the caller only", async () => {
+    const calls: Array<{ filters: Record<string, unknown>; groupBy: string[] }> = [];
+    const store = {
+      getMetricBreakdown: async (args: { filters: Record<string, unknown>; groupBy: string[] }) => {
+        calls.push(args);
+        return {
+          groups: [
+            { dimensions: { threadId: 't1' }, value: 12_000, estimatedCost: 0.42, costUnit: 'usd' },
+            { dimensions: { threadId: 't2' }, value: 800 },
+            { dimensions: { threadId: null }, value: 5 },
+          ],
+        };
+      },
+    };
+    const { c, captured } = withStore(store, 'u-alice');
+    await route()(c as never);
+    expect(calls[0]?.groupBy).toEqual(['threadId']);
+    expect(calls[0]?.filters).toMatchObject({ resourceId: 'u-alice', entityType: 'agent' });
+    expect(captured.body).toEqual({
+      costs: { t1: { tokens: 12_000, cost: 0.42, unit: 'usd' }, t2: { tokens: 800 } },
+    });
+  });
+
+  it('uses the shared user without auth, and answers empty without a store', async () => {
+    const calls: Array<{ filters: Record<string, unknown> }> = [];
+    const store = {
+      getMetricBreakdown: async (args: { filters: Record<string, unknown> }) => {
+        calls.push(args);
+        return { groups: [] };
+      },
+    };
+    const first = withStore(store);
+    await route()(first.c as never);
+    expect(calls[0]?.filters.resourceId).toBe('shared');
+    const none = withStore(undefined);
+    await route()(none.c as never);
+    expect(none.captured.body).toEqual({ costs: {} });
   });
 });

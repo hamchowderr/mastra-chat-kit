@@ -42,7 +42,8 @@ test('approve from the monitor: the agent waits, is approved there, and finishes
 
   const monitor = await context.newPage();
   await monitor.goto('/monitor');
-  await expect(monitor.getByText('Live')).toBeVisible();
+  // The header counts what needs the user first.
+  await expect(monitor.getByText(/^1 needs you/)).toBeVisible();
   const card = firstCard(monitor);
   await expect(card.getByRole('img', { name: 'Waiting on you' })).toBeVisible();
 
@@ -90,6 +91,47 @@ test('Open goes to the thread', async ({ browser }) => {
   await card.getByRole('link', { name: /^Open, / }).click();
   await expect(monitor).toHaveURL(/#thread=/);
   await expect(monitor.getByRole('log').getByText(/los angeles looks clear/i)).toBeVisible();
+  await context.close();
+});
+
+test('keyboard and screen reader: hear the wait, reach Approve by Tab, approve with Enter', async ({
+  browser,
+}) => {
+  const context = await browser.newContext();
+  const chat = await context.newPage();
+  await startWeatherTurn(chat);
+  const monitor = await context.newPage();
+  await monitor.goto('/monitor');
+  const card = firstCard(monitor);
+  await expect(card.getByRole('img', { name: 'Waiting on you' })).toBeVisible();
+  // A screen reader hears the wait from the polite live region, without focus moving.
+  await expect(monitor.getByRole('status')).toContainText('Waiting on you');
+  // The row says what it asks, in words, not by color alone.
+  await expect(card).toContainText(/Wants to use getWeather: .*Los Angeles/i);
+  // The page with an agent waiting has no axe violations either.
+  const results = await new AxeBuilder({ page: monitor as never })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+  expect(results.violations).toEqual([]);
+
+  // Keyboard only: Tab from the top of the page until Approve has focus, then Enter.
+  await monitor.locator('body').focus();
+  let reached = '';
+  for (let i = 0; i < 15 && !reached.startsWith('Approve, '); i += 1) {
+    await monitor.keyboard.press('Tab');
+    reached = await monitor.evaluate(
+      () => document.activeElement?.getAttribute('aria-label') ?? '',
+    );
+  }
+  expect(reached).toMatch(/^Approve, /);
+  // The focused control shows a visible focus ring.
+  const outline = await monitor.evaluate(
+    () => getComputedStyle(document.activeElement as Element).outlineStyle,
+  );
+  expect(outline).not.toBe('none');
+  await monitor.keyboard.press('Enter');
+  await expect(chat.getByRole('log').getByText(/los angeles looks clear/i)).toBeVisible();
+  await expect(monitor.getByRole('img', { name: 'Done' }).first()).toBeVisible();
   await context.close();
 });
 
