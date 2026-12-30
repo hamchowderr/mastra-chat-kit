@@ -1,6 +1,8 @@
 import { tmpdir } from 'node:os';
 import type { AgentControllerSubagent } from '@mastra/core/agent-controller';
 import { RequestContext } from '@mastra/core/request-context';
+import { LocalSandbox } from '@mastra/core/workspace';
+import { VercelSandbox } from '@mastra/vercel';
 import { describe, expect, it } from 'vitest';
 import {
   chatInstructions,
@@ -16,7 +18,11 @@ import {
   resolveFeatures,
 } from '../../src/mastra/lib/features';
 import { FIRECRAWL_TOOLS } from '../../src/mastra/lib/firecrawl';
-import { createChatWorkspace } from '../../src/mastra/lib/workspace';
+import {
+  createChatWorkspace,
+  createSandbox,
+  VERCEL_SANDBOX_FILES,
+} from '../../src/mastra/lib/workspace';
 
 /**
  * The feature switches (lib/features.ts). Defaults are the full kit, so these pin both
@@ -95,6 +101,14 @@ describe('feature switches — which browser (BROWSER_PROVIDER)', () => {
     expect(pick('firecrawl', true, false)).toBe(false);
     expect(pick('viewer', true, true)).toBe('viewer');
     expect(pick('viewer', false, true)).toBe(false);
+  });
+
+  it('a Vercel sandbox runs no local Chrome: the viewer is off, auto picks Firecrawl', () => {
+    const vercel = (browser: ChatFeatures['browser'], firecrawl: boolean) =>
+      resolveBrowser({ browser, sandbox: true, sandboxProvider: 'vercel', firecrawl });
+    expect(vercel('viewer', true)).toBe(false);
+    expect(vercel('auto', true)).toBe('firecrawl');
+    expect(vercel('auto', false)).toBe(false);
   });
 
   it('WORKSPACE_BROWSER=false turns the browser off whatever else is set', () => {
@@ -194,6 +208,7 @@ describe('feature switches — a narrow assistant', () => {
   const narrow = resolveFeatures(
     {
       sandbox: false,
+      sandboxProvider: 'local',
       browser: false,
       firecrawl: false,
       subagents: { code: true, research: true, writer: true, review: false, data: true },
@@ -247,6 +262,19 @@ describe('feature switches — a narrow assistant', () => {
     });
     expect(ws.filesystem).toBeDefined();
     expect(ws.sandbox).toBeUndefined();
+  });
+
+  it('runs the shell in a Vercel Sandbox with WORKSPACE_SANDBOX_PROVIDER=vercel, without starting it', async () => {
+    const f = resolveFeatures(
+      { ...FULL_FEATURES, sandboxProvider: 'vercel', browser: false },
+      { dolt: false },
+    );
+    const ws = createChatWorkspace({ root: tmpdir(), features: f });
+    expect(ws.sandbox).toBeInstanceOf(VercelSandbox);
+    expect(ws.filesystem).toBeDefined();
+    expect(f.subagents.code).toBe(true);
+    expect(await ws.sandbox?.getInstructions?.()).toContain(VERCEL_SANDBOX_FILES);
+    expect(createSandbox('local', tmpdir())).toBeInstanceOf(LocalSandbox);
   });
 });
 

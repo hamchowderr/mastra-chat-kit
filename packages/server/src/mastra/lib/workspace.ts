@@ -25,9 +25,16 @@
 import path from 'node:path';
 import { BrowserViewer } from '@mastra/browser-viewer';
 import type { MastraBrowser } from '@mastra/core/browser';
-import { LocalFilesystem, LocalSandbox, WORKSPACE_TOOLS, Workspace } from '@mastra/core/workspace';
+import {
+  LocalFilesystem,
+  LocalSandbox,
+  WORKSPACE_TOOLS,
+  Workspace,
+  type WorkspaceSandbox,
+} from '@mastra/core/workspace';
+import { VercelSandbox } from '@mastra/vercel';
 import { env } from '../../lib/env';
-import { type ChatFeatures, features as defaultFeatures } from './features';
+import { type ChatFeatures, features as defaultFeatures, type SandboxProvider } from './features';
 
 // Absolute root for the agent's workspace (filesystem + sandbox share it). Under
 // `mastra dev` the cwd shifts, so resolve a relative WORKSPACE_ROOT once here.
@@ -81,7 +88,7 @@ export function createChatWorkspace({
   return new Workspace({
     id: 'chat-workspace',
     filesystem: new LocalFilesystem({ basePath: root }),
-    ...(features.sandbox ? { sandbox: new LocalSandbox({ workingDirectory: root }) } : {}),
+    ...(features.sandbox ? { sandbox: createSandbox(features.sandboxProvider, root) } : {}),
     // Only the viewer goes in the workspace; the Firecrawl browser sits on the controller.
     ...(browser && features.browser === 'viewer' ? { browser } : {}),
     // Per-tool safety policy (698.21). requireReadBeforeWrite forces the agent to read
@@ -93,6 +100,32 @@ export function createChatWorkspace({
     },
   });
 }
+
+/**
+ * The shell: `LocalSandbox` in `root` on this server, or a Vercel Sandbox MicroVM
+ * (`@mastra/vercel`, which wraps `@vercel/sandbox`). Vercel's starts on the first command
+ * and stops after VERCEL_SANDBOX_TIMEOUT_MS without one. Its disk is its own: the file
+ * tools still work on `root` here, so its instructions say how to move a file across.
+ */
+export function createSandbox(provider: SandboxProvider, root: string): WorkspaceSandbox {
+  if (provider === 'local') return new LocalSandbox({ workingDirectory: root });
+  return new VercelSandbox({
+    timeout: env.VERCEL_SANDBOX_TIMEOUT_MS,
+    // The SDK reads VERCEL_OIDC_TOKEN itself; the token trio goes together.
+    ...(env.VERCEL_TOKEN
+      ? {
+          token: env.VERCEL_TOKEN,
+          ...(env.VERCEL_TEAM_ID ? { teamId: env.VERCEL_TEAM_ID } : {}),
+          ...(env.VERCEL_PROJECT_ID ? { projectId: env.VERCEL_PROJECT_ID } : {}),
+        }
+      : {}),
+    instructions: ({ defaultInstructions }) => `${defaultInstructions}\n${VERCEL_SANDBOX_FILES}`,
+  });
+}
+
+/** What the agent needs to know when its shell is not on the server its file tools use. */
+export const VERCEL_SANDBOX_FILES =
+  "Commands run in a remote sandbox with its own disk. Files you read or write with the file tools are on the server, not in the sandbox: to use one in a command, write it inside the sandbox first (for example with a heredoc), and to keep a command's output, read it and save it with the file tools.";
 
 let workspaceSingleton: Workspace | null = null;
 /**

@@ -77,6 +77,18 @@ const envSchema = z
     // browser each have a switch. WORKSPACE_BROWSER=false turns the browser off whatever
     // BROWSER_PROVIDER says.
     WORKSPACE_SANDBOX: boolish.default(true),
+    // Where the shell runs (lib/workspace.ts). `local`: LocalSandbox, on this server, in
+    // WORKSPACE_ROOT. `vercel`: a Vercel Sandbox MicroVM (@mastra/vercel), for a deployed
+    // server that should not run the agent's commands on itself. It authenticates with
+    // VERCEL_OIDC_TOKEN (set for you on Vercel), or VERCEL_TOKEN + VERCEL_TEAM_ID +
+    // VERCEL_PROJECT_ID together. The `viewer` browser needs `local`.
+    WORKSPACE_SANDBOX_PROVIDER: z.enum(['local', 'vercel']).default('local'),
+    VERCEL_OIDC_TOKEN: z.string().optional(),
+    VERCEL_TOKEN: z.string().optional(),
+    VERCEL_TEAM_ID: z.string().optional(),
+    VERCEL_PROJECT_ID: z.string().optional(),
+    // How long a Vercel Sandbox lives without a command before Vercel stops it.
+    VERCEL_SANDBOX_TIMEOUT_MS: z.coerce.number().int().min(60_000).default(600_000),
     WORKSPACE_BROWSER: boolish.default(true),
     // Which browser (lib/features.ts resolveBrowser). `viewer`: the local Chrome above,
     // which the agent drives with the browser CLI through the sandbox. `firecrawl`: hosted
