@@ -150,3 +150,70 @@ test('a question lights up the pages the search returns, and Links moves a page 
   await expect(page.getByRole('group', { name: `Pages linked with ${name}` })).toBeVisible();
   await expectNoViolations(page);
 });
+
+test('a person edits, moves and annotates a page, and a change made meanwhile is not lost', async ({
+  page,
+}) => {
+  await page.goto('/knowledge');
+  const mark = page.getByRole('button', { name: /^Mastra memory\./ });
+  const id = await mark.getAttribute('data-page-id');
+  const api = `/api/agent-controller/knowledge/pages/${id}`;
+  const read = async () => (await (await page.request.get(api)).json()).page;
+  const before = await read();
+  await mark.click();
+  const panel = page.getByRole('complementary', { name: 'Page: Mastra memory' });
+
+  await panel.getByRole('button', { name: 'Edit text' }).click();
+  const text = panel.getByLabel('Page text');
+  await expect(text).toHaveValue(before.body);
+  await text.fill('My own words.');
+  await expectNoViolations(page);
+  // Someone else saves first. The person is told without pressing anything.
+  const theirs = await page.request.patch(api, {
+    data: { version: before.version, body: 'Their newer words.' },
+  });
+  expect(theirs.ok()).toBe(true);
+  const alert = panel.getByRole('alert');
+  await expect(alert).toContainText('Their newer words.');
+  await expect(text).toHaveValue('My own words.');
+  await expectNoViolations(page);
+  if (process.env.KNOWLEDGE_SHOT)
+    await page.screenshot({ path: `${process.env.KNOWLEDGE_SHOT}-conflict.png` });
+  expect((await read()).body).toBe('Their newer words.');
+  await panel.getByRole('button', { name: 'Save my text instead' }).click();
+  await expect(panel.getByText('Saved.')).toBeVisible();
+  expect((await read()).body).toBe('My own words.');
+
+  await panel.getByRole('button', { name: 'Move' }).click();
+  await panel.getByLabel('Topic').selectOption({ label: 'Knowledge' });
+  // Fades in from disabled; measured once it has.
+  await expect(panel.getByRole('button', { name: 'Move page' })).toHaveCSS('opacity', '1');
+  await expectNoViolations(page);
+  await panel.getByRole('button', { name: 'Move page' }).click();
+  await expect(panel.getByText('Moved to Knowledge.')).toBeVisible();
+
+  await panel.getByRole('button', { name: 'Add a note' }).click();
+  await panel.getByLabel('Note').fill('Checked by hand');
+  await panel.getByRole('button', { name: 'Add note' }).click();
+  await expect(panel.getByRole('region', { name: 'Notes' })).toContainText(
+    /Checked by hand.*A person/s,
+  );
+  await expect(panel.getByRole('region', { name: 'Changes' })).toContainText(
+    'A person moved the page',
+  );
+  await panel.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expectNoViolations(page);
+  if (process.env.KNOWLEDGE_SHOT)
+    await page.screenshot({ path: `${process.env.KNOWLEDGE_SHOT}-delete.png` });
+  await panel.getByRole('button', { name: 'Cancel' }).click();
+
+  // As it was, for the other tests.
+  const moved = await read();
+  expect(
+    (await page.request.patch(api, { data: { version: moved.version, topicId: null } })).ok(),
+  ).toBe(true);
+  const last = await read();
+  expect(
+    (await page.request.patch(api, { data: { version: last.version, body: before.body } })).ok(),
+  ).toBe(true);
+});

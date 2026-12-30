@@ -1,7 +1,7 @@
 import { anthropic } from '@ai-sdk/anthropic';
 import { generateText, stepCountIs } from 'ai';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { syncChatKnowledge } from '../../src/mastra/lib/chat-knowledge';
+import { copyChatKnowledge } from '../../src/mastra/lib/chat-knowledge';
 import { testChatAgent } from '../helpers/test-mastra';
 
 /**
@@ -29,11 +29,11 @@ const toolName = (c: ToolChunk) => c.payload?.toolName ?? c.toolName;
 const toolResult = (c: ToolChunk) => c.payload?.result ?? c.result;
 
 describe('chat agent (AIMock)', () => {
-  // The sample folder (packages/server/knowledge) mirrored into Knowledge, as index.ts
-  // does at boot. Idempotent: a re-run leaves every page unchanged.
+  // The sample folder (packages/server/knowledge) copied into Knowledge, as index.ts
+  // does at boot. Idempotent: a re-run leaves every page as it is.
   beforeAll(async () => {
-    const counts = await syncChatKnowledge();
-    expect(counts && counts.created + counts.updated + counts.unchanged).toBeGreaterThan(0);
+    const counts = await copyChatKnowledge();
+    expect(counts && counts.created + counts.kept).toBeGreaterThan(0);
   });
 
   it('answers a greeting with text', async () => {

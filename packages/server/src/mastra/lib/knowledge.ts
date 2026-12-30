@@ -10,15 +10,15 @@
  *
  * ## Where the pages come from
  *
- * A NoteSource lists markdown documents and `syncNotes` mirrors them into a scope: new
- * documents become pages, edited ones update their page, and one that disappears has
- * its page removed. Unchanged pages are not rewritten or re-embedded. index.ts runs the
- * sync at boot from `folderSource(KNOWLEDGE_DIR)`.
+ * A NoteSource lists markdown documents and `copyNotes` copies each into a scope once. From
+ * then on the page in the database is the real one: agents and people change it there, and
+ * a later change to the document no longer reaches it. index.ts copies new files at boot
+ * from `folderSource(KNOWLEDGE_DIR)`.
  *
- * A Notion, Drive or GitHub importer is another NoteSource, synced into the same scope
+ * A Notion, Drive or GitHub importer is another NoteSource, copied into the same scope
  * or a scope of its own. Another project reuses these pages by pointing its own
  * Knowledge at the same database and holding the same scope, or by copying this file
- * and syncing the same folder.
+ * and copying in the same folder.
  *
  * Env-free: callers pass config, so tests build everything over fixtures without
  * booting the env schema. The env-bound instance is lib/chat-knowledge.ts.
@@ -31,6 +31,7 @@ import path from 'node:path';
 import { Knowledge, knowledgeMemoryScopes } from '@mastra/core/knowledge';
 import type { MastraCompositeStore } from '@mastra/core/storage';
 import type { MastraVector } from '@mastra/core/vector';
+import type { CopiedFiles } from './copied-files';
 
 type KnowledgeEmbedder = ConstructorParameters<typeof Knowledge>[0]['embedder'];
 
@@ -39,11 +40,10 @@ export type SourceDoc = { path: string; body: string };
 
 /**
  * A place notes come from. `list()` returns every document the source offers right now,
- * or `null` when it has nothing to say (a folder that isn't there), which syncs nothing
- * rather than reading as "every document was deleted".
+ * or `null` when it has nothing to say (a folder that isn't there).
  */
 export interface NoteSource {
-  /** Stable id: pages are attributed to `sync:<id>`, and only those are ever removed. */
+  /** Stable id: pages are attributed to `sync:<id>`, and copied files are remembered by it. */
   readonly id: string;
   list(): Promise<SourceDoc[] | null>;
 }
@@ -66,7 +66,7 @@ export function createChatKnowledge(config: ChatKnowledgeConfig): Knowledge {
     id: 'knowledge',
     name: 'Knowledge',
     description:
-      'The knowledge base: docs synced from the knowledge folder (how this kit works), plus facts and decisions users asked the agent to remember.',
+      'The knowledge base: docs copied from the knowledge folder (how this kit works), plus facts and decisions users asked the agent to remember.',
     scopes: { ...knowledgeMemoryScopes() },
     storage: config.storage,
     ...(config.vector && config.embedder
@@ -163,88 +163,50 @@ export function folderSource(root: string, id = 'folder'): NoteSource {
   };
 }
 
-// ── Sync ──────────────────────────────────────────────────────────────────────
+// ── Copy ──────────────────────────────────────────────────────────────────────
 
-export type SyncCounts = { created: number; updated: number; unchanged: number; removed: number };
-
-/** Paths (`a/b`) of the pages in `scope` that `author` created. */
-async function pagesCreatedBy(
-  knowledge: Knowledge,
-  scope: string,
-  author: string,
-): Promise<string[]> {
-  const storage = await knowledge.getStorage();
-  const [scopePage] = await storage.getScopesByAddress([scope]);
-  if (!scopePage) return [];
-  const read = await knowledge.readScopeFor([scope]);
-  const byId = new Map<string, { parentId: string | null; key?: string; author?: string }>();
-  let cursor: string | undefined;
-  do {
-    const out = await storage.listPages({ read, scopeId: scopePage.id, cursor, limit: 200 });
-    for (const p of out.pages) {
-      const page = p as typeof p & { key?: string; createdBy?: { author?: string } };
-      byId.set(page.id, {
-        parentId: page.parentId ?? null,
-        key: page.key,
-        author: page.createdBy?.author,
-      });
-    }
-    cursor = out.nextCursor;
-  } while (cursor);
-
-  const pathOf = (id: string): string | undefined => {
-    const parts: string[] = [];
-    let current = byId.get(id);
-    let currentId: string | null = id;
-    while (current && currentId !== scopePage.id) {
-      if (!current.key) return undefined;
-      parts.unshift(current.key);
-      currentId = current.parentId;
-      current = currentId ? byId.get(currentId) : undefined;
-    }
-    return parts.join('/');
-  };
-  return [...byId]
-    .filter(([, p]) => p.author === author)
-    .map(([id]) => pathOf(id))
-    .filter((p): p is string => Boolean(p));
-}
+/** `kept`: documents left alone, copied earlier or with a page already at their path. */
+export type CopyCounts = { created: number; kept: number };
 
 /**
- * Mirror `source` into `scope`. Returns null when the source listed nothing. Pages the
- * source created but no longer lists are removed, deepest first; a page that has since
- * gained child pages (written by the agent) is kept.
+ * Copy the documents of `source` that were not copied before into `scope`. A page already at
+ * a document's path stays as it is. Returns null when the source listed nothing.
  */
-export async function syncNotes(
+export async function copyNotes(
   knowledge: Knowledge,
   scope: string,
   source: NoteSource,
-): Promise<SyncCounts | null> {
+  copied: CopiedFiles,
+): Promise<CopyCounts | null> {
   const docs = await source.list();
   if (!docs) return null;
   const author = `sync:${source.id}`;
-  const counts: SyncCounts = { created: 0, updated: 0, unchanged: 0, removed: 0 };
-  const listed = new Set<string>();
+  const before = await copied.list(source.id);
+  const storage = await knowledge.getStorage();
+  const read = await knowledge.readScopeFor([scope]);
+  const pageAt = async (at: string) => {
+    const [scopePage] = await storage.getScopesByAddress([scope]);
+    return scopePage
+      ? storage.getPageByPath({ scopeId: scopePage.id, path: at.split('/'), read })
+      : null;
+  };
+
+  const counts: CopyCounts = { created: 0, kept: 0 };
   for (const doc of docs) {
-    const p = pagePath(doc.path);
-    const { status } = await knowledge.upsertPage({ scope, path: p, author, ...toPage(doc) });
-    counts[status]++;
-    listed.add(p);
-  }
-  // A listed page's parents stay too, whoever made them.
-  for (const p of [...listed]) {
-    const parts = p.split('/');
-    for (let i = 1; i < parts.length; i++) listed.add(parts.slice(0, i).join('/'));
-  }
-  const gone = (await pagesCreatedBy(knowledge, scope, author))
-    .filter((p) => !listed.has(p))
-    .sort((a, b) => b.split('/').length - a.split('/').length);
-  for (const p of gone) {
-    try {
-      if (await knowledge.removePage({ scope, path: p, author })) counts.removed++;
-    } catch {
-      // Has child pages now; keep it rather than take the agent's pages with it.
+    if (before.has(doc.path)) {
+      counts.kept++;
+      continue;
     }
+    const at = pagePath(doc.path);
+    const page = await pageAt(at);
+    // An empty page of the copy's own only holds the pages under it: `guides`, for `guides/a`.
+    if (page && (page.body || page.updatedBy.author !== author)) {
+      counts.kept++;
+    } else {
+      await knowledge.upsertPage({ scope, path: at, author, ...toPage(doc) });
+      counts.created++;
+    }
+    await copied.add(source.id, doc.path);
   }
   return counts;
 }

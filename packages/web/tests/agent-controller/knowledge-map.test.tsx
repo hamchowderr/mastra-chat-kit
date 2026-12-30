@@ -164,6 +164,7 @@ const DETAILS: Record<string, unknown> = {
       },
     ],
     opens: [],
+    can: { note: false, edit: false, delete: false },
   },
 };
 

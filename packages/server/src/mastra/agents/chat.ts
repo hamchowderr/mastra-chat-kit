@@ -33,7 +33,7 @@ import { listSchedules, startSchedule, stopSchedule } from '../tools/schedule';
  *
  * The demo tool (getWeather) is deterministic so AIMock fixtures can drive it with zero
  * spend. Knowledge (lib/chat-knowledge.ts) is real: its knowledge_* tools search and
- * read the pages synced from KNOWLEDGE_DIR, and the UI renders their results as sources.
+ * read the pages copied from KNOWLEDGE_DIR, and the UI renders their results as sources.
  */
 
 /** Instant tool → exercises <Tool>/<ToolInput>/<ToolOutput> rendering. */
@@ -348,7 +348,7 @@ export function createChatAgent(f: ChatFeatures = defaultFeatures): Agent {
     tools: chatTools(f),
     // Mastra Knowledge: the knowledge_* tools (search, read, list, page, note, pin), their
     // usage instructions, and pinned pages in context every turn. `scopes` gives every run
-    // the org scope the synced pages live in; Memory adds the run's resource and thread.
+    // the org scope the shared pages live in; Memory adds the run's resource and thread.
     ...(f.knowledge ? { knowledge: chatKnowledge, scopes: [KNOWLEDGE_SCOPE] } : {}),
     // Default execution options applied to EVERY run: enable
     // Anthropic extended thinking so the model emits real `reasoning` parts (→ the

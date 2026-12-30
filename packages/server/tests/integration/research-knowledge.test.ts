@@ -4,7 +4,7 @@ import { InMemoryStore } from '@mastra/core/storage';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chatAgent } from '../../src/mastra/agents/chat';
 import { createChatAgentController } from '../../src/mastra/lib/agent-controller';
-import { syncChatKnowledge } from '../../src/mastra/lib/chat-knowledge';
+import { copyChatKnowledge } from '../../src/mastra/lib/chat-knowledge';
 
 /**
  * The research specialist searches Knowledge. It is a fresh agent with no memory, so its
@@ -17,7 +17,7 @@ let controller: AgentController;
 let mastra: Mastra;
 
 beforeAll(async () => {
-  await syncChatKnowledge();
+  await copyChatKnowledge();
   controller = createChatAgentController({
     storage: new InMemoryStore(),
     resourceId: 'u-research-kb',

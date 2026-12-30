@@ -11,8 +11,8 @@ import {
 } from '../../src/mastra/lib/agent-controller';
 import {
   chatKnowledge,
+  copyChatKnowledge,
   KNOWLEDGE_SCOPE,
-  syncChatKnowledge,
 } from '../../src/mastra/lib/chat-knowledge';
 import { getSharedStore } from '../../src/mastra/lib/memory';
 import { createPageOpens, type PageOpen, type PageOpens } from '../../src/mastra/lib/page-opens';
@@ -35,7 +35,7 @@ let fail = false;
 
 beforeAll(async () => {
   dir = await mkdtemp(path.join(tmpdir(), 'chat-kit-opens-'));
-  await syncChatKnowledge();
+  await copyChatKnowledge();
   const storage = await chatKnowledge.getStorage();
   const [scope] = await storage.getScopesByAddress([KNOWLEDGE_SCOPE]);
   if (!scope) throw new Error('no org scope');

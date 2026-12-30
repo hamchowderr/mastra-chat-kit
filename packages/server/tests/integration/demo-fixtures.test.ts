@@ -49,8 +49,8 @@ beforeAll(async () => {
   const { getChatWorkspace } = await import('../../src/mastra/lib/workspace');
   // The app syncs the sample knowledge folder at boot (index.ts), which this file does not
   // import; sync it here so demo 6 searches the same pages on a fresh database.
-  const { syncChatKnowledge } = await import('../../src/mastra/lib/chat-knowledge');
-  await syncChatKnowledge();
+  const { copyChatKnowledge } = await import('../../src/mastra/lib/chat-knowledge');
+  await copyChatKnowledge();
   // The live wiring: ONE shared workspace (filesystem + sandbox + a lazy browser that
   // never launches here) on both the chat agent and the controller.
   controller = createChatAgentController({

@@ -1,24 +1,24 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createClient } from '@libsql/client';
 import { LibSQLStore } from '@mastra/libsql';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { packageRelative } from '../../src/lib/env';
+import { createCopiedFiles } from '../../src/mastra/lib/copied-files';
 import {
+  copyNotes,
   createChatKnowledge,
   folderSource,
-  type NoteSource,
   pagePath,
-  type SourceDoc,
   splitFrontmatter,
-  syncNotes,
   toPage,
 } from '../../src/mastra/lib/knowledge';
 
 /**
  * The env-free Knowledge pieces (lib/knowledge.ts): documents → pages, the folder
- * source, and the sync that mirrors a source into a scope. Each case gets its own
+ * source, and copying a source's documents into a scope once. Each case gets its own
  * libSQL file, so no state leaks between them or into the shared test database.
  */
 
@@ -82,7 +82,7 @@ describe('folderSource', () => {
     expect(paths.some((p) => p.endsWith('README.md'))).toBe(false);
   });
 
-  it('lists null for a folder that does not exist, so a sync removes nothing', async () => {
+  it('lists null for a folder that does not exist, so nothing is copied', async () => {
     expect(await folderSource(path.join(dir, 'missing')).list()).toBeNull();
   });
 });
@@ -102,46 +102,94 @@ describe('KNOWLEDGE_DIR resolution', () => {
   });
 });
 
-describe('syncNotes', () => {
-  it('creates, leaves unchanged, updates and removes pages to mirror the source', async () => {
-    const knowledge = knowledgeIn(path.join(dir, 'k.db'));
-    let docs: SourceDoc[] | null = [
-      { path: 'guides/a.md', body: '# A\nretainer' },
-      { path: 'b.md', body: '# B' },
-    ];
-    const source: NoteSource = { id: 'fake', list: async () => docs };
-
-    expect(await syncNotes(knowledge, SCOPE, source)).toMatchObject({ created: 2, removed: 0 });
-    expect(await syncNotes(knowledge, SCOPE, source)).toEqual({
-      created: 0,
-      updated: 0,
-      unchanged: 2,
-      removed: 0,
-    });
-
-    docs = [{ path: 'guides/a.md', body: '# A\nretainer, now monthly' }];
-    expect(await syncNotes(knowledge, SCOPE, source)).toMatchObject({ updated: 1, removed: 1 });
-    expect(await pageNames(knowledge)).not.toContain('B');
-    expect(await pageNames(knowledge)).toContain('A');
-
-    docs = null;
-    expect(await syncNotes(knowledge, SCOPE, source)).toBeNull();
-    expect(await pageNames(knowledge)).toContain('A');
+describe('copyNotes', () => {
+  const AUTHOR = 'user:me';
+  let root: string;
+  let knowledge: ReturnType<typeof createChatKnowledge>;
+  beforeEach(async () => {
+    root = path.join(dir, 'notes');
+    await mkdir(path.join(root, 'guides'), { recursive: true });
+    await writeFile(path.join(root, 'guides/a.md'), '# A\nretainer');
+    await writeFile(path.join(root, 'b.md'), '# B');
+    knowledge = knowledgeIn(path.join(dir, 'k.db'));
   });
 
-  it('mirrors a folder: a deleted file loses its page', async () => {
-    const root = path.join(dir, 'notes');
-    await mkdir(root);
-    await writeFile(path.join(root, 'keep.md'), '# Keep');
-    await writeFile(path.join(root, 'drop.md'), '# Drop');
-    const knowledge = knowledgeIn(path.join(dir, 'f.db'));
-
-    expect(await syncNotes(knowledge, SCOPE, folderSource(root))).toMatchObject({ created: 2 });
-    await rm(path.join(root, 'drop.md'));
-    expect(await syncNotes(knowledge, SCOPE, folderSource(root))).toMatchObject({
-      unchanged: 1,
-      removed: 1,
+  /** A server start: what was copied is read from the database, not from memory. */
+  const start = () =>
+    copyNotes(
+      knowledge,
+      SCOPE,
+      folderSource(root),
+      createCopiedFiles(createClient({ url: `file:${path.join(dir, 'k.db')}` })),
+    );
+  const bodyOf = async (at: string) => {
+    const storage = await knowledge.getStorage();
+    const [scope] = await storage.getScopesByAddress([SCOPE]);
+    const read = await knowledge.readScopeFor([SCOPE]);
+    const page = await storage.getPageByPath({
+      scopeId: scope?.id ?? '',
+      path: at.split('/'),
+      read,
     });
-    expect(await pageNames(knowledge)).toEqual(['Keep']);
+    return page?.body;
+  };
+
+  it('copies each file once: a changed or removed file leaves its page alone', async () => {
+    expect(await start()).toEqual({ created: 2, kept: 0 });
+    expect(await bodyOf('guides/a')).toContain('retainer');
+
+    await writeFile(path.join(root, 'guides/a.md'), '# A\nchanged file');
+    await rm(path.join(root, 'b.md'));
+    expect(await start()).toEqual({ created: 0, kept: 1 });
+    expect(await bodyOf('guides/a')).toContain('retainer');
+    expect(await pageNames(knowledge)).toContain('B');
+  });
+
+  it('keeps an edit made in the database, and writes to no file', async () => {
+    await start();
+    await knowledge.upsertPage({
+      scope: SCOPE,
+      path: 'b',
+      name: 'B',
+      body: 'edited',
+      author: AUTHOR,
+    });
+    await start();
+    expect(await bodyOf('b')).toBe('edited');
+    expect(await readFile(path.join(root, 'b.md'), 'utf-8')).toBe('# B');
+  });
+
+  it('copies a new file at the next start, and does not bring back a deleted page', async () => {
+    await start();
+    await knowledge.removePage({ scope: SCOPE, path: 'b', author: AUTHOR });
+    await writeFile(path.join(root, 'c.md'), '# C');
+    expect(await start()).toEqual({ created: 1, kept: 2 });
+    expect(await pageNames(knowledge)).toEqual(expect.arrayContaining(['A', 'C']));
+    expect(await pageNames(knowledge)).not.toContain('B');
+  });
+
+  it('leaves a page from before copies were remembered, or an agent, as it is', async () => {
+    await knowledge.upsertPage({
+      scope: SCOPE,
+      path: 'b',
+      name: 'Mine',
+      body: 'x',
+      author: 'agent:chat',
+    });
+    expect(await start()).toEqual({ created: 1, kept: 1 });
+    expect(await bodyOf('b')).toBe('x');
+  });
+
+  it('fills the empty page that held other pages, once it has a file of its own', async () => {
+    await start();
+    expect(await bodyOf('guides')).toBeFalsy();
+    await writeFile(path.join(root, 'guides.md'), '# Guides\nAll of them');
+    expect(await start()).toEqual({ created: 1, kept: 2 });
+    expect(await bodyOf('guides')).toContain('All of them');
+  });
+
+  it('copies nothing from a folder that is not there', async () => {
+    root = path.join(dir, 'missing');
+    expect(await start()).toBeNull();
   });
 });

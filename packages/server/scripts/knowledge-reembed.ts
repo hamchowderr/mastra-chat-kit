@@ -7,7 +7,7 @@
  * @mastra/core 1.90. That release made semantic search check page and note revisions,
  * so vectors written by an older core are ignored: until this finishes, knowledge_search
  * falls back to keyword-only matching. A fresh database does not need it, because the
- * boot sync (`syncChatKnowledge`) and the agent's own writes embed as they go.
+ * boot copy (`copyChatKnowledge`) and the agent's own writes embed as they go.
  *
  * Stop the server first (it writes Knowledge at boot and during runs). The run is safe
  * to repeat: each page's vectors are overwritten in place. If any page fails, fix the

@@ -141,7 +141,7 @@ Research what the AgentController does and cite your sources.
   the **Mastra AgentController** and **Tool approvals** pages by name.
 
 No network is involved: `knowledge_search` is real Mastra Knowledge over the pages the
-server synced at boot from `packages/server/knowledge/`, in the local libSQL database.
+server copied at boot from `packages/server/knowledge/`, in the local libSQL database.
 The sources are Knowledge pages, not web links.
 
 ### 2. Plan mode → approve → live checklist (~45 s)
