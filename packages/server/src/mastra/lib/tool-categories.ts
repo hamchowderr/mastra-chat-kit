@@ -87,10 +87,12 @@ export const BROWSER_ACTION_TOOLS = [
 const CATEGORIES: Record<string, ToolCategory> = {
   // Read: looks things up, changes nothing.
   getWeather: 'read',
-  // Knowledge (lib/chat-knowledge.ts): searching, reading and listing pages change nothing.
+  // Knowledge (lib/chat-knowledge.ts): searching, reading and listing pages, and listing
+  // what changed (knowledge_activity, core 1.91), change nothing.
   knowledge_search: 'read',
   knowledge_read: 'read',
   knowledge_list: 'read',
+  knowledge_activity: 'read',
   list_schedules: 'read',
   doltQuery: 'read',
   doltHistory: 'read',

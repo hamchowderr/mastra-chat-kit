@@ -2,8 +2,8 @@
 
 > **Companion references:**
 > - [agent-controller.md](./agent-controller.md) — the engine, in Mastra's vocabulary.
-> - [agent-controller-events.md](./agent-controller-events.md) — all **50** `AgentControllerEvent`
->   types (37 consumed, 13 dropped), with payloads and target elements.
+> - [agent-controller-events.md](./agent-controller-events.md) — all **54** `AgentControllerEvent`
+>   types (37 consumed, 17 dropped), with payloads and target elements.
 > - [ai-elements.md](./ai-elements.md) — all **48** vendored AI Elements.
 >
 > **In-product companion:** the app serves a browsable version of this mapping at **`/events`**,
@@ -23,10 +23,10 @@ Legend — ✅ wired & rendered · 🟡 event streamed but not yet rendered · �
 
 ## Agent Controller event → element
 
-The controller emits **50** `AgentControllerEvent` types plus a canonical
-`display_state_changed` snapshot. The web reducer **consumes 37 and drops 13** — see
+The controller emits **54** `AgentControllerEvent` types plus a canonical
+`display_state_changed` snapshot. The web reducer **consumes 37 and drops 17** — see
 [agent-controller-events.md](./agent-controller-events.md) for the full per-event table.
-The 13 dropped are not 13 gaps: 8 are redundant with another surface, 3 are gated on a
+The 17 dropped are not 17 gaps: 9 are redundant with another surface, 6 are gated on a
 feature that isn't enabled, and 2 are intentionally off.
 
 Most of these events do **not** fit a standard AI SDK `UIMessage` part — that is the whole
@@ -60,6 +60,9 @@ natural element target.
 | `info` | info status line | ✅ |
 | `error` | error line / toast (`sonner`) | ✅ |
 | `model_changed` | `ModelSelector` (reflect) | ⛔ (composer already shows the active model) |
+| `command_exit` | `Terminal` | ⛔ (the shell tool's result already carries the exit code) |
+| `thread_title_updated` / `thread_owner_changed` | conversation sidebar | ⛔ (sidebar refetches on run-settle) |
+| `task_complete_evaluation` | `GoalCard`-style card | ⛔ (the kit sets no `isTaskComplete`) |
 | `background-task-*` | `Task` / `Tool` (status) | ⛔ |
 | checkpoints (thread snapshots) | `Checkpoint` | ⛔ |
 | `state_changed` / `state_signal` / `reactive_signal` | custom (`data-*`) | ⛔ (intentional) |

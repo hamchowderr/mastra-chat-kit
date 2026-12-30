@@ -1,7 +1,9 @@
-# AgentController Events Reference — `AgentControllerEvent` (all 50)
+# AgentController Events Reference — `AgentControllerEvent` (all 54)
 
 > Grounded in the **installed** declarations, not docs:
-> `@mastra/core@1.52.1` — `dist/agent-controller/types.d.ts` (the `AgentControllerEvent` union, lines 537–804).
+> `@mastra/core@1.52.1` — `dist/agent-controller/types.d.ts` (the `AgentControllerEvent` union, lines 537–804),
+> rechecked on `@mastra/core@1.91.0`. Rows 1–50 keep their original numbers; the four signals
+> added since (rows 51–54) are numbered after them rather than by their place in the union.
 > Reducer under test: `packages/web/lib/agent-controller/events.ts` (`reduceAgentControllerEvent`).
 
 The Agent Controller drives `chatAgent` through a **session** that emits a rich orchestration
@@ -9,8 +11,8 @@ surface a bare AI SDK stream can't carry: sessions/threads, modes, model switchi
 tool-approval gates (HITL), subagents, tasks, goals, observational memory, and a canonical
 display state.
 
-`session.subscribe()` forwards **all 50** event types unfiltered over the server's
-`POST /agent-controller/stream` SSE. The web reducer currently **consumes 37 and drops 13**. This file is the
+`session.subscribe()` forwards **all 54** event types unfiltered over the server's
+`POST /agent-controller/stream` SSE. The web reducer currently **consumes 37 and drops 17**. This file is the
 source of truth for what each event means and where it should render.
 
 > **In-product companion:** the browsable version of this table is the **`/events`** page
@@ -19,10 +21,11 @@ source of truth for what each event means and where it should render.
 > and [coverage.md](./coverage.md) in lockstep; `tests/events.test.tsx` fails the build if the map
 > names an element the chat UI never imports.
 
-> **The 13 "dropped" are not 13 bugs.** Of them, **8 are OM secondary/redundant** (`om_model_changed`,
-> `om_buffering_*`, `om_thread_title_updated`, plus `model_changed`, `agent_start`, `tool_update` — each
-> already covered by another surface); **3 are gated on a feature not enabled** (extra thread events,
-> the sidebar refetches on run-settle instead); and **2 are intentionally off** (`state_changed`,
+> **The 17 "dropped" are not 17 bugs.** Of them, **9 are covered by another surface** (`om_model_changed`,
+> `om_buffering_*`, `om_thread_title_updated`, `model_changed`, `agent_start`, `tool_update`, `command_exit`);
+> **6 are gated on a feature not enabled** (`thread_changed/_created/_deleted`, `thread_owner_changed`,
+> `thread_title_updated`: the sidebar refetches on run-settle instead; `task_complete_evaluation`: no
+> `isTaskComplete` check is set); and **2 are intentionally off** (`state_changed`,
 > `display_state_changed`). Everything with a first-class UI — observational memory (`698.20`/`698.35`),
 > live tool streaming (`698.25`), subagents (`698.27`/`698.32`), modes (`698.28`), goals (`698.29`), the
 > `ask_user` suspend flow (`698.30`), tasks (`698.19`), schedules (`698.18`) — is now *consumed*.
@@ -38,7 +41,7 @@ source of truth for what each event means and where it should render.
 - **Dropped** — hits `default: return state`; the payload is on the wire but nothing renders it.
 - **Target element** — the AI Element (`packages/web/components/ai-elements/*`) that should render it. See [ai-elements.md](./ai-elements.md).
 
-## The 50 events
+## The 54 events
 
 | # | event type | payload (key fields) | meaning | reducer | target element |
 |---|---|---|---|---|---|
@@ -92,6 +95,10 @@ source of truth for what each event means and where it should render.
 | 48 | `task_updated` | `tasks: TaskItemSnapshot[]` | Structured task list replaced | ✅ consumed | `Task` |
 | 49 | `goal_evaluation` | `payload` (`objective`, `iteration`, `maxRuns`, `passed`, `status`, `results[]`, …) | Goal scored by the judge | ✅ consumed | `GoalCard` |
 | 50 | `display_state_changed` | `displayState` (aggregate; `Map` fields → `{}` in JSON) | Canonical display-state snapshot | ⛔ dropped | *(intentionally unused over the wire — see note)* |
+| 51 | `command_exit` | `toolCallId`, `exitCode`, `success`, `killed?`, `timedOut?`, `error?` | A sandbox command (or `kill_process` / `get_process_output`) finished | ⛔ dropped | `Terminal` (the tool's result already carries the exit code) |
+| 52 | `thread_owner_changed` | `threadId`, `fromOwnerId?`, `toOwnerId` | A thread moved to another owner | ⛔ dropped | conversation sidebar |
+| 53 | `thread_title_updated` | `threadId`, `title` | A thread's title changed | ⛔ dropped | conversation sidebar |
+| 54 | `task_complete_evaluation` | `payload` (`IsTaskCompletePayload`) | The `isTaskComplete` check scored a run | ⛔ dropped | `GoalCard`-style card (the kit sets no `isTaskComplete`) |
 
 ### Transport sentinels (not part of the union, but the reducer handles them)
 - `__thread__` → sets `threadId` so the client can continue the conversation.
@@ -100,7 +107,7 @@ source of truth for what each event means and where it should render.
 ### Why `display_state_changed` is dropped on purpose
 Its richest fields (`activeTools`, `toolInputBuffers`, `activeSubagents`, `pendingSuspensions`,
 `modifiedFiles`) are JS `Map`s, which serialize to `{}` over JSON. The UI is therefore driven off the
-**granular plain-object events** (rows 1–49) instead of the aggregate snapshot.
+**granular plain-object events** (rows 1–49 and 51–54) instead of the aggregate snapshot.
 
 ## Consumed (37)
 `agent_end`, `message_start`, `message_update`, `message_end`,
@@ -118,21 +125,25 @@ in `698.30` (agent-driven `ask_user`); the `om_*` set in `698.35` (Memory panel 
 observe/reflect/activate activity); the live tool-input set (`tool_start`/`tool_input_*`) in `698.25`
 (input-streaming `Tool`, suppressed once the settled message part lands).)_
 
-## Dropped (13) — grouped by why
+## Dropped (17) — grouped by why
 
-### A. Already covered by another surface (6)
+### A. Already covered by another surface (7)
 - **`tool_update`** → the settled `message_update` tool_call part already renders the full result.
 - **`model_changed`** → the composer's own model picker already shows the active model.
 - **`agent_start`** → redundant with the existing streaming/typing indicator.
+- **`command_exit`** → the shell tool's `tool_end` result already carries the exit code.
 - **`om_model_changed`, `om_buffering_*` (buffering start/end/failed)** → the Memory panel surfaces
   `om_status` + observe/reflect/activate; the buffering phase and model swaps aren't shown.
 
-### B. Gated on a feature that isn't enabled yet (4)
+### B. Gated on a feature that isn't enabled yet (7)
 - **Threads/sessions (3):** `thread_changed/_created/_deleted` → the conversation sidebar **refetches on
   run-settle** rather than folding these live, so they stay dropped by design.
 - **`om_thread_title_updated` (1):** OM auto-titling isn't reflected live. The sidebar resolves titles
   from `session.thread.list()` — Memory's own `generateTitle` populates most, falling back to the
   first non-assistant message.
+- **`thread_title_updated`, `thread_owner_changed` (2):** like the thread events above, the sidebar
+  refetches on run-settle; the kit never hands a thread to another owner.
+- **`task_complete_evaluation` (1):** the kit sets no `isTaskComplete` check, so nothing emits it.
 
 ### C. Intentionally off (2)
 - **`state_changed`** → aggregate `data-*`; redundant with the granular events.

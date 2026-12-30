@@ -1151,10 +1151,10 @@
       }
     },
     {
-      "match": { "toolCallId": "toolu_br2_snap", "toolResultContains": "@e2" },
+      "match": { "toolCallId": "toolu_br2_snap", "toolResultContains": "@e6" },
       "response": {
         "toolCalls": [
-          { "id": "toolu_br2_click", "name": "browser_click", "arguments": { "ref": "@e2" } }
+          { "id": "toolu_br2_click", "name": "browser_click", "arguments": { "ref": "@e6" } }
         ]
       }
     },
@@ -1215,7 +1215,7 @@
       "match": { "toolCallId": "toolu_fork_delegate" },
       "response": {
         "toolCalls": [
-          { "id": "toolu_fork_click", "name": "browser_click", "arguments": { "ref": "@e2" } }
+          { "id": "toolu_fork_click", "name": "browser_click", "arguments": { "ref": "@e6" } }
         ]
       }
     },
