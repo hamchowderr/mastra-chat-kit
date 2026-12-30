@@ -1,22 +1,29 @@
-import { InMemoryStore } from '@mastra/core/storage';
+import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { createChatAgentController } from '../../src/mastra/lib/agent-controller';
+import { getSharedStore } from '../../src/mastra/lib/memory';
 
 /**
  * One Session per user (resource id) on one AgentController, on AIMock. This is what
  * the routes rely on when the server runs with auth: each signed-in user gets their own
  * Session, and `session.thread.list()` — which the routes use to check ownership —
  * returns only that user's threads.
+ *
+ * It runs on the shared store, as the live server does. Since core 1.91,
+ * `thread.list()` reads through the agent's Memory, so with a separate controller
+ * store a new thread would not be listed until its first message. Fresh resource ids
+ * keep the rows from earlier runs out of the result.
  */
 describe('a Session per user (AIMock)', () => {
   it("keeps each user's threads to themselves", async () => {
     const controller = createChatAgentController({
-      storage: new InMemoryStore(),
+      storage: getSharedStore(),
       browser: null,
     });
     await controller.init();
-    const alice = await controller.createSession({ resourceId: 'alice' });
-    const bob = await controller.createSession({ resourceId: 'bob' });
+    const run = randomUUID();
+    const alice = await controller.createSession({ resourceId: `alice-${run}` });
+    const bob = await controller.createSession({ resourceId: `bob-${run}` });
 
     await alice.thread.create({ title: 'alice' });
     await alice.sendMessage({ content: 'Hello' });
@@ -27,7 +34,7 @@ describe('a Session per user (AIMock)', () => {
     const aliceIds = (await alice.thread.list()).map((t) => t.id);
     const bobIds = (await bob.thread.list()).map((t) => t.id);
     // A session's id defaults to its resourceId, so getSession finds it by that.
-    expect(await controller.getSession('alice')).toBe(alice);
+    expect(await controller.getSession(`alice-${run}`)).toBe(alice);
     await controller.destroy();
 
     expect(aliceIds).toContain(aliceThread);

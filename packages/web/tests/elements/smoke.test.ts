@@ -1,14 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 // `import.meta.glob` is a Vite/Vitest-injected API, statically replaced at
-// transform time — so it MUST be called by its full name (not aliased). The
-// `vite/client` ambient types aren't on the tsconfig path, so declare its shape
-// here via interface merging instead.
-declare global {
-  interface ImportMeta {
-    glob: (pattern: string) => Record<string, () => Promise<unknown>>;
-  }
-}
+// transform time — so it MUST be called by its full name (not aliased). Its
+// types come from `vite/client`, which a dependency now loads into the program.
 
 /**
  * Import-smoke across EVERY installed AI Element module. Catches the most common

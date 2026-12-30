@@ -77,7 +77,7 @@ export function createChatKnowledge(config: ChatKnowledgeConfig): Knowledge {
   });
 }
 
-/** The read tools alone (search, read, list), for a run that must not write: the research specialist. */
+/** The read tools alone (search, read, list, activity), for a run that must not write: the research specialist. */
 export const READ_ONLY_TOOLS = { write: false, pinnedContext: false } as const;
 
 // ── Documents → pages ─────────────────────────────────────────────────────────

@@ -137,8 +137,13 @@ describe('tool names match what the agent is offered', () => {
 });
 
 describe('Knowledge tools: reads ask once per grant, writes are gated', () => {
-  it('search, read and list are read tools, in Plan mode and a forked run', () => {
-    for (const name of ['knowledge_search', 'knowledge_read', 'knowledge_list']) {
+  it('search, read, list and activity are read tools, in Plan mode and a forked run', () => {
+    for (const name of [
+      'knowledge_search',
+      'knowledge_read',
+      'knowledge_list',
+      'knowledge_activity',
+    ]) {
       expect(resolveToolCategory(name)).toBe('read');
       expect(PLAN_MODE_TOOLS).toContain(name);
       expect(FORKED_RUN_TOOLS).toContain(name);

@@ -23,7 +23,7 @@ import { READ_ONLY_TOOLS } from '../lib/knowledge';
  * subagent tools with no approval gate, so it would click and type unasked; that provider
  * needs the Firecrawl key, so research always has firecrawl_scrape to read pages.
  * With Knowledge on it also gets Knowledge's read tools (knowledge_search, knowledge_read,
- * knowledge_list) and their instructions, never the write tools: Mastra runs subagent
+ * knowledge_list, knowledge_activity) and their instructions, never the write tools: Mastra runs subagent
  * tools with no approval gate. They act with the parent run's org scope, which Core
  * passes down to nested runs on the request context. A non-forked subagent can't see the
  * parent conversation, so the delegating agent passes the full question as the task.
