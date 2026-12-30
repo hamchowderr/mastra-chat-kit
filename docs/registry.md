@@ -550,6 +550,7 @@ the defaults are the kit's own demo setup.
 |---|---|---|
 | `className` | `h-dvh` | The shell's root. Inside a host layout pass the height it should take, e.g. `h-full`. |
 | `workbenchTabs` | `['files','terminal','browser','memory','schedules']` | Which workbench tabs show, in that order. `[]` removes the workbench and its toggle. Drop `terminal`/`browser` when the server runs without a sandbox/browser (see the server switches below). |
+| `defaultSidebarCollapsed` | `false` | Start with the conversation rail collapsed (from `md` up). Below `md` the list is always a sheet that starts closed, so phones never lose the chat to it. |
 | `suggestions` | the demo prompts | The empty-state pills: `{ label, prompt }[]`. `[]` shows none. |
 | `greeting` | "What's on your mind today?" | The empty-state heading and the line under it. |
 | `models` | the kit's Anthropic + OpenAI list | The composer's model picker: a `{ id, name, provider }[]` list (first one selected), or `false` to hide it so every turn runs on the server's `CHAT_MODEL`. The server only honours ids on its model allowlist. |
