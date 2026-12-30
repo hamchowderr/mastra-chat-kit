@@ -1,22 +1,28 @@
 'use client';
 
-import { PauseIcon, PlayIcon } from 'lucide-react';
-import { useMemo, useState } from 'react';
-import {
-  KnowledgeCircle,
-  PageMark,
-  type Writer,
-  writerOf,
-} from '@/components/knowledge/knowledge-circle';
+import { PauseIcon, PlayIcon, XIcon } from 'lucide-react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { KnowledgeCircle, PageMark } from '@/components/knowledge/knowledge-circle';
+import { KnowledgeGroups } from '@/components/knowledge/knowledge-groups';
+import { PageDetailsView, when } from '@/components/knowledge/page-details';
 import { AgentAvatar } from '@/components/monitor/agent-avatar';
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { useIsMobile } from '@/hooks/use-mobile';
 import {
   type Circle,
   type CircleMark,
   circleOf,
+  NO_TOPIC,
   openPage,
   runsOf,
   shareText,
 } from '@/lib/agent-controller/knowledge-circle';
+import {
+  matches,
+  type PageFilters,
+  type Writer,
+  writerOf,
+} from '@/lib/agent-controller/knowledge-pages';
 import { useSpecialists } from '@/lib/agent-controller/specialists';
 import {
   type MonitorCard,
@@ -24,16 +30,20 @@ import {
   useAgentMonitor,
 } from '@/lib/agent-controller/use-agent-monitor';
 import { type MapPage, useKnowledgeMap } from '@/lib/agent-controller/use-knowledge-map';
+import { usePageDetails } from '@/lib/agent-controller/use-page-details';
 import { cn } from '@/lib/utils';
 
 export type MapAgent = { id: string; name: string };
+
+/** A name for an agent the chat kit doesn't list. */
+const capital = (id: string) => id.charAt(0).toUpperCase() + id.slice(1);
 
 /** The agents to pick from: the chat, the specialists, and any other that opened a page. */
 export function agentsOf(pages: MapPage[], specialists: MapAgent[]): MapAgent[] {
   const names = new Map([['chat', 'Chat'], ...specialists.map((s) => [s.id, s.name] as const)]);
   for (const page of pages) {
     for (const id of Object.keys(page.opens)) {
-      if (!names.has(id)) names.set(id, id.charAt(0).toUpperCase() + id.slice(1));
+      if (!names.has(id)) names.set(id, capital(id));
     }
   }
   return [...names].map(([id, name]) => ({ id, name }));
@@ -53,15 +63,6 @@ export function agentState(
     run ?? cards.filter((c) => c.agentId === agentId).sort((a, b) => b.since - a.since)[0];
   if (!card) return { status: 'sleeping' };
   return { status: card.status, ...(card.tool ? { tool: card.tool } : {}) };
-}
-
-function when(at: number): string {
-  const day = new Date(at);
-  const today = new Date();
-  const time = day.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  if (day.toDateString() === today.toDateString()) return `today at ${time}`;
-  const year = day.getFullYear() === today.getFullYear() ? {} : { year: 'numeric' as const };
-  return day.toLocaleDateString([], { month: 'short', day: 'numeric', ...year });
 }
 
 /** The sentence above the drawing: what took the most of the agent's opens, and what got none. */
@@ -115,6 +116,75 @@ const KEY: { writer: Writer; opened: boolean; text: string }[] = [
   { writer: { kind: 'source' }, opened: false, text: 'Never opened by this agent' },
 ];
 
+type View = 'circle' | 'groups';
+type Options<T> = readonly (readonly [value: T, label: string])[];
+
+const VIEWS: Options<View> = [
+  ['circle', 'Circle'],
+  ['groups', 'Groups'],
+];
+const WRITTEN_BY: Options<PageFilters['writtenBy']> = [
+  ['all', 'Everyone'],
+  ['agents', 'Agents'],
+  ['people', 'People'],
+];
+const TIMES: Options<number | undefined> = [
+  [undefined, 'Any time'],
+  [7, '7 days'],
+  [30, '30 days'],
+];
+
+/** A row of buttons with one pressed, its label shown before it. */
+function Choice<T>({
+  label,
+  value,
+  onChange,
+  options,
+}: {
+  label: string;
+  value: T;
+  onChange: (value: T) => void;
+  options: Options<T>;
+}): ReactNode {
+  return (
+    <fieldset className="flex items-center gap-1 rounded-lg border p-1">
+      <legend className="sr-only">{label}</legend>
+      <span aria-hidden className="px-1.5 text-xs text-zinc-600 dark:text-zinc-300">
+        {label}
+      </span>
+      {options.map(([option, text]) => (
+        <button
+          key={text}
+          type="button"
+          aria-pressed={option === value}
+          onClick={() => onChange(option)}
+          className={cn(
+            'min-h-8 rounded-md px-2.5 font-medium text-sm focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2',
+            option === value
+              ? 'bg-accent text-accent-foreground'
+              : 'text-zinc-600 hover:text-foreground dark:text-zinc-300',
+          )}
+        >
+          {text}
+        </button>
+      ))}
+    </fieldset>
+  );
+}
+
+/** Whether there is room for a page's details beside the map. */
+function useWide(): boolean {
+  const [wide, setWide] = useState(true);
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 1023px)');
+    const read = () => setWide(!query.matches);
+    read();
+    query.addEventListener('change', read);
+    return () => query.removeEventListener('change', read);
+  }, []);
+  return wide;
+}
+
 /**
  * The knowledge map (bead mastra-chat-kit-m7r.4): what the agents know, around one agent at
  * a time. Live: `useKnowledgeMap` for the pages, `useAgentMonitor` for the agent's status.
@@ -126,30 +196,69 @@ export function KnowledgeMap({ className }: { className?: string }) {
   const [agentId, setAgentId] = useState('chat');
   const [paused, setPaused] = useState(false);
 
+  const isMobile = useIsMobile();
+  const wide = useWide();
+  // Until the person picks one: the Circle is too small to use on a phone.
+  const [picked, setView] = useState<View>();
+  const view = picked ?? (isMobile ? 'groups' : 'circle');
+  const [filters, setFilters] = useState<PageFilters>({ writtenBy: 'all' });
+  const [selectedId, setSelectedId] = useState<string>();
+  const { details, failed = false } = usePageDetails(selectedId, map);
+
   const pages = map?.pages;
   const agents = useMemo(() => agentsOf(pages ?? [], specialists), [pages, specialists]);
   const agent = agents.find((a) => a.id === agentId) ?? { id: 'chat', name: 'Chat' };
-  const circle = useMemo(
-    () => circleOf(pages ?? [], agent.id, monitor.now),
-    [pages, agent.id, monitor.now],
-  );
+  const circle = useMemo(() => {
+    const all = pages ?? [];
+    const shown = all.filter((p) => matches(p, agent.id, monitor.now, filters));
+    return circleOf(shown, agent.id, monitor.now, all);
+  }, [pages, agent.id, monitor.now, filters]);
   const open = pages && openPage(pages, monitor.cards, agent.id);
   const testPages = pages?.filter((p) => p.test).length ?? 0;
 
-  const topicNames = new Map(circle.topics.map((t) => [t.id, t.name]));
-  const describe = ({ page, opens, last }: CircleMark): string[] => {
-    const writer = writerOf(page.updatedBy);
+  const names = new Map(pages?.map((p) => [p.id, p.name]));
+  const topicOf = (page: MapPage) => names.get(page.topicId ?? '') ?? NO_TOPIC;
+  const writerName = (author: string) => {
+    const writer = writerOf(author);
+    if (writer.kind !== 'agent') return writer.kind === 'person' ? 'A person' : 'A folder';
+    return agents.find((a) => a.id === writer.id)?.name ?? capital(writer.id);
+  };
+  const openedText = (page: MapPage) => {
+    const { count, last } = page.opens[agent.id] ?? {};
+    if (!count || !last) return `${agent.name} never opened it`;
+    return `${agent.name} opened it ${count === 1 ? 'once' : `${count} times`}, last ${when(last)}`;
+  };
+  const describe = ({ page }: CircleMark): string[] => {
+    const { kind } = writerOf(page.updatedBy);
     return [
-      topicNames.get(page.topicId) ?? '',
-      last === undefined
-        ? `${agent.name} never opened it`
-        : `${agent.name} opened it ${opens === 1 ? 'once' : `${opens} times`}, last ${when(last)}`,
-      writer.kind === 'agent'
-        ? `Written by ${agents.find((a) => a.id === writer.id)?.name ?? writer.id}`
-        : writer.kind === 'person'
+      topicOf(page),
+      openedText(page),
+      kind === 'agent'
+        ? `Written by ${writerName(page.updatedBy)}`
+        : kind === 'person'
           ? 'Written by a person'
           : 'Copied from a folder',
     ];
+  };
+
+  const selected = pages?.find((p) => p.id === selectedId);
+  const panel = selected && (
+    <PageDetailsView
+      page={selected}
+      details={details}
+      failed={failed}
+      pages={pages ?? []}
+      topic={topicOf(selected)}
+      opened={openedText(selected)}
+      nameOf={writerName}
+      onSelect={setSelectedId}
+    />
+  );
+  const close = () => {
+    const id = selectedId;
+    setSelectedId(undefined);
+    // Back to the page it was opened from.
+    document.querySelector<HTMLElement | SVGElement>(`[data-page-id="${id}"]`)?.focus();
   };
 
   return (
@@ -221,13 +330,85 @@ export function KnowledgeMap({ className }: { className?: string }) {
                   never see them.
                 </p>
               )}
-              <KnowledgeCircle
-                circle={circle}
-                agent={{ ...agent, ...agentState(monitor.cards, agent.id, monitor.connected) }}
-                openId={open?.id}
-                still={paused}
-                describe={describe}
-              />
+              <div className="flex flex-wrap items-center gap-3">
+                <Choice label="View" value={view} onChange={setView} options={VIEWS} />
+                <Choice
+                  label="Written by"
+                  value={filters.writtenBy}
+                  onChange={(writtenBy) => setFilters((f) => ({ ...f, writtenBy }))}
+                  options={WRITTEN_BY}
+                />
+                <Choice
+                  label="Opened or changed"
+                  value={filters.days}
+                  onChange={(days) =>
+                    setFilters(({ writtenBy }) => ({ writtenBy, ...(days ? { days } : {}) }))
+                  }
+                  options={TIMES}
+                />
+              </div>
+              <div
+                className={cn(
+                  'grid items-start gap-6',
+                  selected && wide && 'grid-cols-[minmax(0,1fr)_340px]',
+                )}
+              >
+                {circle.marks.length === 0 ? (
+                  <p role="status" className="py-10 text-center text-sm">
+                    No pages match these filters.
+                  </p>
+                ) : view === 'groups' ? (
+                  <KnowledgeGroups
+                    circle={circle}
+                    selectedId={selectedId}
+                    openId={open?.id}
+                    onSelect={setSelectedId}
+                  />
+                ) : (
+                  <KnowledgeCircle
+                    circle={circle}
+                    agent={{ ...agent, ...agentState(monitor.cards, agent.id, monitor.connected) }}
+                    openId={open?.id}
+                    selectedId={selectedId}
+                    onSelect={setSelectedId}
+                    still={paused}
+                    describe={describe}
+                  />
+                )}
+                {selected && wide && (
+                  <aside
+                    aria-label={`Page: ${selected.name}`}
+                    className="sticky top-4 max-h-[calc(100dvh-2rem)] overflow-y-auto border-l pl-5"
+                  >
+                    <div className="mb-1 flex items-start justify-between gap-2">
+                      <h2 className="font-semibold text-lg">{selected.name}</h2>
+                      <button
+                        type="button"
+                        aria-label="Close page"
+                        onClick={close}
+                        className="inline-flex size-8 shrink-0 items-center justify-center rounded-md hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+                      >
+                        <XIcon aria-hidden className="size-4" />
+                      </button>
+                    </div>
+                    {panel}
+                  </aside>
+                )}
+              </div>
+              <Sheet
+                open={Boolean(selected) && !wide}
+                onOpenChange={(isOpen) => !isOpen && setSelectedId(undefined)}
+              >
+                <SheetContent
+                  aria-describedby={undefined}
+                  className="w-full! max-w-none! gap-0 sm:w-[420px]!"
+                >
+                  <SheetHeader className="px-4 pt-5 pb-3">
+                    <SheetTitle className="pr-8 text-lg">{selected?.name}</SheetTitle>
+                  </SheetHeader>
+                  <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6">{panel}</div>
+                </SheetContent>
+              </Sheet>
               <ul className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-zinc-600 dark:text-zinc-300">
                 {KEY.map(({ writer, opened, text }) => (
                   <li key={text} className="flex items-center gap-1.5">
@@ -237,9 +418,13 @@ export function KnowledgeMap({ className }: { className?: string }) {
                     {text}
                   </li>
                 ))}
-                <li>Closer: opened more recently</li>
-                <li>Bigger: opened more often</li>
-                <li>Dotted line: the page it has open</li>
+                {view === 'circle' && (
+                  <>
+                    <li>Closer: opened more recently</li>
+                    <li>Bigger: opened more often</li>
+                    <li>Dotted line: the page it has open</li>
+                  </>
+                )}
               </ul>
             </>
           )}

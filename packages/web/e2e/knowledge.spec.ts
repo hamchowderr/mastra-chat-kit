@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 
 /**
  * The knowledge map (/knowledge), end-to-end on AIMock: the chat opens a page while the map
@@ -7,6 +7,14 @@ import { expect, test } from '@playwright/test';
  * folder's (packages/server/knowledge). Fixture: "Page opens: read it, then check the
  * weather" in fixtures/chat.json, which then waits on an approval, so the run stays open.
  */
+
+async function expectNoViolations(page: Page) {
+  // AxeBuilder's Page type lags this Playwright's, so the page is passed untyped.
+  const results = await new AxeBuilder({ page: page as never })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+  expect(results.violations).toEqual([]);
+}
 
 test('the dotted line follows the page an agent opens, live, until its run ends', async ({
   browser,
@@ -54,15 +62,60 @@ test('the sidebar links to the map, which has no axe violations and fits a phone
   await expect(page.getByRole('group', { name: 'Pages around Chat' })).toBeVisible();
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
-    // AxeBuilder's Page type lags this Playwright's, so the page is passed untyped.
-    const results = await new AxeBuilder({ page: page as never })
-      .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
-      .analyze();
-    expect(results.violations).toEqual([]);
+    await expectNoViolations(page);
   }
   await page.setViewportSize({ width: 320, height: 640 });
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   expect(overflow).toBeLessThanOrEqual(0);
+});
+
+test("a page's details link each change to its conversation; on a phone it opens on Groups", async ({
+  page,
+}) => {
+  await page.goto('/');
+  const box = page.getByPlaceholder('Ask anything…');
+  await box.click();
+  await box.pressSequentially('Page changes: note on Tool approvals', { delay: 8 });
+  await page.getByRole('button', { name: 'Submit' }).click();
+  await page.getByRole('log').getByRole('button', { name: 'Approve' }).click();
+  await expect(page.getByRole('log').getByText('Added the note to Tool approvals')).toBeVisible();
+
+  await page.goto('/knowledge');
+  await page.getByRole('button', { name: /^Tool approvals\./ }).click();
+  const panel = page.getByRole('complementary', { name: 'Page: Tool approvals' });
+  await expect(panel.getByRole('region', { name: 'Notes' })).toContainText('Reads never ask twice');
+  const change = panel
+    .getByRole('region', { name: 'Changes' })
+    .getByRole('listitem')
+    .filter({ hasText: 'Chat added a note' });
+  await expect(change).toHaveCount(1);
+  await expectNoViolations(page);
+
+  // On a phone: Groups first, and the details open and close over it.
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Groups' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await page.getByRole('button', { name: /^Tool approvals/ }).click();
+  const sheet = page.getByRole('dialog', { name: 'Tool approvals' });
+  await expect(sheet.getByText('Chat added a note')).toBeVisible();
+  if (process.env.KNOWLEDGE_SHOT)
+    await page.screenshot({ path: `${process.env.KNOWLEDGE_SHOT}-phone.png` });
+  await expectNoViolations(page);
+  await sheet.getByRole('button', { name: 'Close' }).click();
+  await expect(sheet).toHaveCount(0);
+  await expectNoViolations(page);
+
+  await page.getByRole('button', { name: /^Tool approvals/ }).click();
+  await sheet
+    .getByRole('listitem')
+    .filter({ hasText: 'Chat added a note' })
+    .getByRole('link')
+    .click();
+  await expect(page).toHaveURL(/#thread=/);
+  await expect(page.getByRole('log').getByText('Added the note to Tool approvals')).toBeVisible();
 });

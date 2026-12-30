@@ -956,6 +956,33 @@
       }
     },
     {
+      "_comment": "knowledge map (packages/web/e2e/knowledge.spec.ts): a change made in a conversation.",
+      "match": {
+        "toolCallId": "toolu_map_note"
+      },
+      "response": {
+        "content": "Added the note to Tool approvals."
+      }
+    },
+    {
+      "match": {
+        "userMessage": "Page changes: note on Tool approvals"
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_map_note",
+            "name": "knowledge_note",
+            "arguments": {
+              "op": "add",
+              "page": "org:chat-kit#guides/tool-approvals",
+              "text": "Reads never ask twice in one run."
+            }
+          }
+        ]
+      }
+    },
+    {
       "match": {
         "userMessage": "Page opens: only search"
       },
