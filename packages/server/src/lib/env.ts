@@ -108,9 +108,8 @@ const envSchema = z
       .string()
       .default('./knowledge')
       .transform((p) => packageRelative(p)),
-    // Anthropic prompt caching (lib/turn-context.ts): cache breakpoints after the tools and
-    // instructions, after the stable turn-context sections, and on the conversation tail.
-    // Other providers ignore the markers.
+    // Anthropic prompt caching: Mastra's AnthropicCacheProcessor marks the system prompt
+    // and the conversation tail (lib/turn-context.ts). Other providers are left alone.
     PROMPT_CACHE: boolish.default(true),
     // Work threads (lib/work-threads.ts): the chat agent's start_thread tool, which hands a
     // piece of work to a thread of its own that reports back to the chat.
@@ -135,7 +134,7 @@ const envSchema = z
     FIRECRAWL_BROWSER_TTL: z.coerce.number().int().min(30).max(3600).default(600),
     FIRECRAWL_BROWSER_IDLE_TTL: z.coerce.number().int().min(10).max(3600).default(300),
     // The time zone for a turn whose browser sent none (a scheduled run, an old client):
-    // an IANA name such as `America/New_York`. The agent reads today's date in it
+    // an IANA name such as `America/New_York`. The agent's clock shows the time in it
     // (src/mastra/lib/turn-context.ts). An unknown name falls back to UTC.
     DEFAULT_TIMEZONE: z.string().default('UTC'),
 

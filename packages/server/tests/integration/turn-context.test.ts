@@ -8,8 +8,10 @@ import type { ChatServerDeps } from '../../src/mastra/routes/types';
 import { ctx, deps, find } from '../helpers/route-harness';
 
 /**
- * Today's date reaches the model (lib/turn-context.ts), through the real
- * /agent-controller/stream route on a real AgentController session on AIMock.
+ * The current time reaches the model (lib/turn-context.ts), through the real
+ * /agent-controller/stream route on a real AgentController session on AIMock: Mastra's
+ * <current-time> signal for the chat agent, today's date as a system message for a
+ * subagent, which has no memory.
  *
  * The clock is frozen at 2026-10-16T05:30Z: Thursday 22:30 in Los Angeles, already
  * Friday in UTC. So "When is Friday?" has a different answer in each zone, and the
@@ -70,20 +72,13 @@ async function postStream(resourceId: string, body: Record<string, unknown>) {
   }
 }
 
-/**
- * The chat agent's system prompt (instructions, then the turn context), from the
- * provider requests. The thread-title call goes to the model too, so pick the one with the date.
- */
-function systemOf(sent: string[]): string {
-  const systems = sent.map((body) => {
-    const { system } = JSON.parse(body) as { system?: string | { text: string }[] };
-    return typeof system === 'string' ? system : (system ?? []).map((b) => b.text).join('\n');
-  });
-  return systems.find((s) => s.includes('Current date and time')) ?? '';
+/** The chat agent's request (the thread-title call goes to the model too). */
+function chatRequestOf(sent: string[]): string {
+  return sent.find((body) => body.includes('Never fabricate tool results')) ?? '';
 }
 
 describe("today's date (AIMock)", () => {
-  it("gives the model the date in the user's zone, after the instructions", async () => {
+  it("gives the model the time in UTC and in the user's zone, in a <current-time> signal", async () => {
     const sent = captureProviderRequests();
     const { status } = await postStream('u-date-la', {
       text: 'When is Friday?',
@@ -91,15 +86,13 @@ describe("today's date (AIMock)", () => {
     });
 
     expect(status).toBe(200);
-    const system = systemOf(sent);
-    expect(system).toContain(
-      'Current date and time: Thursday 2026-10-15, between 22:00 and 23:00 (America/Los_Angeles, UTC-07:00).',
-    );
-    expect(system).toContain('The next seven days: Friday 2026-10-16,');
-    // After the instructions, so the instruction prefix stays the same every turn.
-    const instructions = system.indexOf('Never fabricate tool results');
-    expect(instructions).toBeGreaterThan(-1);
-    expect(system.indexOf('Current date and time')).toBeGreaterThan(instructions);
+    const request = JSON.parse(chatRequestOf(sent)) as { system: unknown; messages: unknown };
+    const messages = JSON.stringify(request.messages);
+    expect(messages).toContain('<current-time>');
+    expect(messages).toContain('UTC: Friday, October 16, 2026 at 5 AM UTC');
+    expect(messages).toContain('America/Los_Angeles: Thursday, October 15, 2026 at 10 PM PDT');
+    // In the conversation, not the system prompt, so the instructions stay the same.
+    expect(JSON.stringify(request.system)).not.toContain('UTC: Friday');
   });
 
   it('resolves "Friday" to the coming Friday in that zone, end to end', async () => {
@@ -120,9 +113,7 @@ describe("today's date (AIMock)", () => {
     });
 
     expect(status).toBe(200);
-    expect(systemOf(sent)).toContain(
-      'Current date and time: Friday 2026-10-16, between 05:00 and 06:00 (UTC,',
-    );
+    expect(chatRequestOf(sent)).toContain('at 5 AM UTC</current-time>');
     expect(text).toContain('Friday is 2026-10-23.');
   });
 });
@@ -169,18 +160,18 @@ describe("today's date in subagents (AIMock)", () => {
   const LA_TODAY =
     'Current date and time: Thursday 2026-10-15, between 22:00 and 23:00 (America/Los_Angeles';
 
-  it('a forked subagent run (the chat agent itself) gets the date from the processor', async () => {
+  it('a forked subagent run (the chat agent itself) gets the <current-time> signal', async () => {
     const sent = captureProviderRequests();
     const events = await turn('u-date-fork', 'Date test: ask a forked subagent what day it is.');
 
     expect(JSON.stringify(events)).toContain('The forked subagent answered.');
     // Two requests carry the delegate call: the fork's own (it ends on the cloned call)
-    // and the parent's hop after it. Both are the chat agent, and both carry the date.
+    // and the parent's hop after it. Both are the chat agent, and both carry the time.
     const withCall = systemsOf(sent).filter(({ body }) => body.includes('toolu_date_fork'));
     expect(withCall.length).toBeGreaterThanOrEqual(2);
-    for (const { system } of withCall) {
+    for (const { body, system } of withCall) {
       expect(system).toContain('Never fabricate tool results');
-      expect(system).toContain(LA_TODAY);
+      expect(body).toContain('America/Los_Angeles: Thursday, October 15, 2026');
     }
   });
 
@@ -196,11 +187,7 @@ describe("today's date in subagents (AIMock)", () => {
     expect(writer).toBeDefined();
     expect(writer?.system).toContain(LA_TODAY);
     expect(writer?.system.indexOf(LA_TODAY)).toBeGreaterThan(0);
-    // The same cache breakpoints as the chat agent: on its instructions, not on the date.
-    const { system: blocks } = JSON.parse(writer?.body ?? '{}') as {
-      system: { text: string; cache_control?: unknown }[];
-    };
-    expect(blocks[0]?.cache_control).toEqual({ type: 'ephemeral' });
-    expect(blocks.find((b) => b.text.includes(LA_TODAY))?.cache_control).toBeUndefined();
+    // The same cache marks as the chat agent (Mastra's AnthropicCacheProcessor).
+    expect(writer?.body).toContain('cache_control');
   });
 });

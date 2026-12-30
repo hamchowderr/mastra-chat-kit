@@ -1,5 +1,5 @@
 /**
- * pnpm measure:cache — what prompt caching (lib/turn-context.ts) saves, on a REAL model.
+ * pnpm measure:cache — what prompt caching (Mastra's AnthropicCacheProcessor, lib/turn-context.ts) saves, on a REAL model.
  *
  * Runs the same two-turn conversation twice, once with PROMPT_CACHE off and once on, and
  * prints each model call's input tokens, cache writes, cache reads and cost (as the

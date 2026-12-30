@@ -4,14 +4,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createChatAgent } from '../../src/mastra/agents/chat';
 import { createChatAgentController } from '../../src/mastra/lib/agent-controller';
 import { features } from '../../src/mastra/lib/features';
-import { stableSection, turnContextSections } from '../../src/mastra/lib/turn-context';
+import { turnContextSections } from '../../src/mastra/lib/turn-context';
 import { createControllerRoutes } from '../../src/mastra/routes/controller';
 import type { ChatServerDeps } from '../../src/mastra/routes/types';
 import { ctx, deps, find } from '../helpers/route-harness';
 
 /**
- * Prompt caching (lib/turn-context.ts) on the wire: the Anthropic request the model
- * provider receives (AIMock's /v1/messages) carries `cache_control` where intended.
+ * Prompt caching and the clock (lib/turn-context.ts) on the wire: the Anthropic request
+ * the model provider receives (AIMock's /v1/messages) carries Mastra's cache marks and
+ * the <current-time> signal in the user's zone.
  */
 
 afterEach(() => vi.restoreAllMocks());
@@ -40,12 +41,10 @@ function captureProviderRequests() {
 
 /** The chat agent's request (the thread-title call goes to the model too). */
 const chatRequest = (sent: Request[]) =>
-  sent.find((r) => r.system?.some((b) => b.text.includes('Current date and time')));
+  sent.find((r) => r.system?.some((b) => b.text.includes('Never fabricate tool results')));
 
 /** How many cache breakpoints a request carries; Anthropic refuses more than four. */
 const breakpoints = (r: Request) => JSON.stringify(r).split('"cache_control"').length - 1;
-
-const EPHEMERAL = { type: 'ephemeral' };
 
 async function postStream(resourceId: string, text: string) {
   const controller = createChatAgentController({
@@ -69,7 +68,7 @@ async function postStream(resourceId: string, text: string) {
       '/agent-controller/stream',
       'POST',
     );
-    const { c } = ctx({ body: { text, timeZone: 'UTC' } });
+    const { c } = ctx({ body: { text, timeZone: 'Asia/Tokyo' } });
     const res = await route.handler(c);
     if (res instanceof Response) await res.text();
   } finally {
@@ -78,46 +77,43 @@ async function postStream(resourceId: string, text: string) {
 }
 
 describe('prompt caching on (AIMock)', () => {
-  it('breaks after the instructions, never on the date, and on the conversation tail', async () => {
+  it('marks the end of the system prompt and the conversation tail, at most four', async () => {
     const sent = captureProviderRequests();
     await postStream('u-cache-on', 'When is Friday?');
 
     const request = chatRequest(sent);
     expect(request).toBeDefined();
     const system = request?.system ?? [];
-    const date = system.findIndex((b) => b.text.includes('Current date and time'));
-    // The block right before the turn context closes the cached prefix: the tool schemas
-    // (sent first) and every system block up to it.
-    expect(system[date - 1]?.cache_control).toEqual(EPHEMERAL);
-    expect(system.slice(0, date).some((b) => b.text.includes('Never fabricate tool results'))).toBe(
-      true,
-    );
-    expect(system[date]?.cache_control).toBeUndefined();
-    expect(system.slice(date).every((b) => !b.cache_control)).toBe(true);
-    // No per-tool marker is needed: tools come before the system prompt.
-    expect(request?.tools?.length).toBeGreaterThan(0);
+    // The last system block closes the cached prefix: the tool schemas (sent first) and
+    // every system block up to it.
+    expect(system.at(-1)?.cache_control).toBeDefined();
+    expect(JSON.stringify(request?.messages?.at(-1))).toContain('cache_control');
     expect(request?.tools?.every((t) => !t.cache_control)).toBe(true);
-    // Request-level cacheControl: Anthropic puts it on the last block of the prompt.
-    expect(request?.cache_control).toEqual(EPHEMERAL);
     expect(breakpoints(request as Request)).toBeLessThanOrEqual(4);
   });
 
-  it("puts a project's stable section in its own cached block, before the date", async () => {
-    const profile = stableSection(() => 'About the business: Example Studio, a test bakery.');
-    turnContextSections.unshift(profile);
+  it("tells the model the time in UTC and in the user's zone", async () => {
+    const sent = captureProviderRequests();
+    await postStream('u-clock', 'When is Friday?');
+
+    const wire = JSON.stringify(chatRequest(sent));
+    expect(wire).toContain('<current-time>');
+    expect(wire).toMatch(/UTC: \w+day, /);
+    expect(wire).toMatch(/Asia\/Tokyo: \w+day, /);
+  });
+
+  it("puts a project's section after the instructions, with the system prompt cached", async () => {
+    const profile = () => 'About the business: Example Studio, a test bakery.';
+    turnContextSections.push(profile);
     try {
       const sent = captureProviderRequests();
-      await postStream('u-cache-stable', 'When is Friday?');
+      await postStream('u-cache-section', 'When is Friday?');
 
       const system = chatRequest(sent)?.system ?? [];
-      const stable = system.findIndex((b) => b.text.startsWith('About the business'));
-      const date = system.findIndex((b) => b.text.includes('Current date and time'));
-      expect(stable).toBeGreaterThan(0);
-      expect(date).toBe(stable + 1);
-      expect(system[stable]?.cache_control).toEqual(EPHEMERAL);
-      expect(system[stable - 1]?.cache_control).toEqual(EPHEMERAL);
-      expect(system[date]?.cache_control).toBeUndefined();
-      expect(breakpoints(chatRequest(sent) as Request)).toBe(3);
+      const at = system.findIndex((b) => b.text.startsWith('About the business'));
+      expect(at).toBeGreaterThan(0);
+      expect(system[0]?.text).toContain('You are a helpful, concise assistant.');
+      expect(system.at(-1)?.cache_control).toBeDefined();
     } finally {
       turnContextSections.splice(turnContextSections.indexOf(profile), 1);
     }

@@ -76,15 +76,15 @@ export const CHAT_RESOURCE_ID = 'chat-kit-user';
  * Knowledge's read tools while Knowledge is on.
  */
 export function chatSubagents(f: ChatFeatures): AgentControllerSubagent[] {
-  // Each gets today's date after its own instructions, and the same cache breakpoints, as
-  // the chat agent does.
+  // Each gets today's date after its own instructions (subagents have no Memory, so no
+  // time signal), and the same cache marks as the chat agent.
   return [
     ...(f.subagents.code ? [codeSubagent] : []),
     ...(f.subagents.research ? [researchSubagentFor(f)] : []),
     ...(f.subagents.writer ? [writerSubagent] : []),
     ...(f.subagents.review ? [reviewerSubagent] : []),
     ...(f.subagents.data ? [dataSubagent] : []),
-  ].map((subagent) => withTurnContext(subagent, undefined, { promptCache: f.promptCache }));
+  ].map((subagent) => withTurnContext(subagent, { promptCache: f.promptCache }));
 }
 
 /**

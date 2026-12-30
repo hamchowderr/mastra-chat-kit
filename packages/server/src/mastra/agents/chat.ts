@@ -11,7 +11,13 @@ import { liveScorers } from '../lib/live-scorers';
 import { createDefaultMemory } from '../lib/memory';
 import { defaultInputProcessors, defaultOutputProcessors } from '../lib/processors';
 import { toolScopeProcessor } from '../lib/tool-scope';
-import { CACHE_BREAKPOINT, TurnContextProcessor } from '../lib/turn-context';
+import {
+  CURRENT_TIME_INSTRUCTIONS,
+  promptCacheProcessors,
+  TurnContextProcessor,
+  timeSignals,
+  UserTimeZoneProcessor,
+} from '../lib/turn-context';
 import { getChatWorkspace } from '../lib/workspace';
 import { listSchedules, startSchedule, stopSchedule } from '../tools/schedule';
 
@@ -220,7 +226,7 @@ export function chatInstructions(f: ChatFeatures): string {
     '- Keep responses tight and skimmable. Use markdown (lists, code blocks) where it helps.',
     '- Never fabricate tool results; only state what the tools return.',
   ];
-  return `You are a helpful, concise assistant.\n\n${lines.join('\n')}`;
+  return `You are a helpful, concise assistant.\n\n${lines.join('\n')}\n\n${CURRENT_TIME_INSTRUCTIONS}`;
 }
 
 /**
@@ -319,7 +325,9 @@ export function createChatAgent(f: ChatFeatures = defaultFeatures): Agent {
     // This gives the SINGLE-AGENT path task tracking too (the AgentController path also exposes
     // task tools via the controller; the agent's provider is the canonical source and
     // dedupes by tool id). Needs memory + a thread, which both paths supply.
-    signals: [new TaskSignalProvider()],
+    // timeSignals: Mastra's TimeSignalProvider, a <current-time> state signal in UTC and
+    // the user's zone, updated hourly and appended to the thread (lib/turn-context.ts).
+    signals: [new TaskSignalProvider(), timeSignals()],
     // The SHARED workspace (filesystem + sandbox + browser) so Mastra Studio surfaces it +
     // its tools on this registered agent (698.31), matching the official template. What it
     // carries follows the feature switches (lib/features.ts). It's a DynamicArgument so the UNGATED
@@ -340,30 +348,28 @@ export function createChatAgent(f: ChatFeatures = defaultFeatures): Agent {
     ...(f.knowledge ? { knowledge: chatKnowledge, scopes: [KNOWLEDGE_SCOPE] } : {}),
     // Default execution options applied to EVERY run: enable
     // Anthropic extended thinking so the model emits real `reasoning` parts (→ the
-    // <Reasoning> element). Thinking requires temperature 1. With PROMPT_CACHE, a
-    // request-level cacheControl, which Anthropic places on the last block of the prompt:
-    // each step reads the one before it, so a tool loop pays full price only for what it
-    // adds (the other two breakpoints are in lib/turn-context.ts). Ignored by
-    // non-Anthropic providers, so it's safe regardless of CHAT_MODEL.
+    // <Reasoning> element). Thinking requires temperature 1. Ignored by non-Anthropic
+    // providers, so it's safe regardless of CHAT_MODEL.
     defaultOptions: {
       modelSettings: { temperature: 1 },
       providerOptions: {
-        anthropic: {
-          thinking: { type: 'enabled', budgetTokens: 1500 },
-          ...(f.promptCache ? CACHE_BREAKPOINT.anthropic : {}),
-        },
+        anthropic: { thinking: { type: 'enabled', budgetTokens: 1500 } },
       },
     },
     memory: createDefaultMemory(),
     scorers: liveScorers,
     // toolScopeProcessor: what a forked subagent run and a resumed Plan run are offered
-    // (lib/tool-scope.ts). TurnContextProcessor: today's date and time in the user's
-    // zone, added after the instructions on every step (lib/turn-context.ts), so the
-    // instructions stay a stable, cacheable prefix, with the cache breakpoints.
+    // (lib/tool-scope.ts). UserTimeZoneProcessor: puts the browser's zone on the user's
+    // message, where the time signal below reads it. TurnContextProcessor: a project's own
+    // per-turn context. promptCacheProcessors: Mastra's AnthropicCacheProcessor with
+    // PROMPT_CACHE, last, so its marks cover the prompt the others built
+    // (lib/turn-context.ts).
     inputProcessors: [
       ...defaultInputProcessors,
       toolScopeProcessor,
-      new TurnContextProcessor({ promptCache: f.promptCache }),
+      new UserTimeZoneProcessor(),
+      new TurnContextProcessor(),
+      ...promptCacheProcessors(f.promptCache),
     ],
     outputProcessors: defaultOutputProcessors,
   });
