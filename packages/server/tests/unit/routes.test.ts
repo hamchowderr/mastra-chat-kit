@@ -18,7 +18,7 @@ import { ctx, deps, find } from '../helpers/route-harness';
 describe('the route contract', () => {
   // The web layer fetches these exact paths. Adding or renaming one is a breaking
   // change for every installed consumer, so pin the whole surface.
-  it('registers all 19 endpoints the kit serves itself', () => {
+  it('registers all 13 endpoints the kit serves itself', () => {
     const d = deps();
     const all = [
       ...createThreadRoutes(d),
@@ -35,6 +35,7 @@ describe('the route contract', () => {
         'POST /agent-controller/approval-info',
         'DELETE /agent-controller/threads/:id',
         'PATCH /agent-controller/threads/:id',
+        'POST /agent-controller/threads/:id/branch',
         'GET /agent-controller/schedules',
         'GET /images/:id',
         'GET /workspace/files',
@@ -42,7 +43,7 @@ describe('the route contract', () => {
         'GET /browser/screencast',
       ]),
     );
-    expect(all).toHaveLength(12);
+    expect(all).toHaveLength(13);
   });
 });
 

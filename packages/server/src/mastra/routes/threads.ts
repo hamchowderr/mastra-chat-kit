@@ -212,6 +212,48 @@ export const createThreadRoutes = (deps: ChatServerDeps) => [
     },
   }),
 
+  // Branch a conversation at one of its messages: Mastra's shared-history branch
+  // (`session.thread.branch`, Memory.branchThread), which keeps the history up to and
+  // including that message, stores only what follows, and binds the user's Session to the
+  // branch. The browser then opens it. Mastra's built-in controller routes have clone but no
+  // branch, so this is the kit's.
+  registerApiRoute('/agent-controller/threads/:id/branch', {
+    method: 'POST',
+    handler: async (c) => {
+      const id = c.req.param('id');
+      const session = await deps.getSession(resourceIdOf(c));
+      const source = (await session.thread.list()).find((t) => t.id === id);
+      if (!source) return c.json({ error: 'not found' }, 404);
+      // A work thread belongs to the chat that started it; it is not branched on its own.
+      if (workThreadOf(source)) {
+        return c.json({ error: "a work thread can't be branched" }, 409);
+      }
+      const body = await c.req
+        .json<{ messageId?: unknown; title?: unknown }>()
+        .catch(() => ({}) as { messageId?: unknown; title?: unknown });
+      if (typeof body.messageId !== 'string' || !body.messageId) {
+        return c.json({ error: 'messageId is required' }, 400);
+      }
+      const state = session.displayState.get();
+      if (state.isRunning || state.pendingApprovals.size > 0 || state.pendingSuspensions.size > 0) {
+        return c.json({ error: 'wait for the answer to finish before branching' }, 409);
+      }
+      const named = typeof body.title === 'string' ? body.title.trim() : '';
+      const sourceTitle = typeof source.title === 'string' ? source.title.trim() : '';
+      try {
+        const { thread, branch } = await session.thread.branch({
+          sourceThreadId: id,
+          branchPointMessageId: body.messageId,
+          title: named || (sourceTitle ? `${sourceTitle} (branch)` : 'Branch'),
+        });
+        return c.json({ threadId: thread.id, title: thread.title, branch });
+      } catch (err) {
+        // A message that isn't in this conversation, or a store without branching.
+        return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+      }
+    },
+  }),
+
   // Archive/unarchive or rename a controller conversation. The AgentController's
   // public `session.thread.rename`/metadata are ACTIVE-thread scoped, but the
   // controller's threads now live in the shared store, so the Memory can update any

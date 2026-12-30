@@ -53,3 +53,20 @@ export async function loadThread(threadId: string) {
   };
   return { data, pending };
 }
+
+/**
+ * Branch a conversation at one of its messages (server routes/threads.ts, on Mastra's
+ * `session.thread.branch`): the history up to and including that message is kept, and the
+ * user's Session moves to the branch. Resolves to the branch's id; throws the server's
+ * reason when it refuses (a run still going, a work thread).
+ */
+export async function branchThread(threadId: string, messageId: string): Promise<string> {
+  const res = await fetch(`/api/agent-controller/threads/${encodeURIComponent(threadId)}/branch`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ messageId }),
+  });
+  const data = (await res.json().catch(() => ({}))) as { threadId?: string; error?: string };
+  if (!res.ok || !data.threadId) throw new Error(data.error ?? `branch failed: ${res.status}`);
+  return data.threadId;
+}

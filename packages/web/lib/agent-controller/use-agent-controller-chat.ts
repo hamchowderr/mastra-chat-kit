@@ -18,7 +18,7 @@ import {
   emptyTranscript,
   uiMessagesToAgentController,
 } from './events';
-import { browserTimeZone, fetchApprovalInfo, loadThread } from './kit-routes';
+import { branchThread, browserTimeZone, fetchApprovalInfo, loadThread } from './kit-routes';
 import { reduceAgentControllerEvent, reduceAgentControllerEvents } from './reduce';
 import { useWorkbenchPanels } from './workbench-panels';
 
@@ -507,6 +507,28 @@ export function useAgentControllerChat(options: UseAgentControllerChatOptions = 
     }
   }, []);
 
+  /**
+   * Branch the conversation shown at one of its messages and open the branch: the earlier
+   * history stays, and the next message continues from there. The source conversation is
+   * left as it was. Resolves to the branch's id, or null (the reason in `transcript.error`).
+   */
+  const branchFrom = useCallback(
+    async (messageId: string): Promise<string | null> => {
+      const threadId = threadRef.current ?? transcriptRef.current.threadId;
+      if (!threadId) return null;
+      try {
+        const branchId = await branchThread(threadId, messageId);
+        await openThread(branchId);
+        setRefreshSignal((n) => n + 1);
+        return branchId;
+      } catch (err) {
+        setTranscript((s) => ({ ...s, error: failureReason(err) }));
+        return null;
+      }
+    },
+    [openThread],
+  );
+
   return {
     transcript,
     status,
@@ -526,6 +548,8 @@ export function useAgentControllerChat(options: UseAgentControllerChatOptions = 
     activeMode: transcript.activeMode,
     clearTerminal,
     openThread,
+    /** Branch the conversation at a message and open the branch. */
+    branchFrom,
     reset,
     /** The current goal-run state (null when no objective is set). Set by the agent's own
      *  `setGoal` tool and updated by `goal_evaluation` events; the UI only reads it. */

@@ -265,7 +265,16 @@ export function AgentControllerChat({
                           renderContent(part, i, resultsById, subagentsById, planView),
                         )}
                       </MessageContent>
-                      {m.role === 'assistant' && <CopyTurn content={m.content} />}
+                      {m.role === 'assistant' && (
+                        <CopyTurn
+                          content={m.content}
+                          onBranch={
+                            status === 'streaming'
+                              ? undefined
+                              : () => void controller.branchFrom(m.id)
+                          }
+                        />
+                      )}
                     </Message>
                   </div>
                 );

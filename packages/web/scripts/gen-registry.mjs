@@ -269,6 +269,7 @@ const ROUTE_FILES = [
   'app/api/agent-controller/threads/search/route.ts',
   'app/api/agent-controller/threads/[id]/route.ts',
   'app/api/agent-controller/threads/[id]/messages/route.ts',
+  'app/api/agent-controller/threads/[id]/branch/route.ts',
   'app/api/agent-controller/threads/[id]/pending/route.ts',
   // Workbench panels (files viewer + live browser screencast).
   'app/api/workspace/file/route.ts',

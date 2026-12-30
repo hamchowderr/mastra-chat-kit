@@ -78,7 +78,7 @@ const INIT_BASE_ARGS =
 const EXPECT = {
   'components/chat': 16, // + tool-steps.tsx (chat-tool-views), turn-extras.tsx
   'components/ai-elements': 5, // OUR vendored ones; upstream adds more on top
-  'app/api': 12, // route.ts files
+  'app/api': 13, // route.ts files
 };
 
 let server;

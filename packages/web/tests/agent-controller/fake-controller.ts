@@ -127,6 +127,8 @@ export function fakeController({
           pending[decodeURIComponent(waits[1])] ?? { running: false, events: [] },
         );
       }
+      const branch = url.match(/^\/api\/agent-controller\/threads\/([^/]+)\/branch/);
+      if (branch) return Response.json({ threadId: `${decodeURIComponent(branch[1])}-branch` });
       const thread = url.match(/^\/api\/agent-controller\/threads\/([^/]+)\/messages/);
       if (thread) return Response.json({ messages: messages[decodeURIComponent(thread[1])] ?? [] });
       if (url.startsWith('/api/workspace/file?')) {
