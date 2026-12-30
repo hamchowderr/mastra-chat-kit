@@ -45,6 +45,18 @@
       }
     },
     {
+      "_comment": "One thread messages another (message_thread from inside a thread, lib/work-thread-steering.ts).",
+      "match": { "userMessage": "Collect three spring recipes.", "hasToolResult": false },
+      "response": { "content": "Recipes: pea soup, asparagus tart, rhubarb crumble." }
+    },
+    {
+      "match": {
+        "userMessage": "From the \"Spring newsletter plan\" thread: Send me the recipe titles.",
+        "hasToolResult": false
+      },
+      "response": { "content": "Sent the titles: pea soup, asparagus tart, rhubarb crumble." }
+    },
+    {
       "_comment": "The main chat steers a thread it started (message_thread, lib/work-thread-steering.ts).",
       "match": {
         "userMessage": "From the main chat: Add a section on spring recipes.",

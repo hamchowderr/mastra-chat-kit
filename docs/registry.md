@@ -484,6 +484,16 @@ saves a short note into the main chat: a link to the thread and its last reply, 
 Saving it runs no model, so reporting back costs nothing, and the main chat's agent reads
 it with its history on its next turn. Threads you talk to directly are not reported.
 
+Threads can also talk to each other. Inside a thread, `list_threads`, `read_thread` and
+`message_thread` reach the other threads the same main chat started, so Research can hand
+its findings straight to Writer. The message arrives as "From the "Research" thread: …",
+with the sending thread kept as its author (Mastra's `author` on `queueMessage`, read with
+`getMessageAuthor`), and the reply reports to the main chat as usual. Only the main chat
+starts or suggests threads. Each message between threads counts a hop in the run's request
+context (`THREAD_HOPS_KEY`), and after `MAX_THREAD_HOPS` (3) in one chain a thread can't send
+another, so two threads can't keep each other running. A message from you or the main chat
+starts the count again.
+
 The server half is in `chat-server`: `lib/work-threads.ts` (`createWorkThreads`, which
 gives the tool and the per-thread Sessions) and `routes/thread-session.ts`. Give the
 tool to your controller (`tools`), and `getThreadSession` to the routes, so `/stream`,

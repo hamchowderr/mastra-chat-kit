@@ -10,9 +10,11 @@ import { getSharedStore } from '../../src/mastra/lib/memory';
 import { WORK_THREAD_KEY, workThreadOf } from '../../src/mastra/lib/work-thread-info';
 import {
   LIST_THREADS_TOOL,
+  MAX_THREAD_HOPS,
   MESSAGE_THREAD_TOOL,
   READ_THREAD_TOOL,
   SUGGEST_THREADS_TOOL,
+  THREAD_HOPS_KEY,
 } from '../../src/mastra/lib/work-thread-steering';
 import { createWorkThreads, REPORT_SOURCE, workSessionId } from '../../src/mastra/lib/work-threads';
 
@@ -437,13 +439,16 @@ describe('work threads (AIMock)', () => {
       (await mainTexts()).some((t) => t.includes('Added a fourth section: spring recipes.')),
     );
 
-    // Another chat of the same user, and the thread itself, can't reach it.
+    // Another chat of the same user can't reach it; inside the thread, it lists only others.
     await expect(
       call(READ_THREAD_TOOL, { threadId }, { agent: { threadId: 'other-chat', resourceId } }),
     ).rejects.toThrow(/no thread with that id/);
-    await expect(call(LIST_THREADS_TOOL, {}, { agent: { threadId, resourceId } })).rejects.toThrow(
-      /Only the main chat/,
-    );
+    expect(await call(LIST_THREADS_TOOL, {}, { agent: { threadId, resourceId } })).toEqual({
+      threads: [],
+    });
+    await expect(
+      call(READ_THREAD_TOOL, { threadId }, { agent: { threadId, resourceId } }),
+    ).rejects.toThrow(/That is this thread/);
 
     // Suggesting starts nothing: it names what it offered, and only the main chat offers.
     const offer = { threads: [{ title: 'Summer plan', why: 'Next season.', brief: 'Plan it.' }] };
@@ -452,6 +457,75 @@ describe('work threads (AIMock)', () => {
     await expect(
       call(SUGGEST_THREADS_TOOL, offer, { agent: { threadId, resourceId } }),
     ).rejects.toThrow(/Only the main chat/);
+  });
+
+  it('lets one thread list, read and message another, signed, and stops a long chain', async () => {
+    const resourceId = unique('u-work-siblings');
+    const { mainThreadId, threads, mainTexts, controller, storage } = await setup(resourceId);
+    const workThreads = createWorkThreads({
+      getController: async () => controller,
+      storage,
+      agent: chatAgent,
+    });
+    const status = async (id: string) =>
+      workThreadOf((await threads()).find((t) => t.id === id))?.status;
+    const plan = await workThreads.start({
+      resourceId,
+      parentThreadId: mainThreadId,
+      title: 'Spring newsletter plan',
+      brief: 'Plan the spring newsletter: three sections and a subject line.',
+    });
+    await waitFor(async () => (await status(plan.threadId)) === 'done');
+    const recipes = await workThreads.start({
+      resourceId,
+      parentThreadId: mainThreadId,
+      title: 'Spring recipes',
+      brief: 'Collect three spring recipes.',
+    });
+    await waitFor(async () => (await status(recipes.threadId)) === 'done');
+
+    const tools = workThreads.steering;
+    // biome-ignore lint/suspicious/noExplicitAny: each tool's result is read loosely here
+    type Execute = (input: unknown, c: unknown) => Promise<Record<string, any>>;
+    const fromPlan = { agent: { threadId: plan.threadId, resourceId } };
+    const call = (id: keyof typeof tools, input: unknown, c: unknown = fromPlan) =>
+      (tools[id].execute as unknown as Execute)(input, c);
+
+    // From inside a thread: its siblings, never itself.
+    const { threads: listed } = await call(LIST_THREADS_TOOL, {});
+    expect(listed).toEqual([
+      expect.objectContaining({ threadId: recipes.threadId, title: 'Spring recipes' }),
+    ]);
+    const read = await call(READ_THREAD_TOOL, { threadId: recipes.threadId });
+    expect(read.title).toBe('Spring recipes');
+
+    // The message is signed with the sending thread, and the reply reports to the main chat.
+    const sent = await call(MESSAGE_THREAD_TOOL, {
+      threadId: recipes.threadId,
+      message: 'Send me the recipe titles.',
+    });
+    expect(sent.delivered).toBe('now');
+    await waitFor(async () =>
+      (await mainTexts()).some((t) => t.includes('Sent the titles: pea soup')),
+    );
+
+    // A thread can't message itself, and a chain at the limit can't grow.
+    await expect(
+      call(MESSAGE_THREAD_TOOL, { threadId: plan.threadId, message: 'Hi.' }),
+    ).rejects.toThrow(/That is this thread/);
+    const { RequestContext } = await import('@mastra/core/request-context');
+    const deep = new RequestContext();
+    deep.set(THREAD_HOPS_KEY, MAX_THREAD_HOPS);
+    await expect(
+      call(
+        MESSAGE_THREAD_TOOL,
+        { threadId: recipes.threadId, message: 'Again.' },
+        { ...fromPlan, requestContext: deep },
+      ),
+    ).rejects.toThrow(/the most allowed/);
+    // Only the main chat suggests threads.
+    const offer = { threads: [{ title: 'Summer plan', why: 'Next season.', brief: 'Plan it.' }] };
+    await expect(call(SUGGEST_THREADS_TOOL, offer)).rejects.toThrow(/Only the main chat/);
   });
 
   it('refuses suggestions from a run that read untrusted content, with the host mark', async () => {
