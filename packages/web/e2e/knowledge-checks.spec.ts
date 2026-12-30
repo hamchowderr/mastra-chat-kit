@@ -100,7 +100,20 @@ test('every view works by keyboard alone, and every mark and text stands out', a
     expect(onPage).toBe(true);
     await page.keyboard.press('Enter');
     const panel = page.getByRole('complementary');
-    await expect(panel.getByRole('button', { name: 'Edit text' })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Edit' })).toBeVisible();
+    if (view === 'Circle') {
+      // Edit, save and close with the keyboard, too.
+      await tabTo(/^Edit$/);
+      await page.keyboard.press('Enter');
+      await expect(panel.getByRole('textbox')).toBeFocused();
+      await page.keyboard.press('ControlOrMeta+End');
+      await page.keyboard.type(' Typed.');
+      await tabTo(/^Save changes$/);
+      await page.keyboard.press('Enter');
+      await expect(panel.getByText(/^Saved\./)).toBeVisible();
+      await expect(panel.getByRole('button', { name: 'Edit' })).toBeFocused();
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    }
     await tabTo(/^Close page$/);
     await page.keyboard.press('Enter');
     await expect(panel).toHaveCount(0);

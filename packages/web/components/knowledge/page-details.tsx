@@ -4,6 +4,10 @@ import type { MouseEvent, ReactNode } from 'react';
 import { ChatMarkdown } from '@/components/chat/chat-markdown';
 import { PageEditor } from '@/components/knowledge/page-editor';
 import { PageMark } from '@/components/knowledge/page-marks';
+import { small } from '@/components/knowledge/page-style';
+import { topicClass } from '@/components/knowledge/topic-colors';
+import { WriterFace } from '@/components/knowledge/writer-face';
+import { AgentFace } from '@/components/monitor/agent-avatar';
 import { pageIdOf, withPageLinks } from '@/lib/agent-controller/knowledge-pages';
 import { topicColors } from '@/lib/agent-controller/knowledge-topics';
 import type { Draft } from '@/lib/agent-controller/page-edits';
@@ -36,7 +40,6 @@ export function when(at: number): string {
   return day.toLocaleDateString([], { month: 'short', day: 'numeric', ...year });
 }
 
-const small = 'text-xs text-zinc-600 dark:text-zinc-300';
 const link =
   'rounded-sm underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring';
 
@@ -44,7 +47,7 @@ function ThreadLink({ thread }: { thread: MapThread | undefined }) {
   if (!thread) return null;
   return (
     <>
-      {' · '}
+      {' in '}
       <a href={`/#thread=${encodeURIComponent(thread.id)}`} className={link}>
         {thread.title || 'Untitled chat'}
       </a>
@@ -54,8 +57,8 @@ function ThreadLink({ thread }: { thread: MapThread | undefined }) {
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section aria-label={title} className="border-t pt-3">
-      <h3 className="mb-2 font-semibold text-sm">{title}</h3>
+    <section aria-label={title} className="border-t pt-5">
+      <h3 className="mb-3 font-semibold">{title}</h3>
       {children}
     </section>
   );
@@ -70,7 +73,7 @@ export function PageDetailsView({
   details,
   failed,
   pages,
-  topic,
+  agentId,
   opened,
   nameOf,
   onSelect,
@@ -84,8 +87,9 @@ export function PageDetailsView({
   failed: boolean;
   /** Every page on the map, to name the linked ones. */
   pages: MapPage[];
-  topic: string;
-  /** How the agent in the middle opened it, in words. */
+  /** The agent in the middle. */
+  agentId: string;
+  /** How that agent read it, in words. */
   opened: string;
   /** "Writer", "A person", "A folder", for an author. */
   nameOf: (author: string) => string;
@@ -109,19 +113,23 @@ export function PageDetailsView({
     <ChatMarkdown>{withPageLinks(text, pages, page)}</ChatMarkdown>
   );
   const pageLinks = (ids: string[]) => (
-    <ul className="flex flex-col">
+    <ul className="flex flex-wrap gap-2">
       {ids.flatMap((id) => {
         const to = byId.get(id);
         return to
           ? [
-              <li key={id}>
+              <li key={id} className={topicClass(colorOf(to.topicId))}>
                 <button
                   type="button"
                   onClick={() => onSelect(id)}
-                  className="flex min-h-8 w-full items-center gap-2 rounded-md px-1 text-left text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+                  className="flex min-h-10 items-center gap-2 rounded-xl bg-[color-mix(in_oklab,var(--topic)_13%,var(--card))] py-1 pr-3.5 pl-3 text-left text-[15px] hover:bg-[color-mix(in_oklab,var(--topic)_22%,var(--card))] focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
                 >
-                  <svg aria-hidden="true" viewBox="-15 -15 30 30" className="size-4 shrink-0">
-                    <PageMark color={colorOf(to.topicId)} r={13} opened />
+                  <svg aria-hidden="true" viewBox="-15 -15 30 30" className="size-3.5 shrink-0">
+                    <PageMark
+                      color={colorOf(to.topicId)}
+                      r={12}
+                      opened={Boolean(to.opens[agentId]?.count)}
+                    />
                   </svg>
                   {to.name}
                 </button>
@@ -131,16 +139,11 @@ export function PageDetailsView({
       })}
     </ul>
   );
+  const linked = details ? [...new Set([...details.linksTo, ...details.linkedFrom])] : [];
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: catches clicks on the links inside, which stay real links
     // biome-ignore lint/a11y/useKeyWithClickEvents: Enter on a link is a click
-    <div onClick={onClick} className="flex flex-col gap-4 text-sm">
-      <div className="flex flex-col gap-1">
-        <p className={small}>{topic}</p>
-        <p className={small}>
-          {opened}. {page.test ? 'This page is made up.' : null}
-        </p>
-      </div>
+    <div onClick={onClick} className="flex flex-col gap-5">
       {failed ? (
         <p role="alert" className="text-red-700 dark:text-red-400">
           Could not load this page.
@@ -163,47 +166,53 @@ export function PageDetailsView({
             nameOf={nameOf}
             markdown={markdown}
           />
+          <div className="flex items-center gap-3 border-t pt-5 text-[15px]">
+            <AgentFace agentId={agentId} className="size-8" />
+            <p>
+              {opened}.{page.test && ' This page is made up.'}
+            </p>
+          </div>
           {details.notes.length > 0 && (
             <Section title="Notes">
-              <ul className="flex flex-col gap-3">
+              <ul className="flex flex-col gap-3.5">
                 {details.notes.map((note) => (
-                  <li key={note.id}>
-                    {markdown(note.text)}
-                    <p className={small}>
-                      {nameOf(note.by)} · {when(note.at)}
-                      <ThreadLink thread={note.thread} />
-                    </p>
+                  <li
+                    key={note.id}
+                    className="grid grid-cols-[2rem_minmax(0,1fr)] gap-3 text-[15px]"
+                  >
+                    <WriterFace author={note.by} />
+                    <div className="[&>div]:h-auto">
+                      {markdown(note.text)}
+                      <p className={small}>
+                        {nameOf(note.by)}, {when(note.at)}
+                        <ThreadLink thread={note.thread} />
+                      </p>
+                    </div>
                   </li>
                 ))}
               </ul>
             </Section>
           )}
-          {details.linksTo.length > 0 && (
-            <Section title="Links to">{pageLinks(details.linksTo)}</Section>
-          )}
-          {details.linkedFrom.length > 0 && (
-            <Section title="Linked from">{pageLinks(details.linkedFrom)}</Section>
-          )}
+          {linked.length > 0 && <Section title="Linked pages">{pageLinks(linked)}</Section>}
           {details.mentions.length > 0 && (
             <Section title="Mentioned in notes on">
               <ul className="flex flex-col gap-3">
                 {details.mentions.map((note) => (
                   <li key={note.id}>
                     {pageLinks([note.pageId])}
-                    <div className="pl-1">{markdown(note.text)}</div>
+                    <div className="pt-1.5 text-[15px]">{markdown(note.text)}</div>
                   </li>
                 ))}
               </ul>
             </Section>
           )}
           <Section title="Changes">
-            <ul className="flex flex-col gap-1.5">
+            <ul className="flex flex-col gap-2 text-[15px]">
               {details.changes.map((change) => (
                 <li key={change.id}>
                   {nameOf(change.by)} {actionText(change.action)}
                   <span className={small}>
-                    {' · '}
-                    {when(change.at)}
+                    , {when(change.at)}
                     <ThreadLink thread={change.thread} />
                   </span>
                 </li>
