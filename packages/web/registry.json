@@ -665,9 +665,8 @@
       "title": "Agent Monitor",
       "description": "Every main chat and work thread of the signed-in user as a card with a status avatar and the tool in use, waiting ones first. Approve, decline and stop from the card; Open goes to the thread. Built on the chat-server's live status feed (Mastra's thread run status).",
       "dependencies": [
-        "@meowsora/bloub-react",
-        "lucide-react",
-        "next-themes"
+        "@meowsora/bloub-core",
+        "lucide-react"
       ],
       "registryDependencies": [
         "@mastra-chat-kit/chat-engine",
@@ -685,9 +684,14 @@
           "target": "components/monitor/agent-avatar.tsx"
         },
         {
-          "path": "components/monitor/tool-mark.tsx",
+          "path": "components/monitor/status-marks.tsx",
           "type": "registry:component",
-          "target": "components/monitor/tool-mark.tsx"
+          "target": "components/monitor/status-marks.tsx"
+        },
+        {
+          "path": "components/monitor/tool-picture.tsx",
+          "type": "registry:component",
+          "target": "components/monitor/tool-picture.tsx"
         }
       ]
     },

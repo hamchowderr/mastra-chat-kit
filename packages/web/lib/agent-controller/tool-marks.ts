@@ -4,27 +4,29 @@
 // platform's logo. No imports: the server's tool test reads this table to check that every
 // tool the kit offers has a mark.
 
-/** The pictures a mark can use; components/monitor/tool-mark.tsx draws each one. */
+/** The pictures a mark can use; components/monitor/tool-picture.tsx draws each one. */
 export type ToolIcon =
   | 'globe'
-  | 'browser'
+  | 'cursor'
   | 'brain'
   | 'file'
-  | 'folder'
+  | 'pencil'
+  | 'bin'
   | 'search'
+  /** A command: drawn as the logo of the system it runs on. */
   | 'terminal'
-  | 'screen'
   | 'database'
   | 'image'
   | 'calendar'
-  | 'target'
+  /** Another agent: the avatar's bubble becomes a small second agent. */
   | 'helper'
-  | 'question'
   | 'checklist'
-  | 'threads'
-  | 'plan'
+  | 'chat'
   | 'weather'
   | 'wrench';
+
+/** The system an agent's commands run on, as the monitor feed states it. */
+export type CommandSystem = 'windows' | 'macos' | 'linux';
 
 export type ToolMark =
   | { kind: 'icon'; icon: ToolIcon; label: string }
@@ -48,14 +50,14 @@ export const TOOL_MARKS: Readonly<Record<string, ToolMark>> = {
   knowledge_sequence: icon('brain', 'Ordering Knowledge pages'),
   // Workspace files.
   mastra_workspace_read_file: icon('file', 'Reading a file'),
-  mastra_workspace_write_file: icon('file', 'Writing a file'),
-  mastra_workspace_edit_file: icon('file', 'Editing a file'),
-  mastra_workspace_ast_edit: icon('file', 'Editing code'),
-  mastra_workspace_apply_patch: icon('file', 'Applying a patch'),
-  mastra_workspace_delete: icon('file', 'Deleting a file'),
-  mastra_workspace_file_stat: icon('file', 'Checking a file'),
-  mastra_workspace_list_files: icon('folder', 'Listing files'),
-  mastra_workspace_mkdir: icon('folder', 'Making a folder'),
+  mastra_workspace_write_file: icon('pencil', 'Writing a file'),
+  mastra_workspace_edit_file: icon('pencil', 'Editing a file'),
+  mastra_workspace_ast_edit: icon('pencil', 'Editing code'),
+  mastra_workspace_apply_patch: icon('pencil', 'Applying a patch'),
+  mastra_workspace_delete: icon('bin', 'Deleting a file'),
+  mastra_workspace_file_stat: icon('search', 'Checking a file'),
+  mastra_workspace_list_files: icon('search', 'Listing files'),
+  mastra_workspace_mkdir: icon('pencil', 'Making a folder'),
   mastra_workspace_grep: icon('search', 'Searching files'),
   mastra_workspace_search: icon('search', 'Searching the workspace'),
   mastra_workspace_index: icon('search', 'Indexing the workspace'),
@@ -66,20 +68,20 @@ export const TOOL_MARKS: Readonly<Record<string, ToolMark>> = {
   mastra_workspace_kill_process: icon('terminal', 'Stopping a command'),
   mastra_workspace_restart_sandbox: icon('terminal', 'Restarting the sandbox'),
   // The sandbox's computer: screen, mouse and keyboard (one mark for all of them).
-  mastra_workspace_computer_accessibility_act: icon('screen', 'Using the computer'),
-  mastra_workspace_computer_accessibility_set_text: icon('screen', 'Using the computer'),
-  mastra_workspace_computer_accessibility_tree: icon('screen', 'Using the computer'),
-  mastra_workspace_computer_click: icon('screen', 'Using the computer'),
-  mastra_workspace_computer_double_click: icon('screen', 'Using the computer'),
-  mastra_workspace_computer_drag: icon('screen', 'Using the computer'),
-  mastra_workspace_computer_get_screen_info: icon('screen', 'Using the computer'),
-  mastra_workspace_computer_move_mouse: icon('screen', 'Using the computer'),
-  mastra_workspace_computer_press_key: icon('screen', 'Using the computer'),
-  mastra_workspace_computer_right_click: icon('screen', 'Using the computer'),
-  mastra_workspace_computer_screenshot: icon('screen', 'Using the computer'),
-  mastra_workspace_computer_scroll: icon('screen', 'Using the computer'),
-  mastra_workspace_computer_type: icon('screen', 'Using the computer'),
-  mastra_workspace_computer_wait: icon('screen', 'Using the computer'),
+  mastra_workspace_computer_accessibility_act: icon('cursor', 'Using the computer'),
+  mastra_workspace_computer_accessibility_set_text: icon('cursor', 'Using the computer'),
+  mastra_workspace_computer_accessibility_tree: icon('cursor', 'Using the computer'),
+  mastra_workspace_computer_click: icon('cursor', 'Using the computer'),
+  mastra_workspace_computer_double_click: icon('cursor', 'Using the computer'),
+  mastra_workspace_computer_drag: icon('cursor', 'Using the computer'),
+  mastra_workspace_computer_get_screen_info: icon('cursor', 'Using the computer'),
+  mastra_workspace_computer_move_mouse: icon('cursor', 'Using the computer'),
+  mastra_workspace_computer_press_key: icon('cursor', 'Using the computer'),
+  mastra_workspace_computer_right_click: icon('cursor', 'Using the computer'),
+  mastra_workspace_computer_screenshot: icon('cursor', 'Using the computer'),
+  mastra_workspace_computer_scroll: icon('cursor', 'Using the computer'),
+  mastra_workspace_computer_type: icon('cursor', 'Using the computer'),
+  mastra_workspace_computer_wait: icon('cursor', 'Using the computer'),
   // Dolt.
   doltQuery: icon('database', 'Querying data'),
   doltHistory: icon('database', 'Reading data history'),
@@ -89,21 +91,21 @@ export const TOOL_MARKS: Readonly<Record<string, ToolMark>> = {
   start_schedule: icon('calendar', 'Scheduling a run'),
   stop_schedule: icon('calendar', 'Stopping a schedule'),
   list_schedules: icon('calendar', 'Listing schedules'),
-  setGoal: icon('target', 'Setting a goal'),
+  setGoal: icon('checklist', 'Setting a goal'),
   subagent: icon('helper', 'Starting a helper'),
   // The controller's own tools.
-  ask_user: icon('question', 'Asking you'),
-  submit_plan: icon('plan', 'Sending a plan'),
+  ask_user: icon('chat', 'Asking you'),
+  submit_plan: icon('checklist', 'Sending a plan'),
   task_write: icon('checklist', 'Writing tasks'),
   task_update: icon('checklist', 'Updating tasks'),
   task_complete: icon('checklist', 'Finishing a task'),
   task_check: icon('checklist', 'Checking tasks'),
-  start_thread: icon('threads', 'Starting a thread'),
-  list_threads: icon('threads', 'Listing threads'),
-  read_thread: icon('threads', 'Reading a thread'),
-  message_thread: icon('threads', 'Messaging a thread'),
-  suggest_threads: icon('threads', 'Suggesting threads'),
-  pass_turn: icon('threads', 'Passing the turn'),
+  start_thread: icon('chat', 'Starting a thread'),
+  list_threads: icon('chat', 'Listing threads'),
+  read_thread: icon('chat', 'Reading a thread'),
+  message_thread: icon('chat', 'Messaging a thread'),
+  suggest_threads: icon('chat', 'Suggesting threads'),
+  pass_turn: icon('chat', 'Passing the turn'),
   // The demo tool.
   getWeather: icon('weather', 'Checking the weather'),
 };
@@ -163,7 +165,7 @@ export function toolMark(name: string | undefined): ToolMark {
   if (!name) return WRENCH;
   const builtIn = TOOL_MARKS[name];
   if (builtIn) return builtIn;
-  if (name.startsWith('browser_')) return icon('browser', 'Using the browser');
+  if (name.startsWith('browser_')) return icon('cursor', 'Using the browser');
   const lower = name.toLowerCase();
   const slug = [...KNOWN_LOGOS]
     .sort((a, b) => b.length - a.length)

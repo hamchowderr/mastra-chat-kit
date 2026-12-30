@@ -123,6 +123,20 @@ export function createSandbox(provider: SandboxProvider, root: string): Workspac
   });
 }
 
+/**
+ * The system the agent's commands run on, for the agent monitor's command logo: a Vercel
+ * Sandbox is Linux, the local sandbox is this server. Undefined when neither is known.
+ */
+export function commandSystem(
+  provider: SandboxProvider = defaultFeatures.sandboxProvider,
+  platform: NodeJS.Platform = process.platform,
+): 'windows' | 'macos' | 'linux' | undefined {
+  if (provider === 'vercel') return 'linux';
+  if (platform === 'win32') return 'windows';
+  if (platform === 'darwin') return 'macos';
+  return platform === 'linux' ? 'linux' : undefined;
+}
+
 /** What the agent needs to know when its shell is not on the server its file tools use. */
 export const VERCEL_SANDBOX_FILES =
   "Commands run in a remote sandbox with its own disk. Files you read or write with the file tools are on the server, not in the sandbox: to use one in a command, write it inside the sandbox first (for example with a heredoc), and to keep a command's output, read it and save it with the file tools.";

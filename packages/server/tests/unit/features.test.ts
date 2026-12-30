@@ -19,6 +19,7 @@ import {
 } from '../../src/mastra/lib/features';
 import { FIRECRAWL_TOOLS } from '../../src/mastra/lib/firecrawl';
 import {
+  commandSystem,
   createChatWorkspace,
   createSandbox,
   VERCEL_SANDBOX_FILES,
@@ -275,6 +276,14 @@ describe('feature switches — a narrow assistant', () => {
     expect(f.subagents.code).toBe(true);
     expect(await ws.sandbox?.getInstructions?.()).toContain(VERCEL_SANDBOX_FILES);
     expect(createSandbox('local', tmpdir())).toBeInstanceOf(LocalSandbox);
+  });
+
+  it('names the system commands run on, for the monitor: the sandbox, else this server', () => {
+    expect(commandSystem('vercel', 'win32')).toBe('linux');
+    expect(commandSystem('local', 'win32')).toBe('windows');
+    expect(commandSystem('local', 'darwin')).toBe('macos');
+    expect(commandSystem('local', 'linux')).toBe('linux');
+    expect(commandSystem('local', 'freebsd')).toBeUndefined();
   });
 });
 

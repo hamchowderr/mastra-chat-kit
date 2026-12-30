@@ -12,8 +12,8 @@ import {
   XIcon,
 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AgentAvatar, BUBBLE } from '@/components/monitor/agent-avatar';
-import { ToolMark } from '@/components/monitor/tool-mark';
+import { AgentAvatar } from '@/components/monitor/agent-avatar';
+import { StatusMark } from '@/components/monitor/status-marks';
 import {
   controllerSession,
   failureReason,
@@ -33,6 +33,7 @@ import {
   useThreadCosts,
   useTitleCount,
 } from '@/lib/agent-controller/monitor-extras';
+import { type CommandSystem, toolMark } from '@/lib/agent-controller/tool-marks';
 import {
   type MonitorCard,
   STATUS_LABEL,
@@ -75,6 +76,7 @@ function AgentCard({
   card,
   now,
   still,
+  system,
   unread,
   cost,
   onError,
@@ -83,6 +85,8 @@ function AgentCard({
   card: MonitorCard;
   now: number;
   still: boolean;
+  /** Where the agents' commands run. */
+  system: CommandSystem | undefined;
   /** Finished after the user last opened it. */
   unread: boolean;
   cost: ThreadCost | undefined;
@@ -172,7 +176,14 @@ function AgentCard({
           'shadow-[inset_4px_0_0] shadow-blue-700 dark:shadow-blue-400',
       )}
     >
-      <AgentAvatar status={card.status} agentId={card.agentId} still={still} />
+      <AgentAvatar
+        status={card.status}
+        agentId={card.agentId}
+        tool={card.tool}
+        helper={Boolean(card.helper)}
+        system={system}
+        still={still}
+      />
       <div className="min-w-0 flex-1">
         <p className="flex min-w-0 items-baseline gap-2">
           <span className="truncate font-medium">{card.agentName}</span>
@@ -192,9 +203,7 @@ function AgentCard({
           <span className="text-muted-foreground"> for {elapsed(card.since, now)}</span>
           {spent && <span className="text-muted-foreground"> · {spent}</span>}
           {running && card.tool && (
-            <span className="ml-2 inline-flex align-middle">
-              <ToolMark tool={card.tool} />
-            </span>
+            <span className="text-muted-foreground"> · {toolMark(card.tool).label}</span>
           )}
         </p>
         {card.paused ? (
@@ -288,28 +297,21 @@ function AgentCard({
 
 /** One count in the header, in the same icon and color as the status bubble on the rows. */
 function CountChip({ count }: { count: SummaryCount }) {
-  const style =
-    count.key === 'working'
-      ? { icon: ActivityIcon, className: 'bg-blue-700' }
-      : count.key === 'unread'
-        ? undefined
-        : BUBBLE[count.key];
   return (
     <span className="inline-flex items-center gap-1.5 rounded-full border bg-background py-0.5 pr-2.5 pl-0.5 text-sm">
-      {style ? (
-        <span
-          aria-hidden
-          className={cn(
-            'flex size-5 items-center justify-center rounded-full text-white',
-            style.className,
-          )}
-        >
-          <style.icon className="size-3" strokeWidth={3} />
-        </span>
-      ) : (
+      {count.key === 'unread' ? (
         <span aria-hidden className="flex size-5 items-center justify-center">
           <span className="size-2 rounded-full bg-blue-700 dark:bg-blue-400" />
         </span>
+      ) : count.key === 'working' ? (
+        <span
+          aria-hidden
+          className="flex size-5 items-center justify-center rounded-full bg-blue-700 text-white"
+        >
+          <ActivityIcon className="size-3" strokeWidth={3} />
+        </span>
+      ) : (
+        <StatusMark status={count.key} className="size-5" />
       )}
       <span>
         <span className="font-medium">{count.count}</span> {count.label}
@@ -328,7 +330,7 @@ export function AgentMonitor({
   className,
   ...options
 }: UseAgentMonitorOptions & { className?: string }) {
-  const { cards, connected, announcement, now, refreshThreads, refreshSignal } =
+  const { cards, connected, system, announcement, now, refreshThreads, refreshSignal } =
     useAgentMonitor(options);
   const seen = useSeen();
   const costs = useThreadCosts(refreshSignal);
@@ -453,6 +455,7 @@ export function AgentMonitor({
               card={card}
               now={now}
               still={still}
+              system={system}
               unread={unread(card)}
               cost={costs[card.threadId]}
               onError={setError}

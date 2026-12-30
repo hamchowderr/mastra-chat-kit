@@ -21,3 +21,18 @@ at https://www.apache.org/licenses/LICENSE-2.0
 
 All other AI Elements used by this kit are installed directly from Vercel's
 registry at install time and are not redistributed here.
+
+The agent monitor's avatars use body shapes from Bloub, installed from npm as
+@meowsora/bloub-core, not redistributed here.
+
+Bloub
+Copyright (c) 2026 Jérémy Perret
+Copyright (c) 2026 MeowSora
+Licensed under the MIT License, included in the package.
+
+  Source:  https://github.com/meowsora/bloub
+  Original: https://github.com/jeremy-prt/bloub
+
+The Windows and Apple marks in components/monitor/tool-picture.tsx come from Simple
+Icons (CC0 1.0, https://simpleicons.org). They are trademarks of their owners and only
+name the system a command runs on.

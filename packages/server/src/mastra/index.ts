@@ -38,6 +38,7 @@ import { getImage } from './lib/image-store';
 import { createMcpServer } from './lib/mcp';
 import { getSharedStore, getSharedVector, MESSAGE_VECTOR_INDEX } from './lib/memory';
 import { specialistModeId, threadAgentsFor } from './lib/specialist-modes';
+import { commandSystem } from './lib/workspace';
 import { readWorkspaceFile, readWorkspaceTree } from './lib/workspace-files';
 // The AgentController route contract, split by surface — see routes/. The modules
 // are FACTORIES over a dependency contract (routes/types.ts) rather than importers
@@ -87,6 +88,7 @@ const storage = new MastraCompositeStore({
 // NB: name this `serverConfig`, not `server` — `mastra dev`'s generated entry
 // declares its own top-level `server`, which collides in the bundler ("symbol
 // 'server' has already been declared"). `mastra build` doesn't hit it.
+const system = commandSystem();
 // This repo's implementation of the route contract. A consumer installing the
 // routes into their own Mastra project supplies their own object of this shape —
 // their controller, their workspace, their vector index — and gets the same
@@ -109,6 +111,7 @@ const chatServerDeps: ChatServerDeps = {
   monitor: {
     getTracker: async () => getAgentStatus(await getChatAgentController()),
     defaultResourceId: CHAT_RESOURCE_ID,
+    ...(system ? { commandSystem: system } : {}),
   },
   ...(features.knowledge
     ? {
