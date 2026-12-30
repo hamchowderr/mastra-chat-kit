@@ -33,6 +33,8 @@ export type AgentStatusRecord = {
   status: RunStatus | 'idle';
   /** Epoch ms the status began. */
   since: number;
+  /** Epoch ms the thread's newest run started; an approval in between doesn't change it. */
+  startedAt?: number;
   runId?: string;
   /** For `suspended`: what the run waits on. */
   waitingOn?: 'approval' | 'question' | undefined;
@@ -326,7 +328,7 @@ export function trackAgentStatus(controller: AgentController, options: AgentStat
         case 'agent_start':
           entry.liveTools.clear();
           entry.helper = undefined;
-          return on({ status: 'running', toolCount: 0 });
+          return on({ status: 'running', toolCount: 0, startedAt: now() });
         case 'tool_start': {
           const prev = threadId ? records.get(key(resourceId, threadId)) : undefined;
           entry.liveTools.set(event.toolCallId, event.toolName);

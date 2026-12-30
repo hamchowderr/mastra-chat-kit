@@ -916,6 +916,47 @@
     },
     {
       "match": {
+        "toolCallId": "toolu_opens_then_wait"
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_opens_weather",
+            "name": "getWeather",
+            "arguments": {
+              "location": "Los Angeles"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "toolCallId": "toolu_opens_weather"
+      },
+      "response": {
+        "content": "Read the page and checked the weather."
+      }
+    },
+    {
+      "_comment": "knowledge map (packages/web/e2e/knowledge.spec.ts): reads a page, then waits on an approval, so the run is still open while the test looks.",
+      "match": {
+        "userMessage": "Page opens: read it, then check the weather"
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_opens_then_wait",
+            "name": "knowledge_read",
+            "arguments": {
+              "page": "org:chat-kit#guides/tool-approvals"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
         "userMessage": "Page opens: only search"
       },
       "response": {

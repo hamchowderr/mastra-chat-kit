@@ -92,9 +92,13 @@ describe('agent status record', () => {
     });
     const done = session.sendMessage({ content: "What's the weather in Los Angeles?" });
     await waitFor(() => record()?.status === 'suspended');
+    const startedAt = record()?.startedAt;
+    expect(startedAt).toBeLessThanOrEqual(record()?.since as number);
     session.respondToToolApproval({ decision, toolCallId: record()?.toolCallId as string });
     await done;
     await waitFor(() => record()?.status === 'success');
+    // Waiting on the person is part of the same run.
+    expect(record()?.startedAt).toBe(startedAt);
     const waited = seen.lastIndexOf('suspended:getWeather');
     expect(waited).toBeGreaterThan(-1);
     // Between the answer and the run's end, not only after it.

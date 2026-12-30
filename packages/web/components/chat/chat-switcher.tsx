@@ -32,6 +32,8 @@ export type ChatSwitcherProps = ChatOptions & {
    * a sheet that starts closed). The floating toggle brings it back. Default `false`.
    */
   defaultSidebarCollapsed?: boolean;
+  /** Where the sidebar's Knowledge link goes, in an app that has the knowledge map's page. */
+  knowledgeHref?: string;
 };
 
 /**
@@ -49,6 +51,7 @@ export function ChatSwitcher({
   workbenchTabs = WORKBENCH_TABS,
   onToolEnd,
   defaultSidebarCollapsed = false,
+  knowledgeHref,
   ...options
 }: ChatSwitcherProps = {}) {
   const [leftCollapsed, setLeftCollapsed] = useState(defaultSidebarCollapsed);
@@ -96,6 +99,7 @@ export function ChatSwitcher({
       onToggleCollapse={onToggleCollapse}
       fill={fill}
       agentsHref="/monitor"
+      knowledgeHref={knowledgeHref}
     />
   );
   const workbenchOpen = !rightCollapsed && workbenchTabs.length > 0;
