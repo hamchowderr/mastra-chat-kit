@@ -20,6 +20,7 @@ import { embed } from 'ai';
 import { chatAgent } from './agents/chat';
 import {
   CHAT_RESOURCE_ID,
+  getAgentStatus,
   getChatAgentController,
   getChatAgentControllerInstance,
   getChatBrowser,
@@ -28,7 +29,7 @@ import {
   WORKSPACE_ROOT,
 } from './lib/agent-controller';
 import { createServerAuth } from './lib/auth';
-import { chatKnowledge, syncChatKnowledge } from './lib/chat-knowledge';
+import { chatKnowledge, KNOWLEDGE_SCOPE, syncChatKnowledge } from './lib/chat-knowledge';
 import { doltConfigured, ensureDatabase } from './lib/dolt';
 import { features } from './lib/features';
 import { getImage } from './lib/image-store';
@@ -43,6 +44,8 @@ import { readWorkspaceFile, readWorkspaceTree } from './lib/workspace-files';
 // never by importing it from here, which would be circular.
 import { createControllerRoutes } from './routes/controller';
 import { controllerGuard } from './routes/controller-guard';
+import { createKnowledgeRoutes } from './routes/knowledge';
+import { createMonitorRoutes } from './routes/monitor';
 import { createThreadRoutes } from './routes/threads';
 import type { ChatServerDeps } from './routes/types';
 import { createWorkspaceRoutes } from './routes/workspace';
@@ -97,6 +100,19 @@ const chatServerDeps: ChatServerDeps = {
   },
   getImage,
   getBrowser: getChatBrowser,
+  monitor: {
+    getTracker: async () => getAgentStatus(await getChatAgentController()),
+    defaultResourceId: CHAT_RESOURCE_ID,
+  },
+  ...(features.knowledge
+    ? {
+        knowledge: {
+          instance: chatKnowledge,
+          orgScope: KNOWLEDGE_SCOPE,
+          defaultResourceId: CHAT_RESOURCE_ID,
+        },
+      }
+    : {}),
   // fastembed is a LOCAL ONNX model — querying the sidebar costs no API spend.
   search: {
     embed: async (query) => (await embed({ model: fastembed, value: query })).embedding,
@@ -132,6 +148,8 @@ const serverConfig = {
   apiRoutes: [
     ...createThreadRoutes(chatServerDeps),
     ...createControllerRoutes(chatServerDeps),
+    ...createKnowledgeRoutes(chatServerDeps),
+    ...createMonitorRoutes(chatServerDeps),
     ...createWorkspaceRoutes(chatServerDeps),
     // Studio's Knowledge page: a read-only tree, graph and search over the pages, served
     // under /api/knowledge and gated by the same auth as the rest of /api/*.

@@ -18,6 +18,10 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+const SERVER_CORE = JSON.parse(
+  readFileSync(new URL('../../server/package.json', import.meta.url), 'utf8'),
+).dependencies['@mastra/core'];
+
 const WEB = resolve(fileURLToPath(import.meta.url), '../..');
 const PORT = Number(process.env.SERVER_SMOKE_PORT ?? 8947);
 const WORK = join(tmpdir(), 'chat-server-smoke');
@@ -140,8 +144,8 @@ log('installing @mastra/core + typescript');
 {
   const { code, out } = await run(
     'npm',
-    // The core the registry pins: 1.79 re-keyed Sessions by sessionId, which the routes call.
-    ['install', '--silent', '@mastra/core@1.82.0', 'typescript@5.9.3'],
+    // The core the registry pins, which is packages/server's own (gen-registry.mjs reads it there).
+    ['install', '--silent', `@mastra/core@${SERVER_CORE}`, 'typescript@5.9.3'],
     { cwd: PROJECT },
   );
   if (code !== 0) die('npm install @mastra/core failed', out);
@@ -167,7 +171,11 @@ const REL = [
   'mastra/routes/types.ts',
   'mastra/routes/threads.ts',
   'mastra/routes/controller.ts',
-  'mastra/routes/stream-body.ts',
+  'mastra/routes/knowledge.ts',
+  'mastra/routes/monitor.ts',
+  'mastra/lib/agent-status.ts',
+  'mastra/lib/schedule-view.ts',
+  'mastra/routes/attachment-limits.ts',
   'mastra/routes/workspace.ts',
   'mastra/routes/resource.ts',
   'mastra/lib/thread-utils.ts',

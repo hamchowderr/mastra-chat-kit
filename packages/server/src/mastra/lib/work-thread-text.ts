@@ -9,7 +9,7 @@ import { threadLink, type WorkThreadTask } from './work-thread-info';
 /** The longest excerpt of a thread's last reply a report carries. */
 export const REPORT_EXCERPT_CHARS = 600;
 
-/** The text of a report saved into the main chat. Exported for tests. */
+/** The text of a report to the main chat (its notification's summary). Exported for tests. */
 export function reportText(
   title: string,
   threadId: string,

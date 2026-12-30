@@ -144,7 +144,7 @@ after `shadcn add @mastra-chat-kit/chat` into a freshly-`init`ed project:
 |---|---|---|
 | `radix` + Lucide | **0** | — builds clean, `next build` exits 0 |
 | `radix` + `hugeicons` | 1 | shadcn's own `ui/spinner` (not ours; see above) |
-| `base-nova` (Base UI) | 12 | all upstream — see the breakdown below |
+| `base-nova` (Base UI) | 13 | all upstream — see the breakdown below |
 
 Vercel's elements are authored against Radix; on a Base UI project the transform
 leaves them with Base UI primitives they weren't written for. That is why Radix
@@ -154,7 +154,8 @@ is the supported base.
 
 Reproduce with `node packages/web/scripts/registry-smoke.mjs --base base --report`
 — it installs onto Base UI and prints the errors grouped by file instead of
-asserting. Measured 2026-08-02, shadcn CLI 4.16.0 / Next 16.2.6:
+asserting. Measured again 2026-12-30 (latest shadcn CLI, Next 16.5.3); unchanged since
+2026-08-02 except `question.tsx`, which the ask_user card now uses:
 
 | File | Errors | Cause |
 |---|---|---|
@@ -162,16 +163,17 @@ asserting. Measured 2026-08-02, shadcn CLI 4.16.0 / Next 16.2.6:
 | `attachments.tsx` | 3 | `openDelay`/`closeDelay` on PreviewCard |
 | `inline-citation.tsx` | 1 | `openDelay` on PreviewCard |
 | `plan.tsx` | 1 | `ButtonProps` mismatch |
+| `question.tsx` | 1 | `BaseUIEvent<…>` vs `MouseEvent` in `QuestionOption`'s click handler |
 
-Two root causes account for 11 of the 12: **`openDelay`/`closeDelay` do not exist
+Two root causes account for 12 of the 13: **`openDelay`/`closeDelay` do not exist
 on Base UI's PreviewCard** (7), and **Base UI wraps handler events in
-`BaseUIEvent<…>`** (4). The last is a `ButtonProps` shape mismatch in `plan`.
+`BaseUIEvent<…>`** (5). The last is a `ButtonProps` shape mismatch in `plan`.
 
 The first measurement found **13**, and one of them was in a file we ship —
 `context.tsx`, one of the five vendored elements, also passed `openDelay`. Earlier
 notes here claimed every Base UI failure was upstream's; that was wrong. Ours is
-fixed (it spreads the delay props instead of naming them), which is why the count
-is 12 and the table above is all upstream.
+fixed (it spreads the delay props instead of naming them), which is why the table
+above is all upstream.
 
 The `openDelay` family is fixed upstream in
 [vercel/ai-elements#473](https://github.com/vercel/ai-elements/pull/473) —
@@ -397,9 +399,9 @@ schedules, the workspace and the browser):
 | `GET /api/workspace/file?path=` | `GET /workspace/file?path=` |
 | `/api/browser/screencast` | `/browser/screencast` (SSE frames) |
 
-The server still registers the old `/agent-controller/stream`, `approve`, `answer`,
-`abort`, `goal` and `om` routes for hosts on an older web layer. Nothing in the kit
-calls them, and they will be removed.
+The kit's old `/agent-controller/stream`, `approve`, `answer`, `abort`, `goal` and `om`
+routes are gone: turns, approvals, answers, Stop, goals and observational memory all go
+through Mastra's built-in session routes above.
 
 > A stock `mastra dev` server serves the built-in routes but not the kit's own. The
 > kit's `packages/server` registers every route above with `registerApiRoute()`;

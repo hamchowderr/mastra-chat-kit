@@ -28,7 +28,7 @@ import { listSchedules, startSchedule, stopSchedule } from '../tools/schedule';
  * surface: streamed text, reasoning, tool input/output rendering, and sources.
  * The AgentController drives THIS agent — it is the one engine this kit ships.
  *
- * Endpoint: POST /agent-controller/stream (SSE), registered in index.ts. Mastra
+ * Endpoint: Mastra's built-in session routes (/api/agent-controller/chat/sessions/...). Mastra
  * Studio also drives it directly at /api/agents/chat.
  *
  * The demo tool (getWeather) is deterministic so AIMock fixtures can drive it with zero
@@ -222,7 +222,7 @@ export function chatInstructions(f: ChatFeatures): string {
     "- For a task that is complex, multi-step, ambiguous, or risky (touches many files, changes or deletes things, or where getting the approach wrong is costly), PLAN FIRST: briefly research if needed, write a short, ordered plan to a Markdown file under plans/ with mastra_workspace_write_file, then call submit_plan with that file's path and wait for approval before doing the work. Don't plan for simple, one-shot, or read-only requests — just do those directly.",
     "- When you need something from the user that you don't have and can't sensibly assume — a genuinely ambiguous request (which of several things they mean) OR a required detail that's missing (a name, value, or choice you can't default) — ALWAYS ask through the ask_user tool, NEVER in plain prose. (A plain-text question just stalls the turn; ask_user gives the user a real prompt that resumes the run with their answer.) Call ask_user with ONE clear, specific question, and pass `options` (2–4 concise labels) when the likely answers are known so the user can pick instead of typing. Ask once, then continue with the answer. Don't use it for things you can reasonably infer or default — for trivial gaps, act on a sensible assumption and say what you assumed.",
     "- For a task with several distinct steps, track it with the task tools: call task_write once to lay out the steps up front, then task_update / task_complete as you finish each one, so the user can watch progress. Skip this for single-step or trivial requests — don't narrate a one-liner as a task list.",
-    `- When the user wants something to happen repeatedly on a timer — "every morning…", "remind me every hour…", "run X daily…" — call start_schedule with a cron expression and the prompt to run; it returns a schedule id and fires into this conversation. To stop or cancel one, call stop_schedule with its id (use list_schedules first if you don't have it). Use these only for genuinely recurring requests, not one-off "do this now" tasks.`,
+    `- When the user wants something to happen later on a timer, call start_schedule with the prompt to run; it returns a schedule id and fires into this conversation. Repeating ("every morning…", "remind me every hour…", "run X daily…"): give a cron expression in the user's time zone, plus endAt when it should stop on a date ("every day until Friday"). Once at a set time ("remind me at 3pm", "tomorrow at 9, check…"): give runAt, an ISO time with the user's offset. To stop or cancel one, call stop_schedule with its id (use list_schedules first if you don't have it). Don't schedule a "do this now" task: just do it.`,
     '- Keep responses tight and skimmable. Use markdown (lists, code blocks) where it helps.',
     '- Never fabricate tool results; only state what the tools return.',
   ];
@@ -252,7 +252,7 @@ export function chatTools(f: ChatFeatures) {
 }
 
 // Appended when the composer's "Search" toggle is on. The controller passes
-// `webSearch: true` on the request context (see /agent-controller/stream). No
+// `webSearch: true` on the request context (the composer's Search toggle, sent in the message's requestContext). No
 // provider-executed web_search tool is involved (@mastra/core's loop can't forward those
 // results); the agent searches with its own tools, so the text names the path it has:
 // - Firecrawl (FIRECRAWL_API_KEY): firecrawl_search + firecrawl_scrape, from the
@@ -310,13 +310,17 @@ export function createChatAgent(f: ChatFeatures = defaultFeatures): Agent {
         ? baseInstructions + searchInstructions
         : baseInstructions,
     model: env.CHAT_MODEL,
+    // Work-thread reports arrive through the notification inbox (lib/work-threads.ts
+    // report). Deliver them at once instead of batching them into summaries, so the
+    // report is in the chat (or the running turn) as soon as the thread ends.
+    notifications: { deliveryPolicy: { sources: { 'work-thread': 'deliver' } } },
     // Native goal mechanism (flagship controller demo). Configuring `goal` auto-registers
     // the goal signal provider + the in-loop goal step: an objective set via
     // `agent.setObjective({ threadId })` is judged after each turn by this judge model,
     // and the agent keeps working until the judge passes it or the run budget (maxRuns)
     // is hit — emitting `goal_evaluation` events the web folds into a goal card. Inert
     // until an objective is set, so ordinary chats are unaffected. The judge defaults to
-    // the chat model; the /agent-controller/goal route overrides per-objective (judgeModelId /
+    // the chat model; a goal set over the built-in goal route overrides per-objective (judgeModelId /
     // maxRuns). Requires memory (below) + a thread/resource, which the controller supplies.
     goal: { judge: env.CHAT_MODEL },
     // Native multi-step task tracking (controller parity). One registration bundles the
@@ -358,7 +362,7 @@ export function createChatAgent(f: ChatFeatures = defaultFeatures): Agent {
     },
     memory: createDefaultMemory(),
     scorers: liveScorers,
-    // toolScopeProcessor: what a forked subagent run and a resumed Plan run are offered
+    // toolScopeProcessor: what a forked subagent run is offered
     // (lib/tool-scope.ts). UserTimeZoneProcessor: puts the browser's zone on the user's
     // message, where the time signal below reads it. TurnContextProcessor: a project's own
     // per-turn context. promptCacheProcessors: Mastra's AnthropicCacheProcessor with

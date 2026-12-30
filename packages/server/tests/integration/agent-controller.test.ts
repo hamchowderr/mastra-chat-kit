@@ -238,7 +238,7 @@ describe('chat agent — Agent Controller (AIMock)', () => {
     expect(events.some((e) => e.type === 'mode_changed' && e.modeId === 'plan')).toBe(true);
   });
 
-  // Goals: the agent's native objective mechanism (the /agent-controller/goal routes drive exactly
+  // Goals: the agent's native objective mechanism (the built-in goal routes drive exactly
   // this). Set an objective on the active thread via the mode-backing agent, read it back
   // from the durable thread-state, then clear it. Uses `controller.getCurrentAgent` — the
   // agent with the controller's storage propagated — so the objective it writes is the one
@@ -326,7 +326,7 @@ describe('chat agent — Agent Controller (AIMock)', () => {
   // Agent-driven ask_user (698.30): when a request is ambiguous the agent calls the
   // built-in `ask_user` tool, which SUSPENDS the run (emitting `tool_suspended` with the
   // question in its payload) until the user answers. This proves the full round-trip the
-  // /agent-controller/answer route drives: the run parks on the question, we answer via
+  // built-in tool-suspension route drives: the run parks on the question, we answer via
   // `respondToToolSuspension`, and the suspended tool resumes with the answer.
   it('suspends on ask_user for an ambiguous request, then resumes when answered', async () => {
     const controller = createChatAgentController({
@@ -366,7 +366,7 @@ describe('chat agent — Agent Controller (AIMock)', () => {
       events.some((e) => e.type === 'tool_approval_required' && e.toolName === 'ask_user'),
     ).toBe(false);
 
-    // Answer → the suspended tool resumes with the answer (the /agent-controller/answer path).
+    // Answer → the suspended tool resumes with the answer (the built-in tool-suspension path).
     // The mock continuation after resume may not stream cleanly (AIMock-only), so tolerate
     // a hang/error on the run's completion — the resume itself is what we assert.
     const resumed = session.respondToToolSuspension({ resumeData: 'production' });

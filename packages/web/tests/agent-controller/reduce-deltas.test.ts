@@ -9,7 +9,7 @@ import { reduceAgentControllerEvents } from '@/lib/agent-controller/reduce';
  * update and end arrived without a `message` and was dropped.
  *
  * The sequence below is the one @mastra/core 1.69.0 emitted for the weather prompt
- * (captured from /agent-controller/stream, trimmed to the message events).
+ * (captured from the session stream, trimmed to the message events).
  */
 const ASSISTANT_TOOL = 'b156cf47-99de-4705-aceb-cbe8d16339bd';
 const ASSISTANT_TEXT = '2638f5ba-102f-4ed6-ad47-c74682209b07';

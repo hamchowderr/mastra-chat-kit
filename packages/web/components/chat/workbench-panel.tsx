@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  BookOpenIcon,
   BrainIcon,
   CalendarClockIcon,
   FilesIcon,
@@ -12,6 +13,7 @@ import type { ReactNode } from 'react';
 import { Terminal } from '@/components/ai-elements/terminal';
 import { WorkbenchBrowser } from '@/components/chat/workbench-browser';
 import { WorkbenchFiles } from '@/components/chat/workbench-files';
+import { WorkbenchKnowledge } from '@/components/chat/workbench-knowledge';
 import { WorkbenchMemory } from '@/components/chat/workbench-memory';
 import { WorkbenchSchedules } from '@/components/chat/workbench-schedules';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -20,16 +22,26 @@ import type { UseAgentControllerChat } from '@/lib/agent-controller/use-agent-co
 import { cn } from '@/lib/utils';
 
 /** The workbench tabs, in display order. */
-export const WORKBENCH_TABS = ['files', 'terminal', 'browser', 'memory', 'schedules'] as const;
+export const WORKBENCH_TABS = [
+  'files',
+  'terminal',
+  'browser',
+  'memory',
+  'knowledge',
+  'schedules',
+] as const;
 export type WorkbenchTab = (typeof WORKBENCH_TABS)[number];
 
 /**
  * The agent workbench — a collapsible right panel that surfaces what the controller
- * agent's Workspace is doing, on three tabs:
+ * agent is doing and knows, on six tabs:
  *
  * - **Files** — the agent's filesystem (P3.3: served from `WORKSPACE_ROOT`).
  * - **Terminal** — live shell stdout/stderr, accumulated from `shell_output`.
  * - **Browser** — a live screencast of the agent's Chrome (P3.4: `startScreencast`).
+ * - **Memory** — Observational Memory's windows and observations.
+ * - **Knowledge** — search the Knowledge pages the agent answers from.
+ * - **Schedules** — the agent's schedules.
  *
  * It shares the single controller session with `<AgentControllerChat>` (the hook is lifted to
  * the shell), so the panel reflects the same run the user is chatting with.
@@ -45,7 +57,7 @@ export function WorkbenchPanel({
   /** Classes for the panel's root, e.g. `w-full` when it fills a phone's sheet. */
   className?: string;
   /**
-   * Which tabs to show, in the order given. Defaults to all five. A host whose agent has
+   * Which tabs to show, in the order given. Defaults to all six. A host whose agent has
    * no sandbox or browser can drop `terminal` and `browser`, and so on.
    */
   tabs?: readonly WorkbenchTab[];
@@ -85,6 +97,12 @@ export function WorkbenchPanel({
             <TabsTrigger value="memory">
               <BrainIcon />
               Memory
+            </TabsTrigger>
+          )}
+          {show('knowledge') && (
+            <TabsTrigger value="knowledge">
+              <BookOpenIcon />
+              Knowledge
             </TabsTrigger>
           )}
           {show('schedules') && (
@@ -135,6 +153,11 @@ export function WorkbenchPanel({
         {show('memory') && (
           <TabsContent value="memory" className="min-h-0 flex-1 overflow-hidden p-3">
             <WorkbenchMemory memory={memory} />
+          </TabsContent>
+        )}
+        {show('knowledge') && (
+          <TabsContent value="knowledge" className="min-h-0 flex-1 overflow-hidden p-3">
+            <WorkbenchKnowledge />
           </TabsContent>
         )}
         {show('schedules') && (

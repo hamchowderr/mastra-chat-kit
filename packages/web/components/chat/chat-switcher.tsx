@@ -1,7 +1,7 @@
 'use client';
 
 import { PanelLeftIcon, PanelRightIcon } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AgentControllerChat, type ChatOptions } from '@/components/chat/agent-controller-chat';
 import { AgentControllerSidebar } from '@/components/chat/agent-controller-sidebar';
 import {
@@ -70,6 +70,18 @@ export function ChatSwitcher({
         ?.focus();
     });
   };
+  // A `#thread=<id>` link (the agent monitor's Open) opens that thread once on load.
+  const openThreadRef = useRef(controller.openThread);
+  openThreadRef.current = controller.openThread;
+  useEffect(() => {
+    const match = window.location.hash.match(/^#thread=(.+)$/);
+    if (!match?.[1]) return;
+    try {
+      void openThreadRef.current(decodeURIComponent(match[1]));
+    } catch {
+      /* a malformed link opens nothing */
+    }
+  }, []);
   const handleSelect = (threadId: string) => {
     setListOpen(false);
     controller.openThread(threadId);

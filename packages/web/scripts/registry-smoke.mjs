@@ -76,9 +76,9 @@ const INIT_BASE_ARGS =
 // What a correct install must produce. These counts are the contract; if the
 // registry legitimately grows, update them here in the same commit.
 const EXPECT = {
-  'components/chat': 16, // + tool-steps.tsx (chat-tool-views), turn-extras.tsx
+  'components/chat': 17, // + tool-steps.tsx (chat-tool-views), turn-extras.tsx, workbench-knowledge.tsx
   'components/ai-elements': 5, // OUR vendored ones; upstream adds more on top
-  'app/api': 18, // route.ts files (+ mastra/[...path] proxy, agent-controller/approval-info)
+  'app/api': 15, // route.ts files (+ agent-controller/monitor)
 };
 
 let server;
@@ -263,6 +263,12 @@ log('installing @mastra-chat-kit/chat-panel (third skin, same project)');
   const { code, out } = await add(PROJECT, 'chat-panel');
   if (code !== 0) await die('chat-panel install failed', out);
 }
+// And the agent monitor, which builds on the same engine and routes.
+log('installing @mastra-chat-kit/chat-monitor (agent monitor, same project)');
+{
+  const { code, out } = await add(PROJECT, 'chat-monitor');
+  if (code !== 0) await die('chat-monitor install failed', out);
+}
 
 // ── 5. Assert the files landed ───────────────────────────────────────────────
 // A plain walk rather than fs.globSync — that is still experimental on Node 22,
@@ -310,6 +316,8 @@ if (!existsSync(join(PROJECT, 'components/chat/transcript.tsx')))
   problems.push('components/chat/transcript.tsx missing (shared by every skin)');
 if (!existsSync(join(PROJECT, 'components/chat/tool-views.tsx')))
   problems.push('components/chat/tool-views.tsx missing (shared by both skins)');
+if (!existsSync(join(PROJECT, 'components/monitor/agent-monitor.tsx')))
+  problems.push('components/monitor/agent-monitor.tsx missing (agent monitor)');
 if (problems.length) await die(`installed tree is wrong:\n  ${problems.join('\n  ')}`);
 log(
   `files OK — ${counts['components/chat']} chat components, ${counts['app/api']} routes, 5 vendored elements`,
@@ -387,7 +395,7 @@ log('installing @mastra-chat-kit/chat-panel alone');
     'components/chat/approval-view.tsx',
     'lib/agent-controller/use-agent-controller-chat.ts',
     'lib/mastra-proxy.ts',
-    'app/api/agent-controller/stream/route.ts',
+    'app/api/mastra/[...path]/route.ts',
   ].filter((f) => !existsSync(join(PANEL, f)));
   // And it must not drag in the other skins.
   const extra = [

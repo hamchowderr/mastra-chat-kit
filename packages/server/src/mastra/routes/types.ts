@@ -1,3 +1,4 @@
+import type { AgentStatusTracker } from '../lib/agent-status';
 // The dependency contract for the AgentController route modules.
 //
 // WHY THIS EXISTS. The routes are the portable half of this server — the HTTP
@@ -16,6 +17,7 @@
 // way — the reference server is just the first caller.
 
 import type { AgentController, Session } from '@mastra/core/agent-controller';
+import type { Knowledge } from '@mastra/core/knowledge';
 
 /** A file or directory in the workspace tree the Files panel renders. */
 export type WorkspaceNode = {
@@ -100,7 +102,19 @@ export type ChatServerDeps = {
   };
 
   /**
-   * Model ids `/agent-controller/stream` will accept from the composer. An
+   * OPTIONAL — Knowledge search for the workbench (`/agent-controller/knowledge/search`).
+   * `orgScope` is the shared scope every run holds; each user also reads their own
+   * `resource:<id>` scope. Omit it and the route isn't registered.
+   */
+  knowledge?: {
+    instance: Pick<Knowledge, 'readScopeFor' | 'searchPages' | 'getStorage'>;
+    orgScope: string;
+    /** The one shared user's resource id, for a request without a signed-in user. */
+    defaultResourceId: string;
+  };
+
+  /**
+   * Model ids the composer may switch to (controller-guard.ts checks `POST .../model`). An
    * unknown id falls back to the agent's own configured model rather than
    * erroring.
    */
@@ -114,6 +128,19 @@ export type ChatServerDeps = {
    * reports what it waits on. Omit it and every thread runs on the user's Session.
    */
   getThreadSession?: (threadId: string, resourceId?: string) => Promise<Session | undefined>;
+
+  /**
+   * OPTIONAL — the agent monitor feed (`/agent-controller/monitor`): one status record per
+   * thread (lib/agent-status.ts) and the controller's active runs. Omit it and the route
+   * isn't registered.
+   */
+  monitor?: {
+    getTracker: () => Promise<Pick<AgentStatusTracker, 'list' | 'onChange'> | undefined>;
+    /** The one shared user's resource id, for a request without a signed-in user. */
+    defaultResourceId: string;
+    /** Heartbeat interval for the feed; 15 s by default. */
+    heartbeatMs?: number;
+  };
 
   /**
    * What an approval card should show beside the tool's arguments: a preview of what the

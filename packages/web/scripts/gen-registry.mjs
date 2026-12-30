@@ -47,11 +47,14 @@ const HOST_PKGS = new Set(['react', 'react-dom', 'next']);
  */
 // `@mastra/core`: the exact version the server package pins and CI tests. The chat-server
 // routes call its Session API (model.switch(id), respondToToolApproval({ toolCallId }), sessions
-// keyed by `sessionId` since 1.79); a core before 1.79 fails to compile. Bump it with
-// packages/server's own pin.
+// keyed by `sessionId` since 1.79; thread.branch since 1.88; Knowledge.searchPages since 1.90).
+// Read from packages/server/package.json so the two never drift apart.
+const SERVER_CORE = JSON.parse(
+  readFileSync(new URL('../../server/package.json', import.meta.url), 'utf8'),
+).dependencies['@mastra/core'];
 const PINNED_DEPS = new Map([
   ['shiki', '^3.23.0'],
-  ['@mastra/core', '1.82.0'],
+  ['@mastra/core', SERVER_CORE],
 ]);
 const withVersion = (pkg) => (PINNED_DEPS.has(pkg) ? `${pkg}@${PINNED_DEPS.get(pkg)}` : pkg);
 
@@ -229,12 +232,17 @@ for (const name of [...LOCAL_ELEMENTS]) {
 const ENGINE_FILES = [
   // The @mastra/client-js session client the hook drives Mastra's built-in routes with.
   'lib/agent-controller/controller-session.ts',
+  'lib/agent-controller/kit-routes.ts',
   'lib/agent-controller/events.ts',
   'lib/agent-controller/reduce.ts',
   'lib/agent-controller/reduce-helpers.ts',
   'lib/agent-controller/use-agent-controller-chat.ts',
   'lib/agent-controller/use-threads.ts',
   'lib/agent-controller/use-workspace.ts',
+  'lib/agent-controller/workbench-panels.ts',
+  // The agent monitor's state (the status feed joined with the thread list) and its tool marks.
+  'lib/agent-controller/use-agent-monitor.ts',
+  'lib/agent-controller/tool-marks.ts',
 ];
 {
   const c = classify(ENGINE_FILES);
@@ -261,19 +269,16 @@ const ROUTE_FILES = [
   'app/api/mastra/[...path]/route.ts',
   // An approval card's category and host preview (the built-in stream carries neither).
   'app/api/agent-controller/approval-info/route.ts',
-  // use-agent-controller-chat.ts + the workbench panels fetch ALL of these — shipping
-  // only stream+approve left the controller dead on arrival for consumers (bd b5y).
-  'app/api/agent-controller/stream/route.ts',
-  'app/api/agent-controller/approve/route.ts',
-  'app/api/agent-controller/answer/route.ts',
-  'app/api/agent-controller/abort/route.ts',
-  'app/api/agent-controller/goal/route.ts',
-  'app/api/agent-controller/om/route.ts',
+  // The kit's own routes the engine and workbench panels fetch beside the built-ins.
   'app/api/agent-controller/schedules/route.ts',
+  'app/api/agent-controller/knowledge/search/route.ts',
+  // The agent monitor's live status feed (Server-Sent Events).
+  'app/api/agent-controller/monitor/route.ts',
   'app/api/agent-controller/threads/route.ts',
   'app/api/agent-controller/threads/search/route.ts',
   'app/api/agent-controller/threads/[id]/route.ts',
   'app/api/agent-controller/threads/[id]/messages/route.ts',
+  'app/api/agent-controller/threads/[id]/branch/route.ts',
   'app/api/agent-controller/threads/[id]/pending/route.ts',
   // Workbench panels (files viewer + live browser screencast).
   'app/api/workspace/file/route.ts',
@@ -316,13 +321,19 @@ const SERVER_FILES = [
   ['../server/src/mastra/routes/types.ts', 'src/mastra/routes/types.ts'],
   ['../server/src/mastra/routes/threads.ts', 'src/mastra/routes/threads.ts'],
   ['../server/src/mastra/routes/controller.ts', 'src/mastra/routes/controller.ts'],
+  // The schedules list's view of a Mastra schedule (controller.ts). Imports zod.
+  ['../server/src/mastra/lib/schedule-view.ts', 'src/mastra/lib/schedule-view.ts'],
+  // Knowledge search for the signed-in user (Knowledge.searchPages). Imports @mastra/core.
+  ['../server/src/mastra/routes/knowledge.ts', 'src/mastra/routes/knowledge.ts'],
+  // The agent monitor's live feed, and the per-thread status record it streams (built on
+  // Mastra's thread run status). Import only @mastra/core.
+  ['../server/src/mastra/routes/monitor.ts', 'src/mastra/routes/monitor.ts'],
+  ['../server/src/mastra/lib/agent-status.ts', 'src/mastra/lib/agent-status.ts'],
   // Scopes Mastra's built-in /api/agent-controller routes to the signed-in user: register
   // it in `server.middleware`. Imports zod and siblings that ship here.
   ['../server/src/mastra/routes/controller-guard.ts', 'src/mastra/routes/controller-guard.ts'],
-  // What /agent-controller/stream accepts: the body schema, attachment rules, body cap.
-  ['../server/src/mastra/routes/stream-body.ts', 'src/mastra/routes/stream-body.ts'],
-  // The SSE forwarder /stream and /answer share. Imports only @mastra/core types.
-  ['../server/src/mastra/routes/session-sse.ts', 'src/mastra/routes/session-sse.ts'],
+  // What a composer attachment may be (the guard checks it). No imports.
+  ['../server/src/mastra/routes/attachment-limits.ts', 'src/mastra/routes/attachment-limits.ts'],
   ['../server/src/mastra/routes/workspace.ts', 'src/mastra/routes/workspace.ts'],
   // Which user a request is for (Mastra's auth sets it). Imports only @mastra/core.
   ['../server/src/mastra/routes/resource.ts', 'src/mastra/routes/resource.ts'],
@@ -400,6 +411,7 @@ const CHAT_FILES = [
   'components/chat/workbench-browser.tsx',
   'components/chat/workbench-files.tsx',
   'components/chat/workbench-memory.tsx',
+  'components/chat/workbench-knowledge.tsx',
   'components/chat/workbench-schedules.tsx',
 ];
 {
@@ -446,6 +458,7 @@ const MINIMAL_FILES = ['components/chat-minimal/minimal-chat.tsx'];
 // checklist), opening into its own conversation in that panel. Hosts add their own tabs.
 const PROJECT_FILES = [
   'components/chat-project/project-chat.tsx',
+  'components/chat-project/welcome.tsx',
   'components/chat-project/project-panel.tsx',
   'components/chat-project/chat-view.tsx',
   'components/chat-project/thread-row.tsx',
@@ -466,6 +479,27 @@ const PROJECT_FILES = [
     registryDependencies: [...regDeps(c, 'chat-project'), NS('chat-routes')],
     files: PROJECT_FILES.map((f) => ({ path: f, type: 'registry:component', target: f })),
     docs: RADIX_NOTICE,
+  });
+}
+
+// 6c) chat-monitor: every agent of the signed-in user as a card, waiting ones first, with
+// approve, decline and stop. Needs the chat-server's /agent-controller/monitor feed.
+const MONITOR_FILES = [
+  'components/monitor/agent-monitor.tsx',
+  'components/monitor/agent-avatar.tsx',
+  'components/monitor/tool-mark.tsx',
+];
+{
+  const c = classify(MONITOR_FILES);
+  items.push({
+    name: 'chat-monitor',
+    type: 'registry:block',
+    title: 'Agent Monitor',
+    description:
+      "Every main chat and work thread of the signed-in user as a card with a status avatar and the tool in use, waiting ones first. Approve, decline and stop from the card; Open goes to the thread. Built on the chat-server's live status feed (Mastra's thread run status).",
+    dependencies: c.npm,
+    registryDependencies: [...regDeps(c, 'chat-monitor'), NS('chat-routes')],
+    files: MONITOR_FILES.map((f) => ({ path: f, type: 'registry:component', target: f })),
   });
 }
 

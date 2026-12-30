@@ -1,6 +1,6 @@
 'use client';
 
-import { CopyIcon } from 'lucide-react';
+import { CopyIcon, GitBranchIcon } from 'lucide-react';
 import { Agent, AgentContent, AgentHeader } from '@/components/ai-elements/agent';
 import {
   Context,
@@ -46,8 +46,17 @@ export function turnText(content: AgentControllerContentPart[]): string {
     .join('\n');
 }
 
-/** Copy under an assistant reply: its text, without tool calls. */
-export function CopyTurn({ content }: { content: AgentControllerContentPart[] }) {
+/**
+ * The actions under an assistant reply: Copy (its text, without tool calls) and, when the
+ * skin passes `onBranch`, Branch (a new conversation that keeps the history up to here).
+ */
+export function CopyTurn({
+  content,
+  onBranch,
+}: {
+  content: AgentControllerContentPart[];
+  onBranch?: (() => void) | undefined;
+}) {
   return (
     <MessageActions>
       <MessageAction
@@ -57,6 +66,11 @@ export function CopyTurn({ content }: { content: AgentControllerContentPart[] })
       >
         <CopyIcon className="size-4" />
       </MessageAction>
+      {onBranch && (
+        <MessageAction tooltip="Branch from here" label="Branch from here" onClick={onBranch}>
+          <GitBranchIcon className="size-4" />
+        </MessageAction>
+      )}
     </MessageActions>
   );
 }

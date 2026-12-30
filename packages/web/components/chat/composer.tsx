@@ -55,7 +55,7 @@ export const MODELS: ModelOption[] = [
   { id: 'openai/gpt-4.1-nano', name: 'GPT-4.1 nano', provider: 'openai' },
 ];
 
-// What the server's /agent-controller/stream accepts (server routes/stream-body.ts):
+// What the server accepts on a message (server routes/attachment-limits.ts, checked by the guard):
 // images, PDFs and plain text, at most 4 files of 5 MB each. Checked here too, so a file
 // the server would refuse is turned away when it is added, with a reason.
 const ATTACH_ACCEPT =

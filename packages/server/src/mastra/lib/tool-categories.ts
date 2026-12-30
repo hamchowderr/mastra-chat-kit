@@ -68,6 +68,10 @@ export const BROWSER_ACTION_TOOLS = [
  * an always-allow on them then approves just that one call.
  *
  * - `mastra_workspace_delete`: destructive, so it asks every time.
+ * - `mastra_workspace_restart_sandbox` (core 1.90): reboots the sandbox, and with
+ *   `recreate: true` replaces it and loses its files, so it asks every time. Mastra offers
+ *   it only for a sandbox that implements `restart()`; neither of the kit's sandboxes does
+ *   yet (local, and @mastra/vercel 1.6.5 / 1.6.6-alpha), so it appears once one does.
  * - `knowledge_page`: one tool creates, edits, moves, merges AND deletes pages, so an
  *   "Always allow" on edits must not cover it; each call asks.
  * - `knowledge_pin`: a pin puts a page in the context of every run in its audience, a

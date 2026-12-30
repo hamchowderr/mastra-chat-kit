@@ -18,7 +18,7 @@ type Filter = 'all' | 'consumed' | 'dropped';
 
 /**
  * /events — the in-product map of the Agent Controller event stream. Every one of the 54
- * `AgentControllerEvent` types the controller emits over `POST /agent-controller/stream`, whether
+ * `AgentControllerEvent` types the controller emits over Mastra's built-in session stream (`GET .../sessions/:sessionId/stream`), whether
  * this kit's reducer consumes it today, and the AI Element (or surface) it drives. Where a
  * prompt can trigger an event, it ships a copy button so you can paste it into the chat and
  * watch it happen live. The honest, browsable companion to docs/agent-controller-events.md, kept in
@@ -49,9 +49,11 @@ export default function EventsPage() {
         <h1 className="font-bold text-2xl">AgentController events → AI Elements</h1>
         <p className="mt-1 max-w-2xl text-pretty text-muted-foreground text-sm">
           The Agent Controller streams <strong>{counts.total}</strong> event types over{' '}
-          <code className="text-xs">POST /agent-controller/stream</code>. This kit&rsquo;s reducer
-          folds <strong>{counts.consumed}</strong> of them into the transcript today; the other{' '}
-          <strong>{counts.dropped}</strong>
+          <code className="text-xs">
+            GET /api/agent-controller/:controllerId/sessions/:sessionId/stream
+          </code>
+          . This kit&rsquo;s reducer folds <strong>{counts.consumed}</strong> of them into the
+          transcript today; the other <strong>{counts.dropped}</strong>
           {' are on the wire but unrendered (mostly by design — see each row’s note). '}
           Where an event is user-triggerable, copy its prompt into the chat to watch it happen live;
           each element also links to its source.

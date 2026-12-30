@@ -7,7 +7,7 @@
  * tool-approval gates (HITL), subagents, tasks, and a canonical display state —
  * emitted as `AgentControllerEvent`s via a session's `subscribe()`.
  *
- * Those events stream over SSE (see the `/agent-controller/stream` route in
+ * Those events stream over SSE (see Mastra's built-in session stream route, wired in
  * `index.ts`); the web layer maps them onto stock AI Elements. See
  * `docs/coverage.md` for the full event → element mapping.
  *
@@ -33,8 +33,10 @@ import { researchSubagentFor } from '../agents/research';
 import { reviewerSubagent } from '../agents/reviewer';
 import { writerSubagent } from '../agents/writer';
 import type { ScreencastBrowser } from '../routes/types';
+import { type AgentStatusTracker, trackAgentStatus } from './agent-status';
 import { type ChatFeatures, features as defaultFeatures } from './features';
 import { DISCOVERY_BACKOFF_MS, disconnectFirecrawl, getFirecrawlTools } from './firecrawl';
+import { releaseIdleSessions } from './idle-sessions';
 import { createDefaultMemory, getSharedStore } from './memory';
 import { AUTO_ALLOWED_TOOLS, PLAN_MODE_TOOLS, resolveToolCategory } from './tool-categories';
 import { withTurnContext } from './turn-context';
@@ -149,6 +151,7 @@ export function createChatAgentController(opts?: {
     ? createWorkThreads({
         getController: async (): Promise<AgentController> => controller,
         storage,
+        agent,
         // The controller's onSessionCreated (below) grants a thread's Session the same
         // tools unasked as the user's.
         openSession: openWorkSession,
@@ -283,6 +286,8 @@ export function createChatAgentController(opts?: {
     { blocking: true },
   );
   if (firecrawlBrowser) firecrawlBrowserLib?.closeSessionsAtRunEnd(controller, firecrawlBrowser);
+  // One status per thread for the agent monitor (/agent-controller/monitor).
+  statusOf.set(controller, trackAgentStatus(controller, { agent }));
   if (workThreads) {
     workThreadsOf.set(controller, workThreads);
     // Threads left working or waiting by an earlier process show as stopped.
@@ -292,6 +297,12 @@ export function createChatAgentController(opts?: {
 }
 
 const workThreadsOf = new WeakMap<AgentController, WorkThreads>();
+const statusOf = new WeakMap<AgentController, AgentStatusTracker>();
+
+/** A controller's agent status tracker (lib/agent-status.ts), for the monitor feed. */
+export function getAgentStatus(controller: AgentController): AgentStatusTracker | undefined {
+  return statusOf.get(controller);
+}
 
 /** A controller's work threads (lib/work-threads.ts), or undefined when they are off. */
 export function getWorkThreads(controller: AgentController): WorkThreads | undefined {
@@ -330,10 +341,16 @@ export function getChatAgentControllerInstance(): AgentController {
   // Drive the session with the SHARED workspace singleton — the very same instance
   // the chat agent carries (getChatWorkspace), so Studio + the controller + the
   // screencast route all point at one workspace/browser. No double-provision.
-  instance ??= createChatAgentController({
-    workspace: getChatWorkspace(),
-    storage: createAgentControllerStore(),
-  });
+  if (!instance) {
+    instance = createChatAgentController({
+      workspace: getChatWorkspace(),
+      storage: createAgentControllerStore(),
+    });
+    // Sessions left idle are released (threads and messages stay stored).
+    if (env.SESSION_IDLE_MINUTES > 0) {
+      releaseIdleSessions(instance, { idleMs: env.SESSION_IDLE_MINUTES * 60_000 });
+    }
+  }
   return instance;
 }
 
@@ -387,7 +404,7 @@ export { AUTO_ALLOWED_TOOLS };
 
 /**
  * Get-or-create the Session for one user (a resource id), so the
- * `/agent-controller/stream` and `/agent-controller/approve` routes drive the SAME session (an
+ * built-in session routes (stream, messages, tool-approval) drive the SAME session (an
  * approval must resolve on the session that parked at the gate). Without auth every
  * request is the one shared user, `CHAT_RESOURCE_ID`.
  *

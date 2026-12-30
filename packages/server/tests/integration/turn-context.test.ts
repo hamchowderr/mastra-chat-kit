@@ -3,13 +3,11 @@ import { InMemoryStore } from '@mastra/core/storage';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createChatAgentController } from '../../src/mastra/lib/agent-controller';
 import { TIME_ZONE_KEY } from '../../src/mastra/lib/time-zone';
-import { createControllerRoutes } from '../../src/mastra/routes/controller';
-import type { ChatServerDeps } from '../../src/mastra/routes/types';
-import { ctx, deps, find } from '../helpers/route-harness';
+import { type MessageBody, sendThroughBuiltIn } from '../helpers/built-in-session';
 
 /**
  * The current time reaches the model (lib/turn-context.ts), through the real
- * /agent-controller/stream route on a real AgentController session on AIMock: Mastra's
+ * built-in send-message route on a real AgentController session on AIMock: Mastra's
  * <current-time> signal for the chat agent, today's date as a system message for a
  * subagent, which has no memory.
  *
@@ -40,37 +38,8 @@ function captureProviderRequests() {
   return sent;
 }
 
-/** POST /agent-controller/stream on a real controller; returns the status and SSE text. */
-async function postStream(resourceId: string, body: Record<string, unknown>) {
-  const controller = createChatAgentController({
-    storage: new InMemoryStore(),
-    resourceId,
-    browser: null,
-  });
-  await controller.init();
-  const session = await controller.createSession({ resourceId });
-  try {
-    const route = find(
-      createControllerRoutes(
-        deps({
-          getSession: () => Promise.resolve(session),
-          getAgentController: () =>
-            Promise.resolve(
-              controller as unknown as Awaited<ReturnType<ChatServerDeps['getAgentController']>>,
-            ),
-        }),
-      ),
-      '/agent-controller/stream',
-      'POST',
-    );
-    const { c, captured } = ctx({ body });
-    const res = await route.handler(c);
-    if (!(res instanceof Response)) return { status: captured.status, text: '' };
-    return { status: res.status, text: await res.text() };
-  } finally {
-    await controller.destroy();
-  }
-}
+/** One turn through the built-in send-message route; returns the ack and the events. */
+const postStream = (resourceId: string, body: MessageBody) => sendThroughBuiltIn(resourceId, body);
 
 /** The chat agent's request (the thread-title call goes to the model too). */
 function chatRequestOf(sent: string[]): string {
@@ -80,12 +49,12 @@ function chatRequestOf(sent: string[]): string {
 describe("today's date (AIMock)", () => {
   it("gives the model the time in UTC and in the user's zone, in a <current-time> signal", async () => {
     const sent = captureProviderRequests();
-    const { status } = await postStream('u-date-la', {
-      text: 'When is Friday?',
-      timeZone: 'America/Los_Angeles',
+    const { ack } = await postStream('u-date-la', {
+      message: 'When is Friday?',
+      requestContext: { timeZone: 'America/Los_Angeles' },
     });
 
-    expect(status).toBe(200);
+    expect(ack).toEqual({ ok: true });
     const request = JSON.parse(chatRequestOf(sent)) as { system: unknown; messages: unknown };
     const messages = JSON.stringify(request.messages);
     expect(messages).toContain('<current-time>');
@@ -96,23 +65,22 @@ describe("today's date (AIMock)", () => {
   });
 
   it('resolves "Friday" to the coming Friday in that zone, end to end', async () => {
-    const { status, text } = await postStream('u-date-friday', {
-      text: 'When is Friday?',
-      timeZone: 'America/Los_Angeles',
+    const { ack, text } = await postStream('u-date-friday', {
+      message: 'When is Friday?',
+      requestContext: { timeZone: 'America/Los_Angeles' },
     });
 
-    expect(status).toBe(200);
+    expect(ack).toEqual({ ok: true });
     expect(text).toContain('Friday is 2026-10-16.');
   });
 
-  it('falls back to DEFAULT_TIMEZONE (UTC in tests) for an unknown zone', async () => {
+  // The guard refuses a zone it can't name (controller-guard.test.ts), so the fallback is
+  // for a turn that sends none.
+  it('falls back to DEFAULT_TIMEZONE (UTC in tests) when the turn names no zone', async () => {
     const sent = captureProviderRequests();
-    const { status, text } = await postStream('u-date-unknown', {
-      text: 'When is Friday?',
-      timeZone: 'Mars/Olympus_Mons',
-    });
+    const { ack, text } = await postStream('u-date-unknown', { message: 'When is Friday?' });
 
-    expect(status).toBe(200);
+    expect(ack).toEqual({ ok: true });
     expect(chatRequestOf(sent)).toContain('at 5 AM UTC</current-time>');
     expect(text).toContain('Friday is 2026-10-23.');
   });

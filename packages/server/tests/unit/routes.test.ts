@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createControllerRoutes } from '../../src/mastra/routes/controller';
+import { createKnowledgeRoutes } from '../../src/mastra/routes/knowledge';
+import { createMonitorRoutes } from '../../src/mastra/routes/monitor';
 import { createThreadRoutes } from '../../src/mastra/routes/threads';
 import { createWorkspaceRoutes } from '../../src/mastra/routes/workspace';
 import { ctx, deps, find } from '../helpers/route-harness';
@@ -18,12 +20,23 @@ import { ctx, deps, find } from '../helpers/route-harness';
 describe('the route contract', () => {
   // The web layer fetches these exact paths. Adding or renaming one is a breaking
   // change for every installed consumer, so pin the whole surface.
-  it('registers all 19 endpoints the kit serves itself', () => {
+  it('registers all 15 endpoints the kit serves itself', () => {
     const d = deps();
+    const knowledge = deps({
+      knowledge: {
+        instance: {} as never,
+        orgScope: 'org:test',
+        defaultResourceId: 'shared',
+      },
+    });
     const all = [
       ...createThreadRoutes(d),
       ...createControllerRoutes(d),
       ...createWorkspaceRoutes(d),
+      ...createKnowledgeRoutes(knowledge),
+      ...createMonitorRoutes(
+        deps({ monitor: { getTracker: async () => undefined, defaultResourceId: 'shared' } }),
+      ),
     ].map((r) => `${r.method} ${r.path}`);
 
     expect(all).toEqual(
@@ -35,21 +48,17 @@ describe('the route contract', () => {
         'POST /agent-controller/approval-info',
         'DELETE /agent-controller/threads/:id',
         'PATCH /agent-controller/threads/:id',
-        'POST /agent-controller/stream',
-        'POST /agent-controller/approve',
-        'POST /agent-controller/answer',
-        'POST /agent-controller/abort',
-        'GET /agent-controller/goal',
-        'DELETE /agent-controller/goal',
-        'GET /agent-controller/om',
+        'POST /agent-controller/threads/:id/branch',
         'GET /agent-controller/schedules',
+        'GET /agent-controller/knowledge/search',
+        'GET /agent-controller/monitor',
         'GET /images/:id',
         'GET /workspace/files',
         'GET /workspace/file',
         'GET /browser/screencast',
       ]),
     );
-    expect(all).toHaveLength(19);
+    expect(all).toHaveLength(15);
   });
 });
 
@@ -156,173 +165,6 @@ describe('workspace routes read through deps, not the wiring', () => {
     const missing = ctx({ query: { path: 'gone.txt' } });
     await route.handler(missing.c);
     expect(missing.captured.status).toBe(404);
-  });
-});
-
-describe('controller routes validate input before touching the session', () => {
-  it('/agent-controller/stream rejects a message with no text and no files with 400', async () => {
-    const getSession = vi.fn(() => Promise.reject(new Error('must not be called')));
-    const route = find(
-      createControllerRoutes(deps({ getSession })),
-      '/agent-controller/stream',
-      'POST',
-    );
-    const { c, captured } = ctx({ body: { text: '  ', files: [] } });
-
-    await route.handler(c);
-
-    expect(captured.status).toBe(400);
-    expect(getSession).not.toHaveBeenCalled();
-  });
-
-  it('/agent-controller/approve rejects an unknown decision with 400', async () => {
-    const getSession = vi.fn(() => Promise.reject(new Error('must not be called')));
-    const route = find(
-      createControllerRoutes(deps({ getSession })),
-      '/agent-controller/approve',
-      'POST',
-    );
-    const { c, captured } = ctx();
-    const withBody = {
-      ...c,
-      req: { ...c.req, json: () => Promise.resolve({ decision: 'maybe' }) },
-    };
-
-    await route.handler(withBody);
-
-    expect(captured.status).toBe(400);
-    expect(getSession).not.toHaveBeenCalled();
-  });
-
-  // Core answers only the gate a toolCallId names; without one the decision resolves
-  // nothing, so the route refuses it rather than reporting a no-op as success.
-  it('/agent-controller/approve rejects a decision with no toolCallId with 400', async () => {
-    const getSession = vi.fn(() => Promise.reject(new Error('must not be called')));
-    const route = find(
-      createControllerRoutes(deps({ getSession })),
-      '/agent-controller/approve',
-      'POST',
-    );
-    const { c, captured } = ctx({ body: { decision: 'approve' } });
-
-    await route.handler(c);
-
-    expect(captured.status).toBe(400);
-    expect(getSession).not.toHaveBeenCalled();
-  });
-
-  it('/agent-controller/approve answers the gate the toolCallId names', async () => {
-    const respondToToolApproval = vi.fn(() => ({ accepted: true as const }));
-    const route = find(
-      createControllerRoutes(
-        deps({ getSession: async () => ({ respondToToolApproval }) as never }),
-      ),
-      '/agent-controller/approve',
-      'POST',
-    );
-    const { c, captured } = ctx({ body: { decision: 'decline', toolCallId: 'call-7' } });
-
-    await route.handler(c);
-
-    expect(respondToToolApproval).toHaveBeenCalledWith({
-      decision: 'decline',
-      toolCallId: 'call-7',
-    });
-    expect(captured.status).toBe(200);
-    expect(captured.body).toEqual({ ok: true });
-  });
-
-  it('/agent-controller/abort stops the run on the session (the Stop button)', async () => {
-    const abort = vi.fn();
-    const route = find(
-      createControllerRoutes(deps({ getSession: async () => ({ abort }) as never })),
-      '/agent-controller/abort',
-      'POST',
-    );
-    const { c, captured } = ctx({ body: {} });
-
-    await route.handler(c);
-
-    expect(abort).toHaveBeenCalledOnce();
-    expect(captured.status).toBe(200);
-    expect(captured.body).toEqual({ ok: true });
-  });
-
-  it('/agent-controller/approve reports a gate core did not take as 409 with its reason', async () => {
-    const respondToToolApproval = vi.fn(() => ({
-      accepted: false as const,
-      reason: 'stale_tool_call' as const,
-    }));
-    const route = find(
-      createControllerRoutes(
-        deps({ getSession: async () => ({ respondToToolApproval }) as never }),
-      ),
-      '/agent-controller/approve',
-      'POST',
-    );
-    const { c, captured } = ctx({ body: { decision: 'approve', toolCallId: 'gone' } });
-
-    await route.handler(c);
-
-    expect(captured.status).toBe(409);
-    expect(captured.body).toMatchObject({ reason: 'stale_tool_call' });
-  });
-
-  it('/agent-controller/answer rejects a non-string, non-array answer with 400', async () => {
-    const getSession = vi.fn(() => Promise.reject(new Error('must not be called')));
-    const route = find(
-      createControllerRoutes(deps({ getSession })),
-      '/agent-controller/answer',
-      'POST',
-    );
-    const { c, captured } = ctx();
-    const withBody = {
-      ...c,
-      req: { ...c.req, json: () => Promise.resolve({ answer: 42 }) },
-    };
-
-    await route.handler(withBody);
-
-    expect(captured.status).toBe(400);
-    expect(getSession).not.toHaveBeenCalled();
-  });
-
-  it('/agent-controller/answer rejects a plan decision that is neither approved nor rejected', async () => {
-    const getSession = vi.fn(() => Promise.reject(new Error('must not be called')));
-    const route = find(
-      createControllerRoutes(deps({ getSession })),
-      '/agent-controller/answer',
-      'POST',
-    );
-    const { c, captured } = ctx();
-    const withBody = {
-      ...c,
-      req: { ...c.req, json: () => Promise.resolve({ plan: { action: 'maybe' } }) },
-    };
-
-    await route.handler(withBody);
-
-    expect(captured.status).toBe(400);
-    expect(getSession).not.toHaveBeenCalled();
-  });
-
-  it('/agent-controller/stream rejects an empty message with 400', async () => {
-    const getSession = vi.fn(() => Promise.reject(new Error('must not be called')));
-    const route = find(
-      createControllerRoutes(deps({ getSession })),
-      '/agent-controller/stream',
-      'POST',
-    );
-    const { c, captured } = ctx();
-    const withBody = {
-      ...c,
-      req: { ...c.req, json: () => Promise.resolve({ text: '   ' }) },
-    };
-
-    await route.handler(withBody);
-
-    expect(captured.status).toBe(400);
-    expect(getSession).not.toHaveBeenCalled();
   });
 });
 

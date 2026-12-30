@@ -21,6 +21,7 @@
  * a restart a thread that was working is marked `stopped` the next time it is opened.
  */
 
+import type { Agent } from '@mastra/core/agent';
 import type { AgentController, AgentControllerEvent, Session } from '@mastra/core/agent-controller';
 import { RequestContext } from '@mastra/core/request-context';
 import type { MastraStorage } from '@mastra/core/storage';
@@ -63,10 +64,24 @@ export type ThreadAgent = {
   modeId: string;
 };
 
+/** The notification source work-thread reports are sent as. */
+export const REPORT_SOURCE = 'work-thread';
+
+/** Names a run's end once: its last message's id (a run that said nothing gets a new id). */
+function runKey(runMessages: unknown[]): string {
+  const last = runMessages.at(-1) as { id?: unknown } | undefined;
+  return typeof last?.id === 'string' ? last.id : globalThis.crypto.randomUUID();
+}
+
 export type WorkThreadsConfig = {
   getController: () => Promise<AgentController>;
-  /** The controller's own store: threads' metadata and the reports are written to it. */
+  /** The controller's own store: threads' metadata is written to it. */
   storage: MastraStorage;
+  /**
+   * The main chat's agent. Reports reach the main chat through its notification inbox
+   * (`sendNotificationSignal`), so they need the agent whose Memory holds that chat.
+   */
+  agent: Pick<Agent, 'sendNotificationSignal'>;
   /**
    * Opens the Session a work thread runs on. The default opens one per thread, id
    * `<resourceId>::work:<threadId>`. A host that keeps its own session ids passes its own; it must
@@ -98,7 +113,7 @@ export type WorkThreadsConfig = {
    */
   refusedSuggestion?: Record<string, unknown>;
   /**
-   * Screens a report's text before it is saved into the main chat, where the agent reads
+   * Screens a report's text before it is sent to the main chat, where the agent reads
    * it as its own words (a host withholding what reads like instructions, say).
    */
   screenReport?: (text: string, thread: WorkThreadInfo) => string;
@@ -125,6 +140,17 @@ export type WorkThreadsConfig = {
    * are marked stopped, like threads that were working.
    */
   maxWorking?: number;
+  /**
+   * Asked before a queued thread starts, since nobody's request is behind that start: why the
+   * resource may not run its agent now (a host's billing check, say), or null when it may. A
+   * refused thread stays queued, its brief kept and the reason as its latest line, and is
+   * asked about again every `mayStartRetryMs`; the person can also start it from the thread,
+   * which the host checks as any request. A check that throws counts as a refusal without a
+   * reason. Unset: queued threads always start.
+   */
+  mayStart?: (resourceId: string) => Promise<string | null>;
+  /** How long a queue `mayStart` held back waits before it is asked again. Default 60 s. */
+  mayStartRetryMs?: number;
   /**
    * Adds the host's values to the request context of each run the kit starts in a work
    * thread (its brief, a message from the main chat), from the thread's state: a host that
@@ -202,6 +228,7 @@ export function createWorkThreads(config: WorkThreadsConfig) {
   const live = new Map<string, Promise<Tracked>>();
   const idleTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const idleMs = config.idleMs ?? 60_000;
+  const retryMs = config.mayStartRetryMs ?? 60_000;
   const closeSession = config.closeSession ?? closeWorkSession;
   const memory = async () => {
     const store = await config.storage.getStore('memory');
@@ -302,11 +329,21 @@ export function createWorkThreads(config: WorkThreadsConfig) {
     return save(threadId, latest === undefined ? { status } : { status, latest });
   }
 
-  /** Saves a report into the main chat's thread, as the agent's own message. */
+  /**
+   * Reports to the main chat through Mastra's notification inbox (source `work-thread`,
+   * kind = the status). The record is stored once per event (`idempotencyKey`, from what
+   * ended the run), so a report repeated after a restart or a retry is not delivered
+   * twice. While the main chat is running, the agent receives it in that run; while it is
+   * idle, it is saved into the chat without starting a run (`ifIdle: persist`), and the
+   * agent reads it on the next turn. The chat agent's delivery policy delivers this source
+   * at once rather than batching it (agents/chat.ts).
+   */
   async function report(
     threadId: string,
     status: 'done' | 'needs_you' | 'failed',
-    detail?: string,
+    detail: string | undefined,
+    /** What ended the run (its last message, the gated call), naming the event once. */
+    eventKey: string,
     /** The reported run's messages, as the Session showed them. */
     runMessages: unknown[] = [],
   ) {
@@ -318,23 +355,22 @@ export function createWorkThreads(config: WorkThreadsConfig) {
     const kept = words ? detail : undefined;
     const said = kept && config.screenReport ? config.screenReport(kept, info) : kept;
     const text = reportText(info.title || 'A thread', threadId, status, said);
-    await store.saveMessages({
-      messages: [
-        {
-          id: globalThis.crypto.randomUUID(),
-          role: 'assistant',
-          threadId: info.parentThreadId,
-          resourceId: thread.resourceId,
-          createdAt: new Date(),
-          content: {
-            format: 2,
-            parts: [{ type: 'text', text }],
-            content: text,
-            metadata: { [WORK_THREAD_KEY]: { threadId, status } },
-          },
-        },
-      ],
-    });
+    const sent = await config.agent.sendNotificationSignal(
+      {
+        source: REPORT_SOURCE,
+        kind: status,
+        priority: status === 'done' ? 'medium' : 'high',
+        summary: text,
+        payload: { threadId, title: info.title, status },
+        idempotencyKey: `${REPORT_SOURCE}:${threadId}:${status}:${eventKey}`,
+      },
+      {
+        resourceId: thread.resourceId,
+        threadId: info.parentThreadId,
+        ifIdle: { behavior: 'persist' },
+      },
+    );
+    await sent.persisted;
   }
 
   /**
@@ -438,7 +474,9 @@ export function createWorkThreads(config: WorkThreadsConfig) {
           later(async () => {
             await setStatus(threadId, 'needs_you', `Waiting for your OK to run ${event.toolName}`);
             if (tracked.background) {
-              await report(threadId, 'needs_you', tracked.waitingOn, [...tracked.runMessages]);
+              await report(threadId, 'needs_you', tracked.waitingOn, event.toolCallId, [
+                ...tracked.runMessages,
+              ]);
             }
             await drain(resourceId);
           });
@@ -461,7 +499,7 @@ export function createWorkThreads(config: WorkThreadsConfig) {
             tracked.background = false;
             later(async () => {
               await setStatus(threadId, 'needs_you', waitingLine(waitingOn));
-              if (background) await report(threadId, 'needs_you', waitingOn, seen);
+              if (background) await report(threadId, 'needs_you', waitingOn, runKey(seen), seen);
               await drain(resourceId);
             });
           } else if (reason === 'error') {
@@ -470,7 +508,7 @@ export function createWorkThreads(config: WorkThreadsConfig) {
             tracked.background = false;
             later(async () => {
               await setStatus(threadId, 'failed', 'Stopped with an error');
-              if (background) await report(threadId, 'failed', undefined, seen);
+              if (background) await report(threadId, 'failed', undefined, runKey(seen), seen);
               await drain(resourceId);
             });
           } else {
@@ -483,7 +521,8 @@ export function createWorkThreads(config: WorkThreadsConfig) {
             later(async () => {
               if (reason === 'aborted') await setStatus(threadId, 'stopped', 'Stopped');
               else await setStatus(threadId, 'done', reply ? line(reply) : 'Done');
-              if (background && reason !== 'aborted') await report(threadId, 'done', reply, seen);
+              if (background && reason !== 'aborted')
+                await report(threadId, 'done', reply, runKey(seen), seen);
               await drain(resourceId);
             });
           }
@@ -524,7 +563,7 @@ export function createWorkThreads(config: WorkThreadsConfig) {
   async function failed(threadId: string, resourceId: string, err: unknown) {
     await setStatus(threadId, 'failed', 'Stopped with an error').catch(() => undefined);
     const why = err instanceof Error ? err.message : String(err);
-    await report(threadId, 'failed', why).catch(() => undefined);
+    await report(threadId, 'failed', why, globalThis.crypto.randomUUID()).catch(() => undefined);
     // Not awaited: this can run inside a start or queue decision.
     void drain(resourceId).catch(() => undefined);
   }
@@ -564,6 +603,19 @@ export function createWorkThreads(config: WorkThreadsConfig) {
     }
   }
 
+  /** Resources whose queued threads `mayStart` held back: asked again after a while. */
+  const retries = new Map<string, ReturnType<typeof setTimeout>>();
+  function retryDrain(resourceId: string) {
+    if (retries.has(resourceId)) return;
+    const timer = setTimeout(() => {
+      retries.delete(resourceId);
+      void drain(resourceId).catch(() => undefined);
+    }, retryMs);
+    // A held-back queue never keeps the process alive on its own.
+    (timer as { unref?: () => void }).unref?.();
+    retries.set(resourceId, timer);
+  }
+
   /**
    * Starts a resource's queued threads, oldest first, while it has free slots. A queued
    * thread no longer in the store (deleted) is dropped.
@@ -574,6 +626,25 @@ export function createWorkThreads(config: WorkThreadsConfig) {
       for (const { thread } of await threadsOf(resourceId)) {
         if (!queued.has(thread.id)) continue;
         if (!(await hasSlot(resourceId))) return;
+        if (config.mayStart) {
+          let refused: string | null;
+          try {
+            refused = await config.mayStart(resourceId);
+          } catch {
+            // The check could not be made: start nothing, and ask again later.
+            refused = '';
+          }
+          if (refused !== null) {
+            // It stays queued with its brief, so it starts once the resource may run, or
+            // when the person starts it from the thread (a request the host checks).
+            const info = queued.has(thread.id) ? await threadInfo(thread.id) : undefined;
+            if (refused && info && info.latest !== refused) {
+              await save(thread.id, { latest: refused }).catch(() => undefined);
+            }
+            retryDrain(resourceId);
+            return;
+          }
+        }
         // Taken now, with no await before: the person may have started it meanwhile.
         const waiting = queued.get(thread.id);
         if (!waiting) continue;
