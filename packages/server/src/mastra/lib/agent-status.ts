@@ -289,7 +289,7 @@ export function trackAgentStatus(controller: AgentController, options: AgentStat
   const answerCheck = setInterval(() => {
     for (const entry of watched.values()) if (entry.parkedCall) checkAnswered(entry);
   }, options.answerCheckMs ?? 500);
-  answerCheck.unref?.();
+  (answerCheck as { unref?: () => void }).unref?.();
 
   function follow(session: Session) {
     const sessionId = session.identity.getId();
