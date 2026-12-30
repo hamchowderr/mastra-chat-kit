@@ -54,6 +54,36 @@ export function isWorkThreadReport(m: any): boolean {
   );
 }
 
+/**
+ * Whether a stored message belongs in the chat the person sees: assistant turns, the
+ * person's own turns, and work-thread reports. Mastra stores every other signal in the
+ * thread too (role "signal", `metadata.signal.type`): state signals such as Knowledge's
+ * held scopes, time signals, system reminders and notifications are context for the
+ * model, not chat (`signalToDBMessage` in @mastra/core's signals module).
+ */
+// biome-ignore lint/suspicious/noExplicitAny: MastraDBMessage
+export function isShownMessage(m: any): boolean {
+  if (m?.role === 'assistant') return true;
+  // Older system reminders were stored as user turns (same test as core's isSystemReminderMessage).
+  if (m?.role === 'user') {
+    return !m?.content?.metadata?.systemReminder && !messageText(m).startsWith('<system-reminder');
+  }
+  if (m?.role !== 'signal') return false;
+  const type = m?.content?.metadata?.signal?.type;
+  return type === 'user' || type === 'user-message' || isWorkThreadReport(m);
+}
+
+/** The text of a thread's first turn by the person, for its display title. */
+// biome-ignore lint/suspicious/noExplicitAny: MastraDBMessage
+export function firstUserText(messages: any[]): string {
+  for (const m of messages) {
+    if (m?.role === 'assistant' || !isShownMessage(m) || isWorkThreadReport(m)) continue;
+    const text = messageText(m);
+    if (text) return text;
+  }
+  return '';
+}
+
 /** Thread display title: explicit title → first user message snippet → "New chat". */
 // biome-ignore lint/suspicious/noExplicitAny: StorageThreadType
 export function threadTitle(thread: any, firstUserMessage?: string): string {

@@ -8,7 +8,13 @@
 
 import type { Session } from '@mastra/core/agent-controller';
 import { registerApiRoute } from '@mastra/core/server';
-import { messageText, searchSnippet, threadTitle, toUIMessage } from '../lib/thread-utils';
+import {
+  firstUserText,
+  isShownMessage,
+  searchSnippet,
+  threadTitle,
+  toUIMessage,
+} from '../lib/thread-utils';
 import {
   WORK_THREAD_KEY,
   type WorkThreadStatus,
@@ -56,16 +62,7 @@ export const createThreadRoutes = (deps: ChatServerDeps) => [
         // messages for the first non-assistant text to use as the display title.
         let first = '';
         if (!explicitTitle) {
-          const msgs = await session.thread.listMessages({ threadId: t.id, limit: 8 });
-          for (const m of msgs) {
-            if ((m as { role?: string }).role !== 'assistant') {
-              const text = messageText(m);
-              if (text) {
-                first = text;
-                break;
-              }
-            }
-          }
+          first = firstUserText(await session.thread.listMessages({ threadId: t.id, limit: 8 }));
         }
         // Skip phantom empty threads (bound but never sent a message).
         if (!explicitTitle && !first) {
@@ -143,16 +140,7 @@ export const createThreadRoutes = (deps: ChatServerDeps) => [
           if (!explicit) {
             // No stored title yet — derive one from the first non-assistant turn
             // (the user's role="signal" message), same as /agent-controller/threads.
-            const msgs = await session.thread.listMessages({ threadId: id, limit: 8 });
-            for (const m of msgs) {
-              if ((m as { role?: string }).role !== 'assistant') {
-                const text = messageText(m);
-                if (text) {
-                  first = text;
-                  break;
-                }
-              }
-            }
+            first = firstUserText(await session.thread.listMessages({ threadId: id, limit: 8 }));
           }
           return {
             id,
@@ -178,7 +166,7 @@ export const createThreadRoutes = (deps: ChatServerDeps) => [
         return c.json({ error: 'not found' }, 404);
       }
       const messages = await session.thread.listMessages({ threadId: c.req.param('id') });
-      return c.json({ messages: messages.map(toUIMessage) });
+      return c.json({ messages: messages.filter(isShownMessage).map(toUIMessage) });
     },
   }),
 

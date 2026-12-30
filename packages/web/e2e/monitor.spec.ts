@@ -1,0 +1,119 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, type Page, test } from '@playwright/test';
+
+/**
+ * The agent monitor (/monitor), end-to-end on AIMock: a chat parks on an approval, the
+ * monitor shows it waiting at the top, and approving, declining or stopping from the card
+ * reaches the run. Fixtures: fixtures/chat.json (getWeather asks for approval first).
+ */
+
+const COMPOSER = 'Ask anything…';
+
+/** MONITOR_VIDEO=<dir> records the approve test (the pull request's screen recording). */
+const recording = process.env.MONITOR_VIDEO
+  ? { recordVideo: { dir: process.env.MONITOR_VIDEO, size: { width: 1280, height: 800 } } }
+  : {};
+
+async function startWeatherTurn(page: Page) {
+  await page.goto('/');
+  const box = page.getByPlaceholder(COMPOSER);
+  await expect(box).toBeVisible();
+  await box.click();
+  await box.pressSequentially("What's the weather in Los Angeles?", { delay: 8 });
+  await page.getByRole('button', { name: 'Submit' }).click();
+  // The chat's own card shows the run is parked on the approval.
+  await expect(page.getByRole('log').getByRole('alert')).toBeVisible();
+}
+
+/** The first card on the monitor, which is always the one waiting on the person. */
+function firstCard(monitor: Page) {
+  return monitor.getByRole('listitem').first();
+}
+
+test('approve from the monitor: the agent waits, is approved there, and finishes', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+    ...recording,
+  });
+  const chat = await context.newPage();
+  await startWeatherTurn(chat);
+
+  const monitor = await context.newPage();
+  await monitor.goto('/monitor');
+  await expect(monitor.getByText('Live')).toBeVisible();
+  const card = firstCard(monitor);
+  await expect(card.getByRole('img', { name: 'Waiting on you' })).toBeVisible();
+
+  await card.getByRole('button', { name: /^Approve, / }).click();
+  await expect(chat.getByRole('log').getByText(/los angeles looks clear/i)).toBeVisible();
+  await expect(monitor.getByRole('img', { name: 'Done' }).first()).toBeVisible();
+  await context.close();
+});
+
+test('decline and stop work from the monitor', async ({ browser }) => {
+  const context = await browser.newContext();
+  const chat = await context.newPage();
+  const monitor = await context.newPage();
+
+  await startWeatherTurn(chat);
+  await monitor.goto('/monitor');
+  await expect(firstCard(monitor).getByRole('img', { name: 'Waiting on you' })).toBeVisible();
+  await firstCard(monitor)
+    .getByRole('button', { name: /^Decline, / })
+    .click();
+  await expect(monitor.getByRole('img', { name: 'Waiting on you' })).toHaveCount(0);
+
+  await startWeatherTurn(chat);
+  await expect(firstCard(monitor).getByRole('img', { name: 'Waiting on you' })).toBeVisible();
+  await firstCard(monitor)
+    .getByRole('button', { name: /^Stop, / })
+    .click();
+  await expect(firstCard(monitor).getByRole('img', { name: 'Stopped' })).toBeVisible();
+  await context.close();
+});
+
+test('Open goes to the thread', async ({ browser }) => {
+  const context = await browser.newContext();
+  const chat = await context.newPage();
+  await startWeatherTurn(chat);
+  const monitor = await context.newPage();
+  await monitor.goto('/monitor');
+  await expect(firstCard(monitor).getByRole('img', { name: 'Waiting on you' })).toBeVisible();
+  // Follow this agent's card by its thread: it moves down once it no longer waits.
+  const id = await firstCard(monitor).getAttribute('data-thread-id');
+  const card = monitor.locator(`li[data-thread-id="${id}"]`);
+  // Leave nothing parked for the next test, then open the finished thread.
+  await card.getByRole('button', { name: /^Approve, / }).click();
+  await expect(card.getByRole('img', { name: 'Done' })).toBeVisible();
+  await card.getByRole('link', { name: /^Open, / }).click();
+  await expect(monitor).toHaveURL(/#thread=/);
+  await expect(monitor.getByRole('log').getByText(/los angeles looks clear/i)).toBeVisible();
+  await context.close();
+});
+
+test('the monitor has no axe violations, works on a phone and at 400% zoom', async ({ page }) => {
+  await page.goto('/monitor');
+  await expect(page.getByRole('heading', { name: 'Agents' })).toBeVisible();
+  // AxeBuilder's Page type lags this Playwright's, so the page is passed untyped.
+  const results = await new AxeBuilder({ page: page as never })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+  expect(results.violations).toEqual([]);
+
+  // 400% zoom of a 1280px window is a 320px-wide layout: nothing scrolls sideways.
+  await page.setViewportSize({ width: 320, height: 640 });
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
+  // Every button is at least 24 by 24 pixels.
+  for (const button of await page.getByRole('button').all()) {
+    const box = await button.boundingBox();
+    if (box) {
+      expect(box.width).toBeGreaterThanOrEqual(24);
+      expect(box.height).toBeGreaterThanOrEqual(24);
+    }
+  }
+});
