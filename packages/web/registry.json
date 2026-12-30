@@ -378,6 +378,7 @@
         "https://ai-sdk.dev/elements/api/registry/inline-citation.json",
         "https://ai-sdk.dev/elements/api/registry/message.json",
         "https://ai-sdk.dev/elements/api/registry/plan.json",
+        "https://ai-sdk.dev/elements/api/registry/question.json",
         "https://ai-sdk.dev/elements/api/registry/queue.json",
         "https://ai-sdk.dev/elements/api/registry/reasoning.json",
         "https://ai-sdk.dev/elements/api/registry/sources.json",

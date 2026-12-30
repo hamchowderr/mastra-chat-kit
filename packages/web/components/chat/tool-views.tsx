@@ -1,7 +1,7 @@
 'use client';
 
 import { CheckIcon, MessageCircleQuestionMarkIcon, TargetIcon, XIcon } from 'lucide-react';
-import { type ComponentProps, useEffect, useRef, useState } from 'react';
+import { type ComponentProps, useEffect, useRef } from 'react';
 import {
   ChainOfThought,
   ChainOfThoughtContent,
@@ -22,6 +22,16 @@ import {
   InlineCitationSource,
   InlineCitationText,
 } from '@/components/ai-elements/inline-citation';
+import {
+  Question,
+  QuestionActions,
+  QuestionInput,
+  QuestionOption,
+  QuestionOptions,
+  QuestionPrompt,
+  type QuestionResponse,
+  QuestionSubmit,
+} from '@/components/ai-elements/question';
 import { Source, Sources, SourcesContent, SourcesTrigger } from '@/components/ai-elements/sources';
 import {
   Terminal,
@@ -271,11 +281,12 @@ export function GoalCard({ goal, onClear }: { goal: AgentControllerGoal; onClear
 
 /**
  * `ask_user` prompt: the agent paused to ask a clarifying question and the run is
- * suspended awaiting the answer (see the `tool_suspended` reducer). Renders one of
- * three shapes from the suspend payload — free-text (a textarea), single-select
- * (choice buttons that answer on click), or multi-select (toggle chips + Send). The
- * answer resumes the suspended tool (POST .../sessions/:sessionId/tool-suspension, Mastra's built-in route), which streams the
- * resumed run as its own SSE. Focuses the input on mount so answering is immediate.
+ * suspended awaiting the answer (see the `tool_suspended` reducer). Built on AI Elements'
+ * `Question`, in one of three shapes from the suspend payload: free text (a textarea;
+ * Enter sends), single-select (a choice answers on click), or multi-select (toggle
+ * choices, then Send). The answer resumes the suspended tool (POST
+ * .../sessions/:sessionId/tool-suspension, Mastra's built-in route). Focuses the input on
+ * mount so answering is immediate.
  */
 export function AskUserPrompt({
   suspension,
@@ -287,26 +298,28 @@ export function AskUserPrompt({
   const { question, options, selectionMode, toolCallId } = suspension;
   const hasOptions = Array.isArray(options) && options.length > 0;
   const isMulti = selectionMode === 'multi_select';
-  const [text, setText] = useState('');
-  const [picked, setPicked] = useState<string[]>([]);
-  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
 
-  // Focus the free-text input once when the prompt appears (ref+effect, not
-  // autoFocus, so it's a one-shot and doesn't fight re-renders).
+  // Focus the free-text input once when the prompt appears (one-shot, not autoFocus).
   useEffect(() => {
-    if (!hasOptions) inputRef.current?.focus();
+    if (!hasOptions) formRef.current?.querySelector('textarea')?.focus();
   }, [hasOptions]);
 
-  const submitText = () => {
-    const v = text.trim();
-    if (v) onAnswer(v, toolCallId);
+  const submit = (response: QuestionResponse) => {
+    if (hasOptions) {
+      if (response.selectedValues.length) onAnswer([...response.selectedValues], toolCallId);
+    } else if (response.text) {
+      onAnswer(response.text, toolCallId);
+    }
   };
-  const toggle = (label: string) =>
-    setPicked((cur) => (cur.includes(label) ? cur.filter((l) => l !== label) : [...cur, label]));
 
   return (
-    // Concentric radii: outer rounded-xl (12px), inner controls rounded-lg (8px) — matches GoalCard.
-    <div className="my-3 rounded-xl border border-border bg-card p-4 text-pretty shadow-[var(--shadow-float)]">
+    <Question
+      ref={formRef}
+      selectionMode={isMulti ? 'multiple' : 'single'}
+      onSubmit={submit}
+      className="my-3 space-y-3 rounded-xl border-border bg-card text-pretty shadow-[var(--shadow-float)]"
+    >
       <div className="flex items-start gap-3">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
           <MessageCircleQuestionMarkIcon className="size-4" />
@@ -315,93 +328,52 @@ export function AskUserPrompt({
           <p className="font-medium text-muted-foreground text-xs uppercase tracking-wide">
             Question
           </p>
-          <p className="mt-1 text-pretty text-sm">{question}</p>
+          <QuestionPrompt className="mt-1 text-pretty font-normal">{question}</QuestionPrompt>
         </div>
       </div>
 
       {/* Answer controls, indented under the question text (32px chip + 12px gap). */}
-      <div className="mt-3 pl-11">
+      <div className="pl-11">
         {hasOptions ? (
-          isMulti ? (
-            <div className="flex flex-col gap-2">
-              <div className="flex flex-wrap gap-2">
-                {options.map((o) => {
-                  const on = picked.includes(o.label);
-                  return (
-                    <button
-                      key={o.label}
-                      type="button"
-                      onClick={() => toggle(o.label)}
-                      title={o.description}
-                      aria-pressed={on}
-                      className={cn(
-                        'rounded-lg border px-3 py-1.5 text-sm transition-[background-color,border-color,color,scale] active:scale-[0.96]',
-                        on
-                          ? 'border-primary bg-primary/10 text-foreground'
-                          : 'border-border bg-background text-muted-foreground hover:text-foreground',
-                      )}
-                    >
-                      {o.label}
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => picked.length && onAnswer(picked, toolCallId)}
-                  disabled={picked.length === 0}
-                  className="rounded-lg bg-primary px-3 py-1.5 font-medium text-primary-foreground text-sm transition-[opacity,scale] active:scale-[0.96] disabled:opacity-50"
-                >
-                  Send{picked.length ? ` (${picked.length})` : ''}
-                </button>
-              </div>
-            </div>
-          ) : (
-            // single-select: clicking a choice answers immediately.
-            <div className="flex flex-wrap gap-2">
+          <div className="flex flex-col gap-2">
+            <QuestionOptions>
               {options.map((o) => (
-                <button
+                <QuestionOption
                   key={o.label}
-                  type="button"
-                  onClick={() => onAnswer(o.label, toolCallId)}
+                  value={o.label}
                   title={o.description}
-                  className="rounded-lg border border-border bg-background px-3 py-1.5 text-foreground text-sm transition-[background-color,border-color,scale] hover:border-primary hover:bg-primary/5 active:scale-[0.96]"
+                  size="sm"
+                  // Single-select answers on click: there is nothing else to choose.
+                  {...(isMulti ? {} : { onClick: () => onAnswer(o.label, toolCallId) })}
                 >
                   {o.label}
-                </button>
+                </QuestionOption>
               ))}
-            </div>
-          )
+            </QuestionOptions>
+            {isMulti && (
+              <QuestionActions>
+                <QuestionSubmit size="sm">Send</QuestionSubmit>
+              </QuestionActions>
+            )}
+          </div>
         ) : (
-          // free-text: Enter sends, Shift+Enter for a newline.
           <div className="flex items-end gap-2">
-            <textarea
-              ref={inputRef}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
+            <QuestionInput
+              rows={1}
+              placeholder="Type your answer…"
+              className="min-h-9 flex-1 resize-none"
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
-                  submitText();
+                  e.currentTarget.form?.requestSubmit();
                 }
               }}
-              rows={1}
-              placeholder="Type your answer…"
-              className="min-h-9 flex-1 resize-none rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
-            <button
-              type="button"
-              onClick={submitText}
-              disabled={!text.trim()}
-              className="shrink-0 rounded-lg bg-primary px-3 py-2 font-medium text-primary-foreground text-sm transition-[opacity,scale] active:scale-[0.96] disabled:opacity-50"
-            >
-              Send
-            </button>
+            <QuestionSubmit>Send</QuestionSubmit>
           </div>
         )}
       </div>
-    </div>
+    </Question>
   );
 }
 
