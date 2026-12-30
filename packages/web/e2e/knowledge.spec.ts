@@ -119,3 +119,34 @@ test("a page's details link each change to its conversation; on a phone it opens
   await expect(page).toHaveURL(/#thread=/);
   await expect(page.getByRole('log').getByText('Added the note to Tool approvals')).toBeVisible();
 });
+
+test('a question lights up the pages the search returns, and Links moves a page to the middle', async ({
+  page,
+}) => {
+  await page.goto('/knowledge');
+  await expect(page.getByRole('button', { name: /^Tool approvals\./ })).toBeVisible();
+  const answered = page.waitForResponse((r) => r.url().includes('/knowledge/search?q='));
+  await page.getByRole('searchbox').fill('When does a tool ask for approval?');
+  const { hits } = (await (await answered).json()) as { hits: { pageId: string }[] };
+  const expected = [...new Set(hits.map((h) => h.pageId))].sort();
+  expect(expected.length).toBeGreaterThan(0);
+  const found = () =>
+    page
+      .locator('[data-found]')
+      .evaluateAll((all) => all.map((el) => el.getAttribute('data-page-id')).sort());
+  await expect.poll(found).toEqual(expected);
+  await expectNoViolations(page);
+
+  await page.getByRole('button', { name: 'Groups' }).click();
+  expect(await found()).toEqual(expected);
+  await expectNoViolations(page);
+
+  await page.getByRole('searchbox').fill('');
+  await page.getByRole('button', { name: 'Links' }).click();
+  const drawing = page.getByRole('group', { name: /^Pages linked with/ });
+  const other = drawing.getByRole('button').nth(1);
+  const name = (await other.getAttribute('aria-label'))?.split('.')[0];
+  await other.click();
+  await expect(page.getByRole('group', { name: `Pages linked with ${name}` })).toBeVisible();
+  await expectNoViolations(page);
+});

@@ -244,6 +244,7 @@ const ENGINE_FILES = [
   'lib/agent-controller/use-agent-monitor.ts',
   // The connection the monitor reads through: notices a silent feed and starts afresh.
   'lib/agent-controller/live-feed.ts',
+  'lib/agent-controller/use-knowledge-search.ts',
   // Unread marks, counts, per-thread cost and hidden-tab alerts (opening a thread marks it read).
   'lib/agent-controller/monitor-extras.ts',
   'lib/agent-controller/tool-marks.ts',

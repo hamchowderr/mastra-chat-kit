@@ -1,19 +1,13 @@
 'use client';
 
 import { BookOpenIcon, SearchIcon, UserIcon } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { type KnowledgeHit, searchKnowledge } from '@/lib/agent-controller/kit-routes';
+import { useState } from 'react';
+import type { KnowledgeHit } from '@/lib/agent-controller/kit-routes';
+import {
+  type KnowledgeSearch,
+  useKnowledgeSearch,
+} from '@/lib/agent-controller/use-knowledge-search';
 import { cn } from '@/lib/utils';
-
-/** How long typing must pause before the search runs. */
-const DEBOUNCE_MS = 250;
-
-type SearchState =
-  | { kind: 'idle' }
-  | { kind: 'loading' }
-  | { kind: 'done'; hits: KnowledgeHit[] }
-  | { kind: 'off' }
-  | { kind: 'error' };
 
 /**
  * Knowledge tab — search the pages the agent answers from (Mastra Knowledge): the shared
@@ -23,30 +17,7 @@ type SearchState =
  */
 export function WorkbenchKnowledge() {
   const [query, setQuery] = useState('');
-  const [state, setState] = useState<SearchState>({ kind: 'idle' });
-
-  useEffect(() => {
-    const q = query.trim();
-    if (!q) {
-      setState({ kind: 'idle' });
-      return;
-    }
-    const aborter = new AbortController();
-    const timer = setTimeout(() => {
-      setState({ kind: 'loading' });
-      searchKnowledge(q, aborter.signal).then(
-        (hits) => setState(hits === null ? { kind: 'off' } : { kind: 'done', hits }),
-        (error: unknown) => {
-          if (!aborter.signal.aborted) setState({ kind: 'error' });
-          return error;
-        },
-      );
-    }, DEBOUNCE_MS);
-    return () => {
-      clearTimeout(timer);
-      aborter.abort();
-    };
-  }, [query]);
+  const state = useKnowledgeSearch(query);
 
   return (
     <div className="flex h-full flex-col gap-3">
@@ -68,7 +39,7 @@ export function WorkbenchKnowledge() {
   );
 }
 
-function Results({ state }: { state: SearchState }) {
+function Results({ state }: { state: KnowledgeSearch }) {
   if (state.kind === 'idle') {
     return (
       <Hint>

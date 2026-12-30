@@ -1,22 +1,25 @@
 'use client';
 
 import { PauseIcon, PlayIcon, XIcon } from 'lucide-react';
-import { type ReactNode, useEffect, useMemo, useState } from 'react';
-import { KnowledgeCircle, PageMark } from '@/components/knowledge/knowledge-circle';
+import { useEffect, useMemo, useState } from 'react';
+import { KnowledgeCircle } from '@/components/knowledge/knowledge-circle';
 import { KnowledgeGroups } from '@/components/knowledge/knowledge-groups';
+import { KnowledgeLinks } from '@/components/knowledge/knowledge-links';
+import { AskBox, Choice, type Options } from '@/components/knowledge/map-controls';
 import { PageDetailsView, when } from '@/components/knowledge/page-details';
+import { PageMark } from '@/components/knowledge/page-marks';
 import { AgentAvatar } from '@/components/monitor/agent-avatar';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { useIsMobile } from '@/hooks/use-mobile';
 import {
   type Circle,
-  type CircleMark,
   circleOf,
   NO_TOPIC,
   openPage,
   runsOf,
   shareText,
 } from '@/lib/agent-controller/knowledge-circle';
+import { linksAround, mostLinked } from '@/lib/agent-controller/knowledge-links';
 import {
   matches,
   type PageFilters,
@@ -30,6 +33,7 @@ import {
   useAgentMonitor,
 } from '@/lib/agent-controller/use-agent-monitor';
 import { type MapPage, useKnowledgeMap } from '@/lib/agent-controller/use-knowledge-map';
+import { useKnowledgeSearch } from '@/lib/agent-controller/use-knowledge-search';
 import { usePageDetails } from '@/lib/agent-controller/use-page-details';
 import { cn } from '@/lib/utils';
 
@@ -116,12 +120,11 @@ const KEY: { writer: Writer; opened: boolean; text: string }[] = [
   { writer: { kind: 'source' }, opened: false, text: 'Never opened by this agent' },
 ];
 
-type View = 'circle' | 'groups';
-type Options<T> = readonly (readonly [value: T, label: string])[];
-
+type View = 'circle' | 'groups' | 'links';
 const VIEWS: Options<View> = [
   ['circle', 'Circle'],
   ['groups', 'Groups'],
+  ['links', 'Links'],
 ];
 const WRITTEN_BY: Options<PageFilters['writtenBy']> = [
   ['all', 'Everyone'],
@@ -133,44 +136,6 @@ const TIMES: Options<number | undefined> = [
   [7, '7 days'],
   [30, '30 days'],
 ];
-
-/** A row of buttons with one pressed, its label shown before it. */
-function Choice<T>({
-  label,
-  value,
-  onChange,
-  options,
-}: {
-  label: string;
-  value: T;
-  onChange: (value: T) => void;
-  options: Options<T>;
-}): ReactNode {
-  return (
-    <fieldset className="flex items-center gap-1 rounded-lg border p-1">
-      <legend className="sr-only">{label}</legend>
-      <span aria-hidden className="px-1.5 text-xs text-zinc-600 dark:text-zinc-300">
-        {label}
-      </span>
-      {options.map(([option, text]) => (
-        <button
-          key={text}
-          type="button"
-          aria-pressed={option === value}
-          onClick={() => onChange(option)}
-          className={cn(
-            'min-h-8 rounded-md px-2.5 font-medium text-sm focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2',
-            option === value
-              ? 'bg-accent text-accent-foreground'
-              : 'text-zinc-600 hover:text-foreground dark:text-zinc-300',
-          )}
-        >
-          {text}
-        </button>
-      ))}
-    </fieldset>
-  );
-}
 
 /** Whether there is room for a page's details beside the map. */
 function useWide(): boolean {
@@ -203,17 +168,40 @@ export function KnowledgeMap({ className }: { className?: string }) {
   const view = picked ?? (isMobile ? 'groups' : 'circle');
   const [filters, setFilters] = useState<PageFilters>({ writtenBy: 'all' });
   const [selectedId, setSelectedId] = useState<string>();
+  // Links keeps its middle when the details are closed.
+  const [middleId, setMiddleId] = useState<string>();
+  const select = (id: string | undefined) => {
+    setSelectedId(id);
+    if (id) setMiddleId(id);
+  };
+  const [question, setQuestion] = useState('');
+  const search = useKnowledgeSearch(question);
   const { details, failed = false } = usePageDetails(selectedId, map);
 
   const pages = map?.pages;
   const agents = useMemo(() => agentsOf(pages ?? [], specialists), [pages, specialists]);
   const agent = agents.find((a) => a.id === agentId) ?? { id: 'chat', name: 'Chat' };
-  const circle = useMemo(() => {
+  const { circle, shown } = useMemo(() => {
     const all = pages ?? [];
     const shown = all.filter((p) => matches(p, agent.id, monitor.now, filters));
-    return circleOf(shown, agent.id, monitor.now, all);
+    return { shown, circle: circleOf(shown, agent.id, monitor.now, all) };
   }, [pages, agent.id, monitor.now, filters]);
   const open = pages && openPage(pages, monitor.cards, agent.id);
+
+  const links = useMemo(() => {
+    const all = map?.links ?? [];
+    const middle =
+      [middleId, open?.id].find((id) => shown.some((p) => p.id === id)) ?? mostLinked(shown, all);
+    return linksAround(shown, all, middle ?? '', agent.id);
+  }, [map, shown, middleId, open?.id, agent.id]);
+
+  // A page once, though a note on it can match as well.
+  const foundPages =
+    search.kind === 'done'
+      ? [...new Map(search.hits.map((h) => [h.pageId, { id: h.pageId, name: h.name }])).values()]
+      : [];
+  const found = search.kind === 'done' ? new Set(foundPages.map((p) => p.id)) : undefined;
+  const inView = new Set((view === 'links' ? links : circle).marks.map((m) => m.page.id));
   const testPages = pages?.filter((p) => p.test).length ?? 0;
 
   const names = new Map(pages?.map((p) => [p.id, p.name]));
@@ -228,7 +216,7 @@ export function KnowledgeMap({ className }: { className?: string }) {
     if (!count || !last) return `${agent.name} never opened it`;
     return `${agent.name} opened it ${count === 1 ? 'once' : `${count} times`}, last ${when(last)}`;
   };
-  const describe = ({ page }: CircleMark): string[] => {
+  const describe = (page: MapPage): string[] => {
     const { kind } = writerOf(page.updatedBy);
     return [
       topicOf(page),
@@ -251,7 +239,7 @@ export function KnowledgeMap({ className }: { className?: string }) {
       topic={topicOf(selected)}
       opened={openedText(selected)}
       nameOf={writerName}
-      onSelect={setSelectedId}
+      onSelect={select}
     />
   );
   const close = () => {
@@ -330,6 +318,14 @@ export function KnowledgeMap({ className }: { className?: string }) {
                   never see them.
                 </p>
               )}
+              <AskBox
+                question={question}
+                onAsk={setQuestion}
+                search={search}
+                found={foundPages}
+                hidden={foundPages.filter((p) => !inView.has(p.id)).length}
+                onSelect={select}
+              />
               <div className="flex flex-wrap items-center gap-3">
                 <Choice label="View" value={view} onChange={setView} options={VIEWS} />
                 <Choice
@@ -362,7 +358,17 @@ export function KnowledgeMap({ className }: { className?: string }) {
                     circle={circle}
                     selectedId={selectedId}
                     openId={open?.id}
-                    onSelect={setSelectedId}
+                    found={found}
+                    onSelect={select}
+                  />
+                ) : view === 'links' ? (
+                  <KnowledgeLinks
+                    links={links}
+                    openId={open?.id}
+                    selectedId={selectedId}
+                    found={found}
+                    onSelect={select}
+                    describe={describe}
                   />
                 ) : (
                   <KnowledgeCircle
@@ -370,7 +376,8 @@ export function KnowledgeMap({ className }: { className?: string }) {
                     agent={{ ...agent, ...agentState(monitor.cards, agent.id, monitor.connected) }}
                     openId={open?.id}
                     selectedId={selectedId}
-                    onSelect={setSelectedId}
+                    found={found}
+                    onSelect={select}
                     still={paused}
                     describe={describe}
                   />
