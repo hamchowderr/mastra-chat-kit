@@ -187,20 +187,29 @@ export type AgentControllerMemory = {
 };
 
 /**
- * One recurring schedule the controller agent has set up (native `mastra.schedules`).
+ * One schedule the controller agent has set up (native `mastra.schedules`): recurring
+ * (`cron`, perhaps until `endAt`) or one-time (`runAt`).
  * Fetched from `/api/agent-controller/schedules` (not folded from events) since schedule
  * CRUD happens through the agent's start_schedule / stop_schedule tools, then the
  * panel refetches when a run settles. Read-only in the UI (agent-driven).
  */
 export type AgentControllerSchedule = {
   id: string;
+  /** The cadence; empty for a one-time schedule. */
   cron: string;
   prompt: string;
-  status: 'active' | 'paused';
+  /** `completed`: a one-time schedule that ran, or a recurring one past its end. */
+  status: 'active' | 'paused' | 'completed';
   /** Epoch ms of the next planned fire (0 when paused/unknown). */
   nextFireAt: number;
   /** Epoch ms of the last fire, or null if it hasn't fired yet. */
   lastFireAt?: number | null;
+  /** A one-time schedule's time (epoch ms). */
+  runAt?: number;
+  /** When a recurring schedule stops (epoch ms). */
+  endAt?: number;
+  /** The IANA zone its cadence is read in. */
+  timezone?: string;
   name?: string;
 };
 

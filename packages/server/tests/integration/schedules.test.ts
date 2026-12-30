@@ -1,10 +1,23 @@
 import { Mastra } from '@mastra/core/mastra';
 import { InMemoryStore } from '@mastra/core/storage';
 import { afterEach, describe, expect, it } from 'vitest';
-import { listSchedules, startSchedule, stopSchedule } from '../../src/mastra/tools/schedule';
+import {
+  listSchedules,
+  startSchedule,
+  startScheduleInput,
+  stopSchedule,
+} from '../../src/mastra/tools/schedule';
 import { callTool } from '../helpers/call-tool';
 
-type Schedule = { id: string; status: string; cron: string; prompt: string };
+type Schedule = {
+  id: string;
+  status: string;
+  cron: string;
+  prompt: string;
+  runAt?: number;
+  endAt?: number;
+  timezone?: string;
+};
 type ScheduleList = { schedules: { id: string }[] };
 
 /**
@@ -71,5 +84,56 @@ describe('recurring schedules — start/stop/list tools (native mastra.schedules
       // No agent thread/resource → the tool refuses (a schedule fires into a thread).
       callTool<Schedule>(startSchedule, { cron: FUTURE_CRON, prompt: 'x' }, { mastra, agent: {} }),
     ).rejects.toThrow(/thread/i);
+  });
+
+  it("runs once at a time, or repeats until an end date, in the user's zone", async () => {
+    mastra = new Mastra({ storage: new InMemoryStore() });
+    const inAYear = Date.now() + 365 * 24 * 3600 * 1000;
+    const once = await callTool<Schedule>(
+      startSchedule,
+      { runAt: new Date(inAYear).toISOString(), prompt: 'Renew the domain.' },
+      { mastra, agent },
+    );
+    expect(once).toMatchObject({ cron: '', runAt: inAYear, status: 'active' });
+
+    const zone = { get: (k: string) => (k === 'timeZone' ? 'America/Los_Angeles' : undefined) };
+    const bounded = await callTool<Schedule>(
+      startSchedule,
+      { cron: FUTURE_CRON, endAt: new Date(inAYear).toISOString(), prompt: 'Daily check.' },
+      { mastra, agent, requestContext: zone },
+    );
+    expect(bounded).toMatchObject({
+      cron: FUTURE_CRON,
+      endAt: inAYear,
+      timezone: 'America/Los_Angeles',
+    });
+  });
+
+  it('takes either a cadence or a time, and an end date only with a cadence', () => {
+    const at = new Date(Date.now() + 3600_000).toISOString();
+    const ok = (v: unknown) => startScheduleInput.safeParse(v).success;
+    expect(ok({ cron: FUTURE_CRON, prompt: 'x' })).toBe(true);
+    expect(ok({ runAt: at, prompt: 'x' })).toBe(true);
+    expect(ok({ cron: FUTURE_CRON, endAt: at, prompt: 'x' })).toBe(true);
+    expect(ok({ prompt: 'x' })).toBe(false);
+    expect(ok({ cron: FUTURE_CRON, runAt: at, prompt: 'x' })).toBe(false);
+    expect(ok({ runAt: at, endAt: at, prompt: 'x' })).toBe(false);
+    expect(ok({ runAt: 'tomorrow at 9', prompt: 'x' })).toBe(false);
+  });
+
+  it("lists and pauses only the user's own schedules", async () => {
+    mastra = new Mastra({ storage: new InMemoryStore() });
+    const mine = await callTool<Schedule>(
+      startSchedule,
+      { cron: FUTURE_CRON, prompt: 'Mine.' },
+      { mastra, agent },
+    );
+    const other = { threadId: 't-other', resourceId: 'r-other', agentId: 'chat' };
+    const theirs = await callTool<ScheduleList>(listSchedules, {}, { mastra, agent: other });
+    expect(theirs.schedules).toEqual([]);
+    await expect(
+      callTool<Schedule>(stopSchedule, { scheduleId: mine.id }, { mastra, agent: other }),
+    ).rejects.toThrow(/No schedule/);
+    expect((await mastra.schedules.get(mine.id))?.status).toBe('active');
   });
 });

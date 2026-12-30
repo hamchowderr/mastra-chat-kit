@@ -7,6 +7,7 @@
 // ──────────────────────────────────────────────────────────────────────────
 
 import { registerApiRoute } from '@mastra/core/server';
+import { toScheduleView } from '../lib/schedule-view';
 import { resourceIdOf } from './resource';
 import { sessionForThread } from './thread-session';
 import type { ChatServerDeps } from './types';
@@ -114,30 +115,24 @@ export const createControllerRoutes = (deps: ChatServerDeps) => [
     },
   }),
 
-  // List the recurring schedules the controller agent has set up (the Schedules
-  // panel). Reads the native `mastra.schedules` service directly — the same
-  // service the agent's start_schedule / stop_schedule tools write to — and
-  // returns flat agent-schedule views. Read-only: creating/pausing is
+  // List the signed-in user's schedules (the Schedules panel). Reads the native
+  // `mastra.schedules` service directly — the same service the agent's start_schedule /
+  // stop_schedule tools write to — and returns flat agent-schedule views. Read-only: creating/pausing is
   // AGENT-DRIVEN (the user asks the agent), so there's no mutate route here.
   // The Mastra instance comes off the Hono context (`CustomRouteVariables`) rather
   // than an import — importing it from index.ts would be circular.
   registerApiRoute('/agent-controller/schedules', {
     method: 'GET',
     handler: async (c) => {
-      const rows = await c.get('mastra').schedules.list({ agentId: deps.agentId });
+      // The signed-in user's own schedules only.
+      const rows = await c.get('mastra').schedules.list({
+        agentId: deps.agentId,
+        resourceId: resourceIdOf(c),
+      });
       const schedules = rows
         // biome-ignore lint/suspicious/noExplicitAny: AnySchedule union — agent schedules carry agentId
         .filter((s: any) => s?.agentId)
-        // biome-ignore lint/suspicious/noExplicitAny: flat AgentSchedule view
-        .map((s: any) => ({
-          id: String(s.id),
-          cron: String(s.cron ?? ''),
-          prompt: String(s.prompt ?? ''),
-          status: s.status === 'paused' ? 'paused' : 'active',
-          nextFireAt: typeof s.nextFireAt === 'number' ? s.nextFireAt : 0,
-          lastFireAt: typeof s.lastFireAt === 'number' ? s.lastFireAt : null,
-          ...(s.name ? { name: String(s.name) } : {}),
-        }))
+        .map(toScheduleView)
         .sort((a, b) => a.nextFireAt - b.nextFireAt);
       return c.json({ schedules });
     },
