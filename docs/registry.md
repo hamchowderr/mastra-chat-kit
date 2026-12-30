@@ -490,7 +490,7 @@ its findings straight to Writer. The message arrives as "From the "Research" thr
 with the sending thread kept as its author (Mastra's `author` on `queueMessage`, read with
 `getMessageAuthor`), and the reply reports to the main chat as usual. Only the main chat
 starts or suggests threads. Each message between threads counts a hop in the run's request
-context (`THREAD_HOPS_KEY`), and after `MAX_THREAD_HOPS` (3) in one chain a thread can't send
+context (`THREAD_HOPS_KEY`), and after `maxThreadHops` (default 10) in a row a thread can't send
 another, so two threads can't keep each other running. A message from you or the main chat
 starts the count again.
 

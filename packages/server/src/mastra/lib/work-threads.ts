@@ -141,6 +141,11 @@ export type WorkThreadsConfig = {
    */
   maxWorking?: number;
   /**
+   * How many messages threads may pass to each other in a row before they must stop and
+   * leave it to the main chat (work-thread-steering.ts). Default `MAX_THREAD_HOPS` (10).
+   */
+  maxThreadHops?: number;
+  /**
    * Asked before a queued thread starts, since nobody's request is behind that start: why the
    * resource may not run its agent now (a host's billing check, say), or null when it may. A
    * refused thread stays queued, its brief kept and the reason as its latest line, and is
@@ -898,6 +903,7 @@ export function createWorkThreads(config: WorkThreadsConfig) {
     untrusted: config.startsUntrusted,
     refusal: config.refusedSuggestion,
     agents: config.agents,
+    maxThreadHops: config.maxThreadHops,
   });
 
   return {

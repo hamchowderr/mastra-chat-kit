@@ -10,8 +10,9 @@
  * the other threads that main chat started, so threads can hand each other what they need:
  * Research passes its findings straight to Writer. A thread can list, read and message its
  * siblings, but only the main chat starts threads or suggests them. Each message between
- * threads counts a hop in the run's request context, and a run that is itself a reply chain
- * `MAX_THREAD_HOPS` long can't send another, so two threads can't keep each other running.
+ * threads counts a hop in the run's request context, and once threads have passed
+ * `maxThreadHops` (default `MAX_THREAD_HOPS`) in a row, with nothing from the person or the
+ * main chat in between, they can't send another, so two can't keep each other running.
  */
 
 import type { MessageAuthor } from '@mastra/core/agent';
@@ -41,8 +42,12 @@ export const READ_MESSAGES = 12;
  */
 export const THREAD_HOPS_KEY = 'chat-kit.threadHops';
 
-/** How long a chain of thread-to-thread messages may get before the threads must stop. */
-export const MAX_THREAD_HOPS = 3;
+/**
+ * How many messages threads may pass to each other in a row, with no message from the
+ * person or the main chat in between, unless the host sets `maxThreadHops`. Each one starts
+ * a paid run, so without a limit two threads could keep answering each other forever.
+ */
+export const MAX_THREAD_HOPS = 10;
 
 export type SteeringDeps = {
   storage: MastraStorage;
@@ -76,6 +81,8 @@ export type SteeringDeps = {
   refusal?: Record<string, unknown> | undefined;
   /** The specialists a thread can run as (`agents` on the work threads), for suggestions. */
   agents?: ReadonlyArray<{ id: string; description: string }> | undefined;
+  /** Messages threads may pass to each other in a row (default `MAX_THREAD_HOPS`). */
+  maxThreadHops?: number | undefined;
 };
 
 type ToolContext = {
@@ -87,6 +94,7 @@ type ToolContext = {
 const neverAsks = () => false;
 
 export function createSteeringTools(deps: SteeringDeps) {
+  const maxHops = deps.maxThreadHops ?? MAX_THREAD_HOPS;
   const memory = async () => {
     const store = await deps.storage.getStore('memory');
     if (!store) throw new Error('work threads need a memory store');
@@ -196,7 +204,7 @@ export function createSteeringTools(deps: SteeringDeps) {
 
   const messageThread = createTool({
     id: MESSAGE_THREAD_TOOL,
-    description: `Send one of this chat's threads a message: a change of plan, an answer it needs, or something to use. An idle thread starts working on it; a working one takes it up as soon as it finishes what it is doing. It reports to the main chat when it finishes. Not for a thread that is queued (it has not started) or waiting for the person (they answer in the thread). Inside a thread, use it to hand another thread something it needs (your findings, a file's path) or to ask it a question; its answer goes to the main chat, so read_thread it later rather than waiting. Threads may pass at most ${MAX_THREAD_HOPS} messages along one chain: after that, finish your own work and let the main chat decide.`,
+    description: `Send one of this chat's threads a message: a change of plan, an answer it needs, or something to use. An idle thread starts working on it; a working one takes it up as soon as it finishes what it is doing. It reports to the main chat when it finishes. Not for a thread that is queued (it has not started) or waiting for the person (they answer in the thread). Inside a thread, use it to hand another thread something it needs (your findings, a file's path) or to ask it a question; its answer goes to the main chat, so read_thread it later rather than waiting. Threads may pass at most ${maxHops} messages to each other in a row: after that, finish your own work and let the main chat decide.`,
     inputSchema: z.object({
       threadId: z.string().min(1).max(64),
       message: z
@@ -215,9 +223,9 @@ export function createSteeringTools(deps: SteeringDeps) {
       const { chatId, resourceId, info, self } = await ownThread(ctx as ToolContext, threadId);
       const from = (ctx as ToolContext | undefined)?.requestContext;
       const hops = self ? Number(from?.get(THREAD_HOPS_KEY) ?? 0) || 0 : 0;
-      if (self && hops >= MAX_THREAD_HOPS) {
+      if (self && hops >= maxHops) {
         throw new Error(
-          `Threads have passed ${hops} messages along this chain, the most allowed. Finish your own work; the main chat sees both threads and decides what comes next.`,
+          `Threads have passed ${hops} messages to each other in a row, the most this project allows (maxThreadHops). Finish your own work and say in your reply that you could not message the other thread; the main chat sees both threads and decides what comes next.`,
         );
       }
       if (info.status === 'queued') {

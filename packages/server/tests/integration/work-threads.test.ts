@@ -522,7 +522,7 @@ describe('work threads (AIMock)', () => {
         { threadId: recipes.threadId, message: 'Again.' },
         { ...fromPlan, requestContext: deep },
       ),
-    ).rejects.toThrow(/the most allowed/);
+    ).rejects.toThrow(/the most this project allows/);
     // Only the main chat suggests threads.
     const offer = { threads: [{ title: 'Summer plan', why: 'Next season.', brief: 'Plan it.' }] };
     await expect(call(SUGGEST_THREADS_TOOL, offer)).rejects.toThrow(/Only the main chat/);
