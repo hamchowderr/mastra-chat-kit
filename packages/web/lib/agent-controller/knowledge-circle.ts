@@ -7,26 +7,28 @@ import type { MapConversation, MapPage } from './use-knowledge-map';
 
 /** The rings, from the middle out: the distance of their pages and their outer edge. */
 export const RINGS = [
-  { name: 'Today', at: 139, edge: 172 },
-  { name: 'This week', at: 203, edge: 235 },
-  { name: '2 weeks', at: 262, edge: 292 },
-  { name: 'Longer', at: 321, edge: 350 },
+  { name: 'Today', at: 135, edge: 186 },
+  { name: 'This week', at: 218, edge: 250 },
+  { name: '2 weeks ago', at: 277, edge: 304 },
+  { name: 'Longer ago', at: 330, edge: 356 },
 ] as const;
 
 /** Where the slices begin, outside the agent. */
-export const SLICE_FROM = 70;
+export const SLICE_FROM = 84;
 
 /** Degrees left free at the top, for the rings' names. */
 const GAP = 30;
-/** Neighbors sit this much nearer and farther than their ring's middle, to fit more. */
-const STAGGER = [13, -13];
+/** Neighbors sit nearer and farther than their ring's middle, by this part of half its width. */
+const LANES = [0.4, -0.4];
 /** With more marks than this, they use four lanes of a ring instead of two. */
+const FULL = 60;
+const FULL_LANES = [0.66, -0.22, 0.22, -0.66];
+/** With more marks than this, none is moved to make room. */
 const CROWDED = 120;
-const CROWDED_STAGGER = [18, -6, 6, -18];
 /** Mark sizes: a page the agent never opened, then from one open to its most-opened page. */
-const NEVER = 11;
-const SMALLEST = 12;
-const LARGEST = 20;
+const NEVER = 9;
+const SMALLEST = 11;
+const LARGEST = 24;
 const CONVERSATION = 11;
 /** A speech bubble smaller than this is a dot. */
 const CONVERSATION_LEAST = 5;
@@ -111,6 +113,52 @@ export function overlapScale(marks: Placed[]): number {
   return Math.max(MIN_SCALE, scale);
 }
 
+/** Free space between two marks, and between a mark and the edge of its ring. */
+const APART = 5;
+const FROM_EDGE = 3;
+
+/**
+ * Moves marks that overlap apart, nearer or farther within their own ring, so big ones keep
+ * their size. Their angles stay.
+ */
+function spread(marks: (Placed & { ring: number })[]) {
+  const all = marks.map((mark) => {
+    const far = Math.hypot(mark.x, mark.y);
+    const inner = mark.ring ? (RINGS[mark.ring - 1]?.edge ?? 0) : SLICE_FROM;
+    const outer = RINGS[mark.ring]?.edge ?? far;
+    return {
+      mark,
+      across: mark.x / far,
+      down: mark.y / far,
+      least: inner + mark.r + FROM_EDGE,
+      most: outer - mark.r - FROM_EDGE,
+    };
+  });
+  const move = (m: (typeof all)[number], by: number) => {
+    const far = Math.hypot(m.mark.x, m.mark.y);
+    const to = Math.min(m.most, Math.max(m.least, far + by));
+    m.mark.x = m.across * to;
+    m.mark.y = m.down * to;
+  };
+  for (const m of all) move(m, 0);
+  for (let round = 0; round < 60; round++) {
+    let moved = false;
+    all.forEach((a, i) => {
+      for (const b of all.slice(i + 1)) {
+        if (a.mark.ring !== b.mark.ring) continue;
+        const between = Math.hypot(a.mark.x - b.mark.x, a.mark.y - b.mark.y);
+        const over = a.mark.r + b.mark.r + APART - between;
+        if (over <= 0) continue;
+        moved = true;
+        const out = Math.hypot(a.mark.x, a.mark.y) >= Math.hypot(b.mark.x, b.mark.y) ? 1 : -1;
+        move(a, (out * over) / 2);
+        move(b, (-out * over) / 2);
+      }
+    });
+    if (!moved) return;
+  }
+}
+
 /**
  * The Circle for one agent. An angle depends only on the pages and conversations shown, so
  * picking another agent moves marks nearer or farther, never around. `all` names the topics
@@ -154,8 +202,12 @@ export function circleOf(
   // Each topic gets a place per page and conversation, and a little room around them.
   const step = (360 - GAP) / Math.max(1, pages.length + talks + topics.length * 0.4);
 
-  const lanes = pages.length + talks > CROWDED ? CROWDED_STAGGER : STAGGER;
-  const lane = (i: number) => lanes[i % lanes.length] ?? 0;
+  const lanes = pages.length + talks > FULL ? FULL_LANES : LANES;
+  /** How far from the middle the `i`th mark of a slice sits in a ring. */
+  const distance = (ring: number, i: number) => {
+    const { at, edge } = RINGS[ring] ?? RINGS[3];
+    return at + (edge - at) * (lanes[i % lanes.length] ?? 0);
+  };
 
   const circle: Circle = { topics: [], marks: [], talks: [] };
   let angle = GAP / 2;
@@ -167,7 +219,7 @@ export function circleOf(
       const opens = opensOf(page);
       const ring = ringOf(last, now);
       const at = angle + step / 2;
-      const [x, y] = pointAt(at, (RINGS[ring]?.at ?? 0) + lane(i));
+      const [x, y] = pointAt(at, distance(ring, i));
       circle.marks.push({
         page,
         ring,
@@ -186,10 +238,7 @@ export function circleOf(
       );
       const last = times.length ? Math.max(...times) : undefined;
       const ring = ringOf(last, now);
-      const [x, y] = pointAt(
-        angle + step / 2,
-        (RINGS[ring]?.at ?? 0) + lane(topic.pages.length + i),
-      );
+      const [x, y] = pointAt(angle + step / 2, distance(ring, topic.pages.length + i));
       circle.talks.push({
         talk,
         ring,
@@ -214,16 +263,25 @@ export function circleOf(
     });
   }
   const placed = [...circle.marks, ...circle.talks];
-  const scale = overlapScale(placed);
+  let scale = overlapScale(placed);
+  // A crowded map has too little room to move anything, and too many pairs to try.
+  if (scale < 1 && placed.length <= CROWDED) {
+    const before = placed.map(({ x, y }) => ({ x, y }));
+    spread(placed);
+    const after = overlapScale(placed);
+    // Where a ring is full, moving marks can bring them closer to others.
+    if (after < scale) for (const [i, mark] of placed.entries()) Object.assign(mark, before[i]);
+    else scale = after;
+  }
   for (const mark of placed) mark.r *= scale;
   for (const talk of circle.talks) talk.r = Math.max(CONVERSATION_LEAST, talk.r);
   return circle;
 }
 
-/** "42%", "<1%", or "none" for a topic the agent never opened. */
+/** "42% of reads", "<1% of reads", or "never read" for a topic the agent never opened. */
 export function shareText({ share, opens }: Pick<CircleTopic, 'share' | 'opens'>): string {
-  if (!opens) return 'none';
-  return share < 0.01 ? '<1%' : `${Math.round(share * 100)}%`;
+  if (!opens) return 'never read';
+  return `${share < 0.01 ? '<1' : Math.round(share * 100)}% of reads`;
 }
 
 /** Runs that have not ended: a run that waits on the person still has its page open. */

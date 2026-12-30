@@ -6,6 +6,7 @@ import {
   pointAt,
   RINGS,
   ringOf,
+  SLICE_FROM,
   shareText,
 } from '@/lib/agent-controller/knowledge-circle';
 import type { MonitorCard } from '@/lib/agent-controller/use-agent-monitor';
@@ -71,7 +72,7 @@ describe('the Circle', () => {
         expect(mark.ring).toBe(ringOf(mark.page.opens[agent]?.last, NOW));
         const distance = Math.hypot(mark.x, mark.y);
         expect(distance).toBeLessThan(RINGS[mark.ring]?.edge ?? 0);
-        expect(distance).toBeGreaterThan(RINGS[mark.ring - 1]?.edge ?? 70);
+        expect(distance).toBeGreaterThan(RINGS[mark.ring - 1]?.edge ?? SLICE_FROM);
         const slice = topics.find((t) => t.id === mark.page.topicId);
         expect(mark.angle).toBeGreaterThan(slice?.from ?? 360);
         expect(mark.angle).toBeLessThan(slice?.to ?? 0);
@@ -85,16 +86,16 @@ describe('the Circle', () => {
     const shares = (agent: string) =>
       circleOf(PAGES, agent, NOW).topics.map((t) => [t.name, shareText(t)]);
     expect(shares('chat')).toEqual([
-      ['guides', '80%'],
-      ['market', 'none'],
-      [NO_TOPIC, '20%'],
+      ['guides', '80% of reads'],
+      ['market', 'never read'],
+      [NO_TOPIC, '20% of reads'],
     ]);
     expect(shares('research')).toEqual([
-      ['guides', '25%'],
-      ['market', '75%'],
-      [NO_TOPIC, 'none'],
+      ['guides', '25% of reads'],
+      ['market', '75% of reads'],
+      [NO_TOPIC, 'never read'],
     ]);
-    expect(shareText({ share: 0.004, opens: 1 })).toBe('<1%');
+    expect(shareText({ share: 0.004, opens: 1 })).toBe('<1% of reads');
   });
 
   it('draws a page opened more often bigger, and keeps every angle for another agent', () => {
@@ -105,6 +106,23 @@ describe('the Circle', () => {
     expect(circleOf(PAGES, 'research', NOW).marks.map((m) => m.angle)).toEqual(
       chat.map((m) => m.angle),
     );
+  });
+
+  it('moves marks that would overlap apart instead of shrinking them, and keeps their ring', () => {
+    const many = Array.from({ length: 24 }, (_, i) =>
+      page(`p${i}`, { topicId: `p${i % 4}`, opens: { chat: opened(HOUR, 9) } }),
+    );
+    const { marks } = circleOf(many, 'chat', NOW);
+    // The largest a mark gets: every page here is read as often.
+    expect(marks[0]?.r).toBeGreaterThan(18);
+    marks.forEach((a, i) => {
+      const far = Math.hypot(a.x, a.y);
+      expect(far - a.r).toBeGreaterThan(SLICE_FROM);
+      expect(far + a.r).toBeLessThan(RINGS[0].edge);
+      for (const b of marks.slice(i + 1)) {
+        expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(a.r + b.r);
+      }
+    });
   });
 
   it('shrinks the marks of a full map until none overlap', () => {

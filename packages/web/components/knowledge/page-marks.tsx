@@ -1,74 +1,50 @@
 'use client';
 
 import { type KeyboardEvent, useRef } from 'react';
-import { agentLook, BODY_COLORS } from '@/components/monitor/agent-avatar';
+import { topicClass } from '@/components/knowledge/topic-colors';
 import {
   type Placed,
   type PlacedPage,
   RINGS,
   type TalkMark,
 } from '@/lib/agent-controller/knowledge-circle';
-import { type Writer, writerOf } from '@/lib/agent-controller/knowledge-pages';
+import type { PlacedName } from '@/lib/agent-controller/knowledge-names';
 import type { MapConversation, MapPage } from '@/lib/agent-controller/use-knowledge-map';
 import { cn } from '@/lib/utils';
 
 /** The size of a drawing of pages, its middle at 0 0. */
-export const WIDTH = 1000;
-export const HEIGHT = 770;
-
-/** The least a mark's lines may fade: any less is under 3:1 on the background. */
-const FAINT = 0.75;
-
-/** What a mark shows inside, besides its color: eyes, a person, or lines of text. */
-const WRITER_MARK = {
-  agent: 'M-3.6 -3.4v5M3.6 -3.4v5',
-  person: 'M0 -5.6a2.7 2.7 0 1 0 .01 0M-5.4 5.8c0-6.4 10.8-6.4 10.8 0',
-  source: 'M-4.6 -3.8h9.2M-4.6 0h9.2M-4.6 3.8h5.4',
-} as const;
+export const WIDTH = 1040;
+export const HEIGHT = 850;
 
 /**
- * A page: colored by who wrote it last, hollow when the agent never opened it. A dimmed one
- * is small and empty instead of faint, so it still stands out from the background.
+ * A page in its topic's color, hollow when the agent never read it. A dimmed one is small
+ * and hollow instead of faint, so it still stands out. The rim in the page's background
+ * keeps every mark apart from the slice it sits on.
  */
 export function PageMark({
-  writer,
+  color,
   r: size,
   opened,
   dim = false,
 }: {
-  writer: Writer;
+  /** From `topicColors`. */
+  color: number;
   r: number;
   opened: boolean;
   dim?: boolean | undefined;
 }) {
-  const r = dim ? size * 0.6 : size;
-  const color =
-    writer.kind === 'agent'
-      ? BODY_COLORS[agentLook(writer.id).color].className
-      : 'text-zinc-600 dark:text-zinc-300';
+  const r = dim ? size * 0.55 : size;
+  const line = Math.min(2.5, r * 0.3);
   return (
-    <g className={color}>
-      <circle r={r} className="fill-background" />
+    <g className={cn(topicClass(color), 'text-(--topic)')}>
+      <circle r={r + line} className="fill-background" />
       <circle
-        r={r}
+        r={r - line / 2}
         fill="currentColor"
-        fillOpacity={opened && !dim ? 0.18 : 0}
+        fillOpacity={opened && !dim ? 1 : 0}
         stroke="currentColor"
-        strokeOpacity={opened && !dim ? 0.9 : FAINT}
-        strokeWidth={1.4}
+        strokeWidth={line}
       />
-      {!dim && (
-        <path
-          d={WRITER_MARK[writer.kind]}
-          transform={`scale(${r / 13})`}
-          fill="none"
-          stroke="currentColor"
-          strokeOpacity={opened ? 1 : FAINT}
-          strokeWidth={2}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      )}
     </g>
   );
 }
@@ -107,6 +83,7 @@ export const talkTitle = (talk: MapConversation) => talk.title || 'Untitled chat
 export function PageMarks({
   marks,
   talks = [],
+  colorOf,
   openId,
   selectedId,
   found,
@@ -117,6 +94,7 @@ export function PageMarks({
 }: {
   marks: (PlacedPage & { ring?: number })[];
   talks?: TalkMark[];
+  colorOf: (topicId: string | undefined) => number;
   openId: string | undefined;
   selectedId: string | undefined;
   found: ReadonlySet<string> | undefined;
@@ -177,17 +155,16 @@ export function PageMarks({
             onBlur={() => onNear(undefined)}
           >
             <PageMark
-              writer={writerOf(page.updatedBy)}
+              color={colorOf(page.topicId)}
               r={mark.r}
               opened={mark.opens > 0}
               dim={found && !found.has(page.id)}
             />
             <circle
               r={mark.r + 4}
-              fill="none"
               strokeWidth={2}
               className={cn(
-                'stroke-foreground opacity-0 group-hover:opacity-70 group-focus-visible:opacity-100',
+                'fill-transparent stroke-foreground opacity-0 group-hover:opacity-70 group-focus-visible:opacity-100',
                 (page.id === selectedId || page.id === openId || found?.has(page.id)) &&
                   'opacity-100',
               )}
@@ -224,6 +201,36 @@ export function PageMarks({
             className="fill-transparent stroke-foreground opacity-0 group-hover:opacity-70 group-focus-visible:opacity-100"
           />
         </a>
+      ))}
+    </g>
+  );
+}
+
+/** The names drawn beside their marks. The marks' accessible names say them already. */
+export function PageNames({
+  names,
+  found,
+}: {
+  names: PlacedName[];
+  found?: ReadonlySet<string> | undefined;
+}) {
+  return (
+    <g aria-hidden className="pointer-events-none">
+      {names.map(({ id, text, x, y, anchor }) => (
+        <text
+          key={id}
+          data-name-of={id}
+          textAnchor={anchor}
+          strokeWidth={4}
+          strokeLinejoin="round"
+          className={cn(
+            'stroke-background font-medium text-[14px] transition-transform duration-700 [paint-order:stroke] motion-reduce:transition-none',
+            found && !found.has(id) ? 'fill-zinc-600 dark:fill-zinc-400' : 'fill-foreground',
+          )}
+          style={{ transform: `translate(${x}px, ${y}px)` }}
+        >
+          {text}
+        </text>
       ))}
     </g>
   );

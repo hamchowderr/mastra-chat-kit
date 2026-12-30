@@ -44,7 +44,7 @@ const lowContrast = (page: Page) =>
     const low: string[] = [];
     let checked = 0;
     const lines =
-      '[data-page-id] [stroke="currentColor"], [data-thread-id] path, [data-slice][stroke-dasharray], [data-testid="open-line"], [data-link]';
+      '[data-page-id] [stroke="currentColor"], [data-thread-id] path, [data-testid="open-line"], [data-link]';
     for (const el of document.querySelectorAll(lines)) {
       const { stroke, strokeOpacity } = getComputedStyle(el);
       const got = ratio(stroke, Number(strokeOpacity));
@@ -87,7 +87,10 @@ test('every view works by keyboard alone, and every mark and text stands out', a
       await expectNoViolations(page);
       const { low, checked } = await lowContrast(page);
       expect(low).toEqual([]);
-      expect(checked).toBeGreaterThan(4);
+      // Every mark at least, and in a drawing its name too.
+      const marks = await page.locator('[data-page-id]').count();
+      expect(marks).toBeGreaterThan(0);
+      expect(checked).toBeGreaterThanOrEqual(view === 'Groups' ? marks : 2 * marks);
     }
 
     // Reach a page, open it, and close it again.

@@ -43,7 +43,7 @@ test('the dotted line follows the page an agent opens, live, until its run ends'
   // The page was read; the run now waits on the weather.
   await expect(line).toHaveAttribute('data-page', (await mark.getAttribute('data-page-id')) ?? '');
   await expect(mark).toHaveAttribute('data-ring', 'Today');
-  await expect(map.getByText(/Chat has “Tool approvals” open now/)).toBeVisible();
+  await expect(map.getByText(/Chat has Tool approvals open now/)).toBeVisible();
   if (process.env.KNOWLEDGE_SHOT) await map.screenshot({ path: process.env.KNOWLEDGE_SHOT });
 
   await approve.click();
@@ -69,6 +69,69 @@ test('the sidebar links to the map, which has no axe violations and fits a phone
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   expect(overflow).toBeLessThanOrEqual(0);
+});
+
+test('the controls share one row, wrap on a phone, and names cover no mark and no other name', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/knowledge');
+  const controls = [
+    page.getByRole('searchbox', { name: 'Find a page' }),
+    page.getByRole('button', { name: 'Filter' }),
+    page.getByRole('button', { name: 'Circle' }),
+    page.getByRole('button', { name: 'Links' }),
+  ];
+  const middles = () =>
+    Promise.all(
+      controls.map(async (control) => {
+        const box = await control.boundingBox();
+        return box ? Math.round(box.y + box.height / 2) : 0;
+      }),
+    );
+  await expect(controls[0]).toBeVisible();
+  const row = await middles();
+  expect(Math.max(...row) - Math.min(...row)).toBeLessThanOrEqual(2);
+
+  // Measured as drawn, with the real font.
+  await expect(page.locator('[data-name-of]').first()).toBeVisible();
+  const covered = () =>
+    page.evaluate(() => {
+      const inked = [...document.querySelectorAll('[data-name-of]')].map((el) => {
+        const { left, right, top, bottom } = el.getBoundingClientRect();
+        const id = el.getAttribute('data-name-of');
+        // The line's height without the space above and below the letters.
+        return { id, left, right, top: top + 3, bottom: bottom - 3 };
+      });
+      const marks = [...document.querySelectorAll('svg [data-page-id], svg [data-thread-id]')].map(
+        (el) => el.firstElementChild?.getBoundingClientRect() ?? new DOMRect(),
+      );
+      const names = inked.filter((a, i) =>
+        inked
+          .slice(i + 1)
+          .some(
+            (b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top,
+          ),
+      );
+      const onMarks = inked.filter((a) =>
+        marks.some(({ x, y, width }) => {
+          const [cx, cy] = [x + width / 2, y + width / 2];
+          const dx = cx - Math.min(a.right, Math.max(a.left, cx));
+          const dy = cy - Math.min(a.bottom, Math.max(a.top, cy));
+          return Math.hypot(dx, dy) < width / 2 - 2;
+        }),
+      );
+      return [...names, ...onMarks].map(({ id }) => id);
+    });
+  for (const view of ['Circle', 'Links']) {
+    await page.getByRole('button', { name: view }).click();
+    // Marks and names glide to their places.
+    await expect.poll(covered).toEqual([]);
+  }
+
+  await page.setViewportSize({ width: 390, height: 800 });
+  const wrapped = await middles();
+  expect(Math.max(...wrapped) - Math.min(...wrapped)).toBeGreaterThan(20);
 });
 
 test("a page's details link each change to its conversation; on a phone it opens on Groups", async ({
@@ -100,7 +163,12 @@ test("a page's details link each change to its conversation; on a phone it opens
   await expect(talk).toHaveCount(1);
   const href = await change.getByRole('link').getAttribute('href');
   await expect(talk).toHaveAttribute('href', href ?? '');
-  await page.getByRole('button', { name: 'Hidden' }).click();
+  await page.getByRole('button', { name: 'Close page' }).click();
+  await page.getByRole('button', { name: 'Filter' }).click();
+  await page.getByLabel('Show your conversations').uncheck();
+  await expectNoViolations(page);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Filter (1)' })).toBeVisible();
   await expect(talk).toHaveCount(0);
 
   // On a phone: Groups first, and the details open and close over it.
