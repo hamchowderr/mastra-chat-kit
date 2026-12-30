@@ -12,7 +12,7 @@ import {
   XIcon,
 } from 'lucide-react';
 import { useTheme } from 'next-themes';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { type MonitorStatus, STATUS_LABEL } from '@/lib/agent-controller/use-agent-monitor';
 import { cn } from '@/lib/utils';
 
@@ -65,8 +65,28 @@ export function AgentAvatar({
   const dim = status === 'sleeping' || status === 'stopped' || status === 'no-signal';
   const { resolvedTheme } = useTheme();
   const [webgl, setWebgl] = useState(true);
+  const swayRef = useRef<HTMLSpanElement>(null);
+  const sway = status === 'needs-you' && !still;
+  // Waiting on you: the whole avatar sways gently, about once a second (the calmer motion
+  // the owner chose on 0z6.3). Web Animations keep it inside this file, so a registry
+  // install needs no keyframes in the host's CSS.
+  useEffect(() => {
+    const el = swayRef.current;
+    if (!sway || !el?.animate) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const anim = el.animate(
+      [
+        { transform: 'rotate(-4deg)' },
+        { transform: 'rotate(4deg)' },
+        { transform: 'rotate(-4deg)' },
+      ],
+      { duration: 1100, iterations: Number.POSITIVE_INFINITY, easing: 'ease-in-out' },
+    );
+    return () => anim.cancel();
+  }, [sway]);
   return (
     <span
+      ref={swayRef}
       role="img"
       aria-label={STATUS_LABEL[status]}
       className={cn('relative inline-flex shrink-0', className)}
@@ -112,7 +132,8 @@ export function AgentAvatar({
           aria-hidden
           className={cn(
             'absolute -inset-[3px] rounded-full border-2 border-transparent border-t-blue-600 dark:border-t-blue-400',
-            !still && 'motion-safe:animate-spin',
+            // About 8 seconds a turn: calm enough that busy agents don't draw the eye.
+            !still && 'motion-safe:animate-[spin_8s_linear_infinite]',
           )}
         />
       )}

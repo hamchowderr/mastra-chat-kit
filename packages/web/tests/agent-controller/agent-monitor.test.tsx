@@ -233,9 +233,9 @@ describe('<AgentMonitor>', () => {
         ],
       });
     });
-    expect(container.querySelector('.motion-safe\\:animate-spin')).not.toBeNull();
+    expect(container.querySelector('[class*="animate-[spin_8s"]')).not.toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Pause motion' }));
-    expect(container.querySelector('.motion-safe\\:animate-spin')).toBeNull();
+    expect(container.querySelector('[class*="animate-[spin_8s"]')).toBeNull();
     await act(async () => {
       source.emit(
         'status',
