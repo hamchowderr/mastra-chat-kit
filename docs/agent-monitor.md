@@ -31,6 +31,13 @@ appear only on rows that need the user.
   `lib/agent-status.ts`), built on AgentController session events. Mastra PR
   [#33774](https://github.com/mastra-ai/mastra/pull/33774) adds `run_status` events in
   the same shape; swap to it once it ships.
+- Answers: Mastra sends no event when an approval or a question is answered, only
+  `tool_end` once the tool is through. While a thread waits, the server reads the
+  Session's display state twice a second, so the row says Working from the moment of the
+  answer, not when the run ends. A tool is named only while it runs.
+- Connection: the feed sends a `heartbeat` event every 15 seconds. After 2.5 missed ones
+  every row says No signal and the page opens a new connection, which starts with a
+  fresh snapshot. This catches a connection that goes silent without an error.
 - Goals: `agent.getObjective({ threadId })` and the `goal_evaluation` event. A goal is
   paused by Mastra when its budget (`maxRuns`) runs out; Resume raises the budget and
   sets it active (Mastra docs: "Budget exhausted → paused. Raise maxRuns, then resume").
