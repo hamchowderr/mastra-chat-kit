@@ -89,6 +89,8 @@ type Watched = {
   liveTools: Map<string, string>;
   /** The call the current thread waits on, seen parked on this Session. */
   parkedCall?: string | undefined;
+  /** The helper working now, kept while another call waits. */
+  helper?: string | undefined;
 };
 
 /** A running agent's activity is recorded at most this often, so a long reply isn't "quiet". */
@@ -283,6 +285,7 @@ export function trackAgentStatus(controller: AgentController, options: AgentStat
     update(resourceId, threadId, sessionId, {
       status: 'running',
       tool: [...entry.liveTools.values()].at(-1),
+      helper: entry.helper,
     });
   }
 
@@ -318,9 +321,11 @@ export function trackAgentStatus(controller: AgentController, options: AgentStat
           // The display state now describes another thread, so it can't say this was answered.
           entry.parkedCall = undefined;
           entry.liveTools.clear();
+          entry.helper = undefined;
           return;
         case 'agent_start':
           entry.liveTools.clear();
+          entry.helper = undefined;
           return on({ status: 'running', toolCount: 0 });
         case 'tool_start': {
           const prev = threadId ? records.get(key(resourceId, threadId)) : undefined;
@@ -371,8 +376,12 @@ export function trackAgentStatus(controller: AgentController, options: AgentStat
             ask: askLine(event.suspendPayload) ?? askLine(event.args),
           });
         case 'subagent_start':
+          entry.helper = event.agentType;
+          // Starting a helper is itself approved, and it starts before the next answer check.
+          checkAnswered(entry);
           return on({ helper: event.agentType });
         case 'subagent_end':
+          entry.helper = undefined;
           return on({ helper: undefined });
         case 'error':
           return on({ status: 'failed', reason: errorText(event.error) });
@@ -382,6 +391,7 @@ export function trackAgentStatus(controller: AgentController, options: AgentStat
           });
         case 'agent_end': {
           entry.liveTools.clear();
+          entry.helper = undefined;
           if (event.reason !== 'suspended') entry.parkedCall = undefined;
           // A goal can change without an evaluation (resumed, raised budget): read it again.
           if (threadId) readGoal(sessionId, resourceId, threadId);

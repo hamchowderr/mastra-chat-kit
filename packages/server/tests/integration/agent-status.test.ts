@@ -125,6 +125,24 @@ describe('agent status record', () => {
     expect(seen.slice(asked)[0]).toBe('running');
   });
 
+  it('names the helper only while it works, then succeeds', async () => {
+    const { session, threadId, record } = await setup('u-status-helper', new InMemoryStore(), null);
+    const seen: string[] = [];
+    tracker?.onChange((r) => {
+      if (r.threadId === threadId) seen.push(`${r.status}:${r.helper ?? '-'}`);
+    });
+    session.subscribe((event) => {
+      if (event.type === 'tool_approval_required')
+        session.respondToToolApproval({ decision: 'approve', toolCallId: event.toolCallId });
+    });
+    await session.sendMessage({ content: 'Use the code subagent to create hello.txt' });
+    await waitFor(() => record()?.status === 'success');
+    const helped = seen.lastIndexOf('running:code');
+    expect(helped).toBeGreaterThan(-1);
+    expect(seen.slice(helped + 1)).toContain('running:-');
+    expect(record()?.helper).toBeUndefined();
+  });
+
   it('records a stop as aborted with a reason', async () => {
     const { session, record } = await setup('u-status-abort');
     const done = session.sendMessage({ content: "What's the weather in Los Angeles?" });
@@ -133,6 +151,7 @@ describe('agent status record', () => {
     await done.catch(() => undefined);
     await waitFor(() => record()?.status === 'aborted');
     expect(record()?.reason).toBeTruthy();
+    expect(record()?.reason).not.toMatch(/restart/i);
   });
 
   it('keeps users apart', async () => {
