@@ -38,6 +38,7 @@ import { type ChatFeatures, features as defaultFeatures } from './features';
 import { DISCOVERY_BACKOFF_MS, disconnectFirecrawl, getFirecrawlTools } from './firecrawl';
 import { releaseIdleSessions } from './idle-sessions';
 import { createDefaultMemory, getSharedStore } from './memory';
+import { specialistMode, threadAgentsFor } from './specialist-modes';
 import { AUTO_ALLOWED_TOOLS, PLAN_MODE_TOOLS, resolveToolCategory } from './tool-categories';
 import { withTurnContext } from './turn-context';
 import { createWorkThreads, openWorkSession, type WorkThreads } from './work-threads';
@@ -77,16 +78,23 @@ export const CHAT_RESOURCE_ID = 'chat-kit-user';
  * a browser). Research reads the web through whichever of those is on, and gets
  * Knowledge's read tools while Knowledge is on.
  */
-export function chatSubagents(f: ChatFeatures): AgentControllerSubagent[] {
-  // Each gets today's date after its own instructions (subagents have no Memory, so no
-  // time signal), and the same cache marks as the chat agent.
+/** The specialists switched on (SUBAGENT_*), as defined: the source for both roles. */
+export function specialists(f: ChatFeatures): AgentControllerSubagent[] {
   return [
     ...(f.subagents.code ? [codeSubagent] : []),
     ...(f.subagents.research ? [researchSubagentFor(f)] : []),
     ...(f.subagents.writer ? [writerSubagent] : []),
     ...(f.subagents.review ? [reviewerSubagent] : []),
     ...(f.subagents.data ? [dataSubagent] : []),
-  ].map((subagent) => withTurnContext(subagent, { promptCache: f.promptCache }));
+  ];
+}
+
+export function chatSubagents(f: ChatFeatures): AgentControllerSubagent[] {
+  // Each gets today's date after its own instructions (subagents have no Memory, so no
+  // time signal), and the same cache marks as the chat agent.
+  return specialists(f).map((subagent) =>
+    withTurnContext(subagent, { promptCache: f.promptCache }),
+  );
 }
 
 /**
@@ -152,6 +160,8 @@ export function createChatAgentController(opts?: {
         getController: async (): Promise<AgentController> => controller,
         storage,
         agent,
+        // Each specialist can run a thread as itself (lib/specialist-modes.ts).
+        agents: threadAgentsFor(specialists(f)),
         // The controller's onSessionCreated (below) grants a thread's Session the same
         // tools unasked as the user's.
         openSession: openWorkSession,
@@ -186,6 +196,9 @@ export function createChatAgentController(opts?: {
         // submit_plan approval in this mode flips the session to `chat` (plan→build).
         transitionsTo: 'chat',
       },
+      // Each specialist as a mode, so it can speak in a thread itself: a work thread runs
+      // as one, and a person can switch a chat to one (lib/specialist-modes.ts).
+      ...specialists(f).map(specialistMode),
     ],
     storage,
     resourceId: opts?.resourceId ?? CHAT_RESOURCE_ID,

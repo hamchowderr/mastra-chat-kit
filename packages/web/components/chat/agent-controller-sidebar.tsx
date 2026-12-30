@@ -28,6 +28,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { useSpecialists } from '@/lib/agent-controller/specialists';
 import { type SearchHit, type ThreadItem, useThreads } from '@/lib/agent-controller/use-threads';
 import { cn } from '@/lib/utils';
 
@@ -70,6 +71,8 @@ export function AgentControllerSidebar({
 }) {
   const [showArchived, setShowArchived] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<ThreadItem | null>(null);
+  // Chats with a specialist directly are tagged with its name.
+  const specialists = useSpecialists();
 
   // All thread data + mutations live in the engine so a second skin inherits them
   // (bd h27). This component owns only presentation — including the toasts below,
@@ -238,6 +241,7 @@ export function AgentControllerSidebar({
                       onClick={() => onSelect(t.id)}
                       onArchive={() => handleArchive(t, true)}
                       onRename={(title) => handleRename(t, title)}
+                      partner={specialists.find((p) => p.modeId === t.modeId)?.name}
                       onDelete={() => setPendingDelete(t)}
                     />
                   ))}
@@ -263,6 +267,7 @@ export function AgentControllerSidebar({
                         onClick={() => onSelect(t.id)}
                         onArchive={() => handleArchive(t, false)}
                         onRename={(title) => handleRename(t, title)}
+                        partner={specialists.find((p) => p.modeId === t.modeId)?.name}
                         onDelete={() => setPendingDelete(t)}
                         archivedRow
                       />
@@ -329,8 +334,11 @@ function ChatRow({
   onRename,
   onDelete,
   archivedRow,
+  partner,
 }: {
   thread: ThreadItem;
+  /** The specialist this chat is with, when it is not the main chat. */
+  partner?: string | undefined;
   isActive: boolean;
   onClick: () => void;
   onArchive: () => void;
@@ -397,6 +405,11 @@ function ChatRow({
         className="flex h-10 min-w-0 flex-1 items-center px-2 text-left text-sm"
       >
         <span className="truncate">{thread.title}</span>
+        {partner && (
+          <span className="ml-2 shrink-0 rounded border px-1.5 text-xs text-zinc-700 dark:text-zinc-300">
+            {partner}
+          </span>
+        )}
       </button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>

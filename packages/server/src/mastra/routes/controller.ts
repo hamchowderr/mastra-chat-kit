@@ -69,8 +69,13 @@ export const createControllerRoutes = (deps: ChatServerDeps) => [
       const threadId = c.req.param('id');
       const target = await sessionForThread(deps, resourceIdOf(c), threadId);
       if (!target) return c.json({ error: 'not found' }, 404);
+      // The mode the thread runs in (Mastra's `currentModeId`), so a chat with a specialist
+      // reopens as one (lib/specialist-modes.ts) before any mode event arrives.
+      const stored = await target.session.thread.getById({ threadId }).catch(() => null);
+      const mode = (stored?.metadata as Record<string, unknown> | undefined)?.currentModeId;
+      const modeId = typeof mode === 'string' ? { modeId: mode } : {};
       // `work` tells the browser which Session to drive: `me::work:<threadId>` or `me`.
-      if (!target.work) return c.json({ work: false, running: false, events: [] });
+      if (!target.work) return c.json({ work: false, running: false, events: [], ...modeId });
       const state = target.session.displayState.get();
       const decorate = approvalDecorator(deps, deps.getAgentController, resourceIdOf(c));
       const events: unknown[] = [];
@@ -94,7 +99,7 @@ export const createControllerRoutes = (deps: ChatServerDeps) => [
           suspendPayload: s.suspendPayload,
         });
       }
-      return c.json({ work: true, running: state.isRunning, events });
+      return c.json({ work: true, running: state.isRunning, events, ...modeId });
     },
   }),
 

@@ -54,6 +54,9 @@ export const createThreadRoutes = (deps: ChatServerDeps) => [
         resolved?: boolean;
         /** The specialist doing the work, when the host offers several. */
         agent?: { id: string; name: string };
+        /** The controller mode the chat runs in (Mastra's `currentModeId`): a specialist's
+         * mode marks a chat with that specialist (lib/specialist-modes.ts). */
+        modeId?: string;
       }> = [];
       for (const t of threads) {
         const explicitTitle = typeof t.title === 'string' ? t.title.trim() : '';
@@ -69,12 +72,14 @@ export const createThreadRoutes = (deps: ChatServerDeps) => [
           continue;
         }
         const work = workThreadOf(t);
+        const modeId = (t.metadata as Record<string, unknown> | undefined)?.currentModeId;
         items.push({
           id: t.id,
           title: threadTitle(t, first),
           archived: Boolean((t.metadata as Record<string, unknown> | undefined)?.archived),
           createdAt: new Date(t.createdAt).toISOString(),
           updatedAt: new Date(t.updatedAt).toISOString(),
+          ...(typeof modeId === 'string' ? { modeId } : {}),
           ...(work
             ? {
                 parentThreadId: work.parentThreadId,

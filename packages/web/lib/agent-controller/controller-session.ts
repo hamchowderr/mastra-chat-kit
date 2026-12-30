@@ -26,14 +26,19 @@ export const workSession = (threadId: string) => `${SELF_SESSION}::work:${thread
 
 let client: MastraClient | null = null;
 
-/** The client for the same-origin proxy, made on first use (it needs `window`). */
-export function controllerSession(sessionId: string): AgentControllerSession {
+/** The controller on the same-origin proxy, its client made on first use (it needs `window`). */
+export function chatController() {
   client ??= new MastraClient({
     baseUrl: window.location.origin,
     apiPrefix: '/api/mastra',
     credentials: 'same-origin',
   });
-  return client.getAgentController(CONTROLLER_ID).session(sessionId);
+  return client.getAgentController(CONTROLLER_ID);
+}
+
+/** One Session on the controller. */
+export function controllerSession(sessionId: string): AgentControllerSession {
+  return chatController().session(sessionId);
 }
 
 /**

@@ -27,6 +27,8 @@ export type ThreadItem = {
    * how they are doing. Absent on an ordinary conversation.
    */
   parentThreadId?: string;
+  /** The controller mode the chat runs in; a specialist's mode marks a chat with it. */
+  modeId?: string;
   status?: WorkThreadStatus;
   /** Its progress checklist, as the thread's agent last left it. */
   tasks?: WorkThreadTask[];

@@ -26,6 +26,7 @@ import {
   getChatBrowser,
   getChatSession,
   getChatThreadSession,
+  specialists,
   WORKSPACE_ROOT,
 } from './lib/agent-controller';
 import { createServerAuth } from './lib/auth';
@@ -35,6 +36,7 @@ import { features } from './lib/features';
 import { getImage } from './lib/image-store';
 import { createMcpServer } from './lib/mcp';
 import { getSharedStore, getSharedVector, MESSAGE_VECTOR_INDEX } from './lib/memory';
+import { specialistModeId } from './lib/specialist-modes';
 import { readWorkspaceFile, readWorkspaceTree } from './lib/workspace-files';
 // The AgentController route contract, split by surface — see routes/. The modules
 // are FACTORIES over a dependency contract (routes/types.ts) rather than importers
@@ -167,7 +169,12 @@ const serverConfig = {
       defaultResourceId: CHAT_RESOURCE_ID,
       auth,
       modelAllowlist: chatServerDeps.modelAllowlist,
-      modeIds: new Set(['chat', 'plan']),
+      // The chat's own modes, and each specialist's (talk to one directly).
+      modeIds: new Set([
+        'chat',
+        'plan',
+        ...specialists(features).map((s) => specialistModeId(s.id)),
+      ]),
     }),
     {
       path: '/api/knowledge/*',
