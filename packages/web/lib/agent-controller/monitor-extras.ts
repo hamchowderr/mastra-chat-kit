@@ -81,19 +81,33 @@ const COUNTED: ReadonlyArray<[MonitorStatus, string]> = [
   ['queued', 'queued'],
 ];
 
+/** One count for the header: a status (or unread) and how many. */
+export type SummaryCount = { key: MonitorStatus | 'unread'; count: number; label: string };
+
+/** The counts worth a glance, most urgent first, for a skin to draw with its status icons. */
+export function summaryCounts(cards: MonitorCard[], unread = 0): SummaryCount[] {
+  const out: SummaryCount[] = [];
+  for (const [status, label] of COUNTED) {
+    const n = cards.filter((c) => c.status === status).length;
+    if (n)
+      out.push({
+        key: status,
+        count: n,
+        label: n === 1 && status === 'needs-you' ? 'needs you' : label,
+      });
+  }
+  if (unread) out.push({ key: 'unread', count: unread, label: 'unread' });
+  return out;
+}
+
 /**
  * "1 needs you · 3 working · 2 unread": counts first, so the line survives a glance or a
  * narrow tab title. Empty when nothing is going on.
  */
 export function summaryLine(cards: MonitorCard[], unread = 0): string {
-  const parts: string[] = [];
-  for (const [status, label] of COUNTED) {
-    const n = cards.filter((c) => c.status === status).length;
-    if (!n) continue;
-    parts.push(`${n} ${n === 1 && status === 'needs-you' ? 'needs you' : label}`);
-  }
-  if (unread) parts.push(`${unread} unread`);
-  return parts.join(' · ');
+  return summaryCounts(cards, unread)
+    .map((c) => `${c.count} ${c.label}`)
+    .join(' · ');
 }
 
 /** Puts the count of agents waiting on the user in the tab title while the page is open. */

@@ -110,7 +110,7 @@ export function askLine(value: unknown): string | undefined {
     Object.values(fields).find((v) => typeof v === 'string' && v.trim());
   if (typeof pick !== 'string') return undefined;
   const line = pick.replace(/\s+/g, ' ').trim();
-  return line.length > 160 ? `${line.slice(0, 159)}…` : line;
+  return line.length > 400 ? `${line.slice(0, 399)}…` : line;
 }
 
 const key = (resourceId: string, threadId: string) => `${resourceId}\u0000${threadId}`;

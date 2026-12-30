@@ -5,6 +5,7 @@
 // titles and queued work threads, turned into one card per agent. UI-free: a skin draws it.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { toolMark } from './tool-marks';
 import { type ThreadItem, useThreads, type WorkThreadStatus } from './use-threads';
 
 /** One thread's status record, as the server sends it (server lib/agent-status.ts). */
@@ -169,17 +170,29 @@ function detailOf(record: AgentStatusRecord | undefined, thread: ThreadItem | un
   if (record?.status === 'suspended') {
     if (record.waitingOn === 'question') {
       return record.ask
-        ? `Asks: ${record.ask}`
+        ? `Asks you: ${record.ask}`
         : 'Has a question for you. Answer it in the thread.';
     }
-    const tool = record.tool ?? 'a tool';
-    return record.ask ? `Wants to use ${tool}: ${record.ask}` : `Wants to use ${tool}.`;
+    return approvalLine(record.tool, record.ask);
   }
   if (record?.reason && record.status !== 'running') {
     return record.reason;
   }
   if (record?.status === 'running' && record.helper) return `Working with ${record.helper}.`;
   return thread?.latest;
+}
+
+/**
+ * What an approval asks, in plain words: the tool's plain name ("running a command") and
+ * then what exactly ("pnpm run deploy --prod"), so the user can decide from the row.
+ */
+export function approvalLine(tool: string | undefined, ask: string | undefined): string {
+  const mark = toolMark(tool);
+  const what =
+    mark.kind === 'icon' && mark.icon === 'wrench'
+      ? `using ${tool ?? 'a tool'}`
+      : mark.label.charAt(0).toLowerCase() + mark.label.slice(1);
+  return ask ? `Needs your OK for ${what}: ${ask}` : `Needs your OK for ${what}.`;
 }
 
 /** Statuses a goal or schedule on hold may turn into Paused: the agent is not doing anything. */

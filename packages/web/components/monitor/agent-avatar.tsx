@@ -18,7 +18,7 @@ import { type MonitorStatus, STATUS_LABEL } from '@/lib/agent-controller/use-age
 import { cn } from '@/lib/utils';
 
 /** One solid bubble per status, with a mark cut through it (white on the color). */
-const BUBBLE: Partial<Record<MonitorStatus, { icon: LucideIcon; className: string }>> = {
+export const BUBBLE: Partial<Record<MonitorStatus, { icon: LucideIcon; className: string }>> = {
   queued: { icon: ClockIcon, className: 'bg-slate-600' },
   paused: { icon: PauseIcon, className: 'bg-slate-700' },
   quiet: { icon: ClockIcon, className: 'bg-amber-700' },

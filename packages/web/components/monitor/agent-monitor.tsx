@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  ActivityIcon,
   BellIcon,
   BellOffIcon,
   CheckIcon,
@@ -11,7 +12,7 @@ import {
   XIcon,
 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AgentAvatar } from '@/components/monitor/agent-avatar';
+import { AgentAvatar, BUBBLE } from '@/components/monitor/agent-avatar';
 import { ToolMark } from '@/components/monitor/tool-mark';
 import {
   controllerSession,
@@ -24,7 +25,8 @@ import {
   costLine,
   isUnread,
   markThreadSeen,
-  summaryLine,
+  type SummaryCount,
+  summaryCounts,
   type ThreadCost,
   useMonitorAlerts,
   useSeen,
@@ -61,6 +63,10 @@ function useReducedMotion(): boolean {
   }, []);
   return reduced;
 }
+
+/** A square icon button: the word is its accessible name and its tooltip. */
+const iconButton =
+  'inline-flex size-9 shrink-0 items-center justify-center rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-60';
 
 const button =
   'inline-flex min-h-6 min-w-6 items-center gap-1 rounded-md px-2.5 py-1.5 font-medium text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-60';
@@ -203,11 +209,13 @@ function AgentCard({
           </p>
         ) : (
           card.detail && (
-            // What a waiting agent asks gets two lines; other details one.
+            // What a waiting agent asks gets three lines; other details one.
             <p
               className={cn(
-                'text-muted-foreground text-sm',
-                card.status === 'needs-you' ? 'line-clamp-2 break-words' : 'truncate',
+                'text-sm',
+                card.status === 'needs-you'
+                  ? 'line-clamp-3 break-words'
+                  : 'truncate text-muted-foreground',
               )}
             >
               {card.detail}
@@ -215,7 +223,7 @@ function AgentCard({
           )
         )}
       </div>
-      <div className="flex w-full flex-wrap justify-end gap-2 sm:w-auto sm:shrink-0">
+      <div className="flex w-full flex-wrap justify-end gap-1.5 sm:w-auto sm:shrink-0">
         {approval && (
           <>
             <button
@@ -223,18 +231,20 @@ function AgentCard({
               disabled={busy}
               onClick={() => decide(true)}
               aria-label={`Approve, ${who}`}
-              className={cn(button, 'bg-primary text-primary-foreground')}
+              title="Approve"
+              className={cn(iconButton, 'bg-primary text-primary-foreground')}
             >
-              <CheckIcon aria-hidden className="size-4" /> Approve
+              <CheckIcon aria-hidden className="size-4" />
             </button>
             <button
               type="button"
               disabled={busy}
               onClick={() => decide(false)}
               aria-label={`Decline, ${who}`}
-              className={cn(button, 'border bg-background')}
+              title="Decline"
+              className={cn(iconButton, 'border bg-background')}
             >
-              <XIcon aria-hidden className="size-4" /> Decline
+              <XIcon aria-hidden className="size-4" />
             </button>
           </>
         )}
@@ -256,9 +266,10 @@ function AgentCard({
             disabled={busy}
             onClick={stop}
             aria-label={`Stop, ${who}`}
-            className={cn(button, 'border bg-background')}
+            title="Stop"
+            className={cn(iconButton, 'border bg-background')}
           >
-            <SquareIcon aria-hidden className="size-3.5" /> Stop
+            <SquareIcon aria-hidden className="size-3.5" />
           </button>
         )}
         <a
@@ -266,12 +277,44 @@ function AgentCard({
           aria-label={`Open, ${who}`}
           title="Open"
           onClick={() => markThreadSeen(card.threadId)}
-          className={cn(button, 'text-muted-foreground hover:bg-muted hover:text-foreground')}
+          className={cn(iconButton, 'text-muted-foreground hover:bg-muted hover:text-foreground')}
         >
           <ExternalLinkIcon aria-hidden className="size-4" />
         </a>
       </div>
     </li>
+  );
+}
+
+/** One count in the header, in the same icon and color as the status bubble on the rows. */
+function CountChip({ count }: { count: SummaryCount }) {
+  const style =
+    count.key === 'working'
+      ? { icon: ActivityIcon, className: 'bg-blue-700' }
+      : count.key === 'unread'
+        ? undefined
+        : BUBBLE[count.key];
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full border bg-background py-0.5 pr-2.5 pl-0.5 text-sm">
+      {style ? (
+        <span
+          aria-hidden
+          className={cn(
+            'flex size-5 items-center justify-center rounded-full text-white',
+            style.className,
+          )}
+        >
+          <style.icon className="size-3" strokeWidth={3} />
+        </span>
+      ) : (
+        <span aria-hidden className="flex size-5 items-center justify-center">
+          <span className="size-2 rounded-full bg-blue-700 dark:bg-blue-400" />
+        </span>
+      )}
+      <span>
+        <span className="font-medium">{count.count}</span> {count.label}
+      </span>
+    </span>
   );
 }
 
@@ -291,7 +334,7 @@ export function AgentMonitor({
   const costs = useThreadCosts(refreshSignal);
   const unread = (card: MonitorCard) => isUnread(card, seen[card.threadId]);
   const unreadCount = cards.filter(unread).length;
-  const summary = summaryLine(cards, unreadCount);
+  const counts = summaryCounts(cards, unreadCount);
   useTitleCount(cards.filter((c) => c.status === 'needs-you').length);
   const { alerts, toggleAlerts } = useMonitorAlerts(cards);
   const reduced = useReducedMotion();
@@ -329,9 +372,6 @@ export function AgentMonitor({
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="font-semibold text-xl">Agents</h1>
-          <p className="text-muted-foreground text-sm">
-            {connected ? summary || 'Live, nothing running' : 'Connecting to the status feed…'}
-          </p>
         </div>
         <div className="flex flex-wrap gap-2">
           {alerts !== 'unsupported' && (
@@ -374,6 +414,19 @@ export function AgentMonitor({
           </button>
         </div>
       </header>
+      {connected && counts.length ? (
+        // Not a list: the rows are the page's list items, and the chips read as one line.
+        <p className="-mt-1 flex flex-wrap gap-1.5">
+          {counts.map((c) => (
+            <CountChip key={c.key} count={c} />
+          ))}
+        </p>
+      ) : (
+        <p className="text-muted-foreground text-sm">
+          {connected ? 'Live, nothing running' : 'Connecting to the status feed…'}
+        </p>
+      )}
+
       {/* Status changes are read here, polite, never moving focus. */}
       <p role="status" aria-live="polite" className="sr-only">
         {announcement}

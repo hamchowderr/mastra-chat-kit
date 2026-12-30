@@ -107,7 +107,7 @@ test('keyboard and screen reader: hear the wait, reach Approve by Tab, approve w
   // A screen reader hears the wait from the polite live region, without focus moving.
   await expect(monitor.getByRole('status')).toContainText('Waiting on you');
   // The row says what it asks, in words, not by color alone.
-  await expect(card).toContainText(/Wants to use getWeather: .*Los Angeles/i);
+  await expect(card).toContainText(/Needs your OK for .*Los Angeles/i);
   // The page with an agent waiting has no axe violations either.
   const results = await new AxeBuilder({ page: monitor as never })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
