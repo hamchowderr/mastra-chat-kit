@@ -30,6 +30,10 @@ describe('resolveToolCategory — what "Always allow" grants', () => {
     expect(resolveToolCategory(WORKSPACE_TOOLS.FILESYSTEM.DELETE)).toBeNull();
   });
 
+  it('asks before every sandbox restart, which can replace the sandbox and its files', () => {
+    expect(resolveToolCategory(WORKSPACE_TOOLS.SANDBOX.RESTART_SANDBOX)).toBeNull();
+  });
+
   it('keeps goals, schedules and subagents off the image grant', () => {
     expect(resolveToolCategory('generateImage')).toBe('other');
     for (const tool of ['setGoal', 'start_schedule', 'stop_schedule', 'subagent']) {
