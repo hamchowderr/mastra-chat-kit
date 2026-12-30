@@ -32,6 +32,9 @@ export type PageOpen = {
 /** One agent's opens of one page. `last` is epoch ms. */
 export type OpenSummary = { pageId: string; agentId: string; last: number; count: number };
 
+/** One agent's opens of one page in one conversation. `last` is epoch ms. */
+export type ThreadOpen = { threadId: string; pageId: string; agentId: string; last: number };
+
 const CREATE = [
   `CREATE TABLE IF NOT EXISTS chat_kit_page_opens (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -116,6 +119,19 @@ export function createPageOpens(client: Client) {
         agentId: String(r.agent_id),
         last: Number(r.last),
         count: Number(r.count),
+      }));
+    },
+    /** A user's opens by conversation, each page's last one per agent. */
+    async byThread(resourceId: string): Promise<ThreadOpen[]> {
+      const { rows } = await (await db()).execute({
+        sql: 'SELECT thread_id, page_id, agent_id, MAX(opened_at) AS last FROM chat_kit_page_opens WHERE resource_id = ? GROUP BY thread_id, page_id, agent_id',
+        args: [resourceId],
+      });
+      return rows.map((r) => ({
+        threadId: String(r.thread_id),
+        pageId: String(r.page_id),
+        agentId: String(r.agent_id),
+        last: Number(r.last),
       }));
     },
     /** Called when the saved opens changed. Returns an unsubscribe. */

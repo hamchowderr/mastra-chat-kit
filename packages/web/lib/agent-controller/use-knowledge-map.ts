@@ -27,16 +27,36 @@ export type MapPage = {
 
 export type MapLink = { from: string; to: string; kind: 'body' | 'note' };
 
-export type KnowledgeMap = { pages: MapPage[]; links: MapLink[] };
+/** One page in a conversation, by one agent. */
+export type MapTouch = { pageId: string; agentId: string; opened?: number; changed?: number };
 
-/** What changed: changed pages whole, and every link when any changed. */
-export type KnowledgeMapUpdate = { pages: MapPage[]; removed: string[]; links?: MapLink[] };
+/** A conversation of the signed-in user's. Its newest page comes first. */
+export type MapConversation = { id: string; title: string; pages: MapTouch[] };
+
+export type KnowledgeMap = {
+  pages: MapPage[];
+  links: MapLink[];
+  /** Newest first. */
+  conversations: MapConversation[];
+};
+
+/** What changed: changed pages whole; every link or conversation when any changed. */
+export type KnowledgeMapUpdate = {
+  pages: MapPage[];
+  removed: string[];
+  links?: MapLink[];
+  conversations?: MapConversation[];
+};
 
 export function applyUpdate(map: KnowledgeMap, update: KnowledgeMapUpdate): KnowledgeMap {
   const pages = new Map(map.pages.map((p) => [p.id, p]));
   for (const id of update.removed) pages.delete(id);
   for (const page of update.pages) pages.set(page.id, page);
-  return { pages: [...pages.values()], links: update.links ?? map.links };
+  return {
+    pages: [...pages.values()],
+    links: update.links ?? map.links,
+    conversations: update.conversations ?? map.conversations,
+  };
 }
 
 /**
@@ -52,7 +72,8 @@ export function useKnowledgeMap(url = '/api/agent-controller/knowledge/feed') {
       openLiveFeed({
         url,
         on: {
-          snapshot: ({ pages, links }: KnowledgeMap) => setMap({ pages, links }),
+          snapshot: ({ pages, links, conversations = [] }: KnowledgeMap) =>
+            setMap({ pages, links, conversations }),
           update: (update: KnowledgeMapUpdate) =>
             setMap((before) => before && applyUpdate(before, update)),
         },

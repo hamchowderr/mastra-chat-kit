@@ -3,7 +3,7 @@
 // is its topic, its size is how often. Plain numbers, no UI: a component draws them.
 
 import type { MonitorCard } from './use-agent-monitor';
-import type { MapPage } from './use-knowledge-map';
+import type { MapConversation, MapPage } from './use-knowledge-map';
 
 /** The rings, from the middle out: the distance of their pages and their outer edge. */
 export const RINGS = [
@@ -19,22 +19,27 @@ export const SLICE_FROM = 70;
 /** Degrees left free at the top, for the rings' names. */
 const GAP = 30;
 /** Neighbors sit this much nearer and farther than their ring's middle, to fit more. */
-const STAGGER = 13;
+const STAGGER = [13, -13];
+/** With more marks than this, they use four lanes of a ring instead of two. */
+const CROWDED = 120;
+const CROWDED_STAGGER = [18, -6, 6, -18];
 /** Mark sizes: a page the agent never opened, then from one open to its most-opened page. */
 const NEVER = 11;
 const SMALLEST = 12;
 const LARGEST = 20;
+const CONVERSATION = 11;
+/** A speech bubble smaller than this is a dot. */
+const CONVERSATION_LEAST = 5;
 /** Marks never shrink below this part of their size, however full the map is. */
 const MIN_SCALE = 0.25;
 
 export const NO_TOPIC = 'No topic yet';
 
-/** A page with its place in a drawing, from the drawing's middle. */
-export type PlacedPage = {
+/** A place in a drawing, from the drawing's middle. */
+export type Placed = { x: number; y: number; r: number };
+
+export type PlacedPage = Placed & {
   page: MapPage;
-  x: number;
-  y: number;
-  r: number;
   /** The agent's opens. */
   opens: number;
 };
@@ -45,6 +50,15 @@ export type CircleMark = PlacedPage & {
   /** Degrees clockwise from the top. */
   angle: number;
   /** Epoch ms of this agent's last open. */
+  last?: number;
+};
+
+/** A conversation, in the slice of the newest page it opened or changed. */
+export type TalkMark = Placed & {
+  talk: MapConversation;
+  topicId?: string;
+  ring: number;
+  /** Epoch ms of the last time this agent opened or changed a page in it. */
   last?: number;
 };
 
@@ -61,7 +75,7 @@ export type CircleTopic = {
   share: number;
 };
 
-export type Circle = { topics: CircleTopic[]; marks: CircleMark[] };
+export type Circle = { topics: CircleTopic[]; marks: CircleMark[]; talks: TalkMark[] };
 
 /** The point `radius` from the middle at `angle` degrees clockwise from the top. */
 export function pointAt(angle: number, radius: number): [x: number, y: number] {
@@ -87,7 +101,7 @@ export function ringOf(last: number | undefined, now: number): number {
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
 
 /** The largest scale, up to 1, at which no two marks overlap. */
-export function overlapScale(marks: PlacedPage[]): number {
+export function overlapScale(marks: Placed[]): number {
   let scale = 1;
   marks.forEach((a, i) => {
     for (const b of marks.slice(i + 1)) {
@@ -98,15 +112,16 @@ export function overlapScale(marks: PlacedPage[]): number {
 }
 
 /**
- * The Circle for one agent. A page's angle depends only on the pages shown, so picking
- * another agent moves pages nearer or farther, never around. `all` names the topics whose
- * own page is not shown.
+ * The Circle for one agent. An angle depends only on the pages and conversations shown, so
+ * picking another agent moves marks nearer or farther, never around. `all` names the topics
+ * whose own page is not shown.
  */
 export function circleOf(
   pages: MapPage[],
   agentId: string,
   now: number,
   all: MapPage[] = pages,
+  conversations: MapConversation[] = [],
 ): Circle {
   const names = new Map(all.map((p) => [p.id, p.name]));
   const groups = new Map<string | undefined, MapPage[]>();
@@ -114,6 +129,15 @@ export function circleOf(
     const group = groups.get(page.topicId);
     if (group) group.push(page);
     else groups.set(page.topicId, [page]);
+  }
+  const shown = new Map(pages.map((p) => [p.id, p]));
+  const talksOf = new Map<string | undefined, MapConversation[]>();
+  let talks = 0;
+  for (const talk of [...conversations].sort((a, b) => (a.id < b.id ? -1 : 1))) {
+    const page = talk.pages.flatMap((t) => shown.get(t.pageId) ?? [])[0];
+    if (!page) continue;
+    talksOf.set(page.topicId, [...(talksOf.get(page.topicId) ?? []), talk]);
+    talks += 1;
   }
   const topics = [...groups]
     .map(([id, own]) => ({
@@ -127,10 +151,13 @@ export function circleOf(
   const opensOf = (page: MapPage) => page.opens[agentId]?.count ?? 0;
   const total = pages.reduce((sum, p) => sum + opensOf(p), 0);
   const most = Math.max(1, ...pages.map(opensOf));
-  // Each topic gets a place per page, and a little room around them.
-  const step = (360 - GAP) / Math.max(1, pages.length + topics.length * 0.4);
+  // Each topic gets a place per page and conversation, and a little room around them.
+  const step = (360 - GAP) / Math.max(1, pages.length + talks + topics.length * 0.4);
 
-  const circle: Circle = { topics: [], marks: [] };
+  const lanes = pages.length + talks > CROWDED ? CROWDED_STAGGER : STAGGER;
+  const lane = (i: number) => lanes[i % lanes.length] ?? 0;
+
+  const circle: Circle = { topics: [], marks: [], talks: [] };
   let angle = GAP / 2;
   for (const topic of topics) {
     const from = angle;
@@ -140,7 +167,7 @@ export function circleOf(
       const opens = opensOf(page);
       const ring = ringOf(last, now);
       const at = angle + step / 2;
-      const [x, y] = pointAt(at, (RINGS[ring]?.at ?? 0) + (i % 2 ? -STAGGER : STAGGER));
+      const [x, y] = pointAt(at, (RINGS[ring]?.at ?? 0) + lane(i));
       circle.marks.push({
         page,
         ring,
@@ -149,6 +176,27 @@ export function circleOf(
         y,
         r: opens ? SMALLEST + (LARGEST - SMALLEST) * Math.sqrt(opens / most) : NEVER,
         opens,
+        ...(last !== undefined ? { last } : {}),
+      });
+      angle += step;
+    });
+    talksOf.get(topic.id)?.forEach((talk, i) => {
+      const times = talk.pages.flatMap((t) =>
+        t.agentId === agentId ? [t.opened ?? 0, t.changed ?? 0] : [],
+      );
+      const last = times.length ? Math.max(...times) : undefined;
+      const ring = ringOf(last, now);
+      const [x, y] = pointAt(
+        angle + step / 2,
+        (RINGS[ring]?.at ?? 0) + lane(topic.pages.length + i),
+      );
+      circle.talks.push({
+        talk,
+        ring,
+        x,
+        y,
+        r: CONVERSATION,
+        ...(topic.id !== undefined ? { topicId: topic.id } : {}),
         ...(last !== undefined ? { last } : {}),
       });
       angle += step;
@@ -165,8 +213,10 @@ export function circleOf(
       share: total ? opens / total : 0,
     });
   }
-  const scale = overlapScale(circle.marks);
-  for (const mark of circle.marks) mark.r *= scale;
+  const placed = [...circle.marks, ...circle.talks];
+  const scale = overlapScale(placed);
+  for (const mark of placed) mark.r *= scale;
+  for (const talk of circle.talks) talk.r = Math.max(CONVERSATION_LEAST, talk.r);
   return circle;
 }
 

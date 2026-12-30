@@ -120,7 +120,38 @@ describe('the Circle', () => {
   });
 
   it('has nothing to draw without pages', () => {
-    expect(circleOf([], 'chat', NOW)).toEqual({ topics: [], marks: [] });
+    expect(circleOf([], 'chat', NOW)).toEqual({ topics: [], marks: [], talks: [] });
+  });
+
+  it('gives conversations places of their own, the same for every agent', () => {
+    const pages = [1, 2, 3].map((i) => ({
+      id: `p${i}`,
+      name: `p${i}`,
+      createdAt: 1,
+      updatedAt: 1,
+      updatedBy: 'agent:chat',
+      notes: 0,
+      opens: {},
+    }));
+    const talks = [...Array(30)].map((_, i) => ({
+      id: `t${i}`,
+      title: `t${i}`,
+      pages: [{ pageId: `p${(i % 3) + 1}`, agentId: 'chat', opened: NOW }],
+    }));
+    const around = (agentId: string) => circleOf(pages, agentId, NOW, pages, talks);
+    const direction = ({ x, y }: { x: number; y: number }) => Math.atan2(y, x).toFixed(6);
+    const chat = around('chat');
+    const code = around('code');
+    expect(chat.talks).toHaveLength(30);
+    expect(chat.talks.every((t) => t.ring === 0)).toBe(true);
+    expect(code.talks.every((t) => t.ring === 3)).toBe(true);
+    expect(code.talks.map(direction)).toEqual(chat.talks.map(direction));
+    const placed = [...chat.marks, ...chat.talks];
+    placed.forEach((a, i) => {
+      for (const b of placed.slice(i + 1)) {
+        expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(a.r + b.r);
+      }
+    });
   });
 });
 

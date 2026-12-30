@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { HEIGHT, PageCard, PageMarks, WIDTH } from '@/components/knowledge/page-marks';
+import { HEIGHT, PageCard, PageMarks, talkTitle, WIDTH } from '@/components/knowledge/page-marks';
 import { AgentAvatar } from '@/components/monitor/agent-avatar';
 import {
   type Circle,
@@ -13,7 +13,7 @@ import {
   shareText,
 } from '@/lib/agent-controller/knowledge-circle';
 import type { MonitorStatus } from '@/lib/agent-controller/use-agent-monitor';
-import type { MapPage } from '@/lib/agent-controller/use-knowledge-map';
+import type { MapConversation, MapPage } from '@/lib/agent-controller/use-knowledge-map';
 import { cn } from '@/lib/utils';
 
 /** The agent's part of the middle. */
@@ -100,6 +100,7 @@ export function KnowledgeCircle({
   onSelect,
   still,
   describe,
+  describeTalk,
 }: {
   circle: Circle;
   agent: { id: string; name: string; status: MonitorStatus; tool?: string | undefined };
@@ -112,11 +113,13 @@ export function KnowledgeCircle({
   still: boolean;
   /** A page's lines under its name, on its card and in its accessible name. */
   describe: (page: MapPage) => string[];
+  describeTalk: (talk: MapConversation) => string[];
 }) {
   const [near, setNear] = useState<string>();
   const { marks, topics } = circle;
   const find = (id: string | undefined) => marks.find((m) => m.page.id === id);
   const card = find(near);
+  const talk = circle.talks.find((t) => t.talk.id === near);
   const open = find(openId);
 
   return (
@@ -140,9 +143,7 @@ export function KnowledgeCircle({
               data-empty={topic.opens ? undefined : ''}
               d={slicePath(topic)}
               className={topic.opens ? 'fill-foreground/[0.035]' : 'stroke-zinc-500'}
-              {...(topic.opens
-                ? {}
-                : { fill: 'none', strokeWidth: 1.2, strokeDasharray: '2 5', strokeOpacity: 0.8 })}
+              {...(topic.opens ? {} : { fill: 'none', strokeWidth: 1.2, strokeDasharray: '2 5' })}
             />
           ))}
           {RINGS.map((ring, i) => (
@@ -170,12 +171,14 @@ export function KnowledgeCircle({
           {open && <OpenLine mark={open} still={still} />}
           <PageMarks
             marks={marks}
+            talks={circle.talks}
             openId={openId}
             selectedId={selectedId}
             found={found}
             onSelect={onSelect}
             onNear={setNear}
             describe={describe}
+            describeTalk={describeTalk}
           />
         </svg>
         {/* In HTML, not in the drawing: Safari misplaces animated HTML inside an SVG. */}
@@ -188,7 +191,14 @@ export function KnowledgeCircle({
             className="aspect-square h-auto! w-full!"
           />
         </div>
-        {card && <PageCard mark={card} lines={describe(card.page)} />}
+        {card && <PageCard mark={card} title={card.page.name} lines={describe(card.page)} />}
+        {talk && (
+          <PageCard
+            mark={talk}
+            title={`Conversation: ${talkTitle(talk.talk)}`}
+            lines={describeTalk(talk.talk)}
+          />
+        )}
       </div>
     </div>
   );

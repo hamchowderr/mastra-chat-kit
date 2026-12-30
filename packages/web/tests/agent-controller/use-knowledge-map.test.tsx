@@ -55,7 +55,11 @@ describe('useKnowledgeMap', () => {
     const link = { from: 'a', to: 'b', kind: 'body' as const };
     latest().emit('snapshot', { pages: [page('a'), page('b')], links: [link], heartbeatMs: 1000 });
     expect(result.current.connected).toBe(true);
-    expect(result.current.map).toEqual({ pages: [page('a'), page('b')], links: [link] });
+    expect(result.current.map).toEqual({
+      conversations: [],
+      pages: [page('a'), page('b')],
+      links: [link],
+    });
 
     const opened = page('a', { opens: { chat: { last: 5, count: 1 } } });
     latest().emit('update', { pages: [opened, page('c')], removed: [] });
