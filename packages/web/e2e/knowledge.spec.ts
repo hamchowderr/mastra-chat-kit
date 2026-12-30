@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 
 /**
  * The knowledge map (/knowledge), end-to-end on AIMock: the chat opens a page while the map
@@ -184,7 +184,17 @@ test("a page's details link each change to its conversation; on a phone it opens
   if (process.env.KNOWLEDGE_SHOT)
     await page.screenshot({ path: `${process.env.KNOWLEDGE_SHOT}-phone.png` });
   await expectNoViolations(page);
-  await sheet.getByRole('button', { name: 'Close' }).click();
+  // Editing fits the phone as well.
+  await sheet.getByRole('button', { name: 'Edit' }).click();
+  await expect(sheet.getByLabel('Text of Tool approvals')).toBeFocused();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    ),
+  ).toBeLessThanOrEqual(0);
+  await expectNoViolations(page);
+  await sheet.getByRole('button', { name: 'Cancel' }).click();
+  await sheet.getByRole('button', { name: 'Close page' }).click();
   await expect(sheet).toHaveCount(0);
   await expectNoViolations(page);
 
@@ -241,9 +251,14 @@ test('a person edits, moves and annotates a page, and a change made meanwhile is
   await mark.click();
   const panel = page.getByRole('complementary', { name: 'Page: Mastra memory' });
 
-  await panel.getByRole('button', { name: 'Edit text' }).click();
-  const text = panel.getByLabel('Page text');
-  await expect(text).toHaveValue(before.body);
+  await panel.getByRole('button', { name: 'Edit' }).click();
+  const text = panel.getByLabel('Text of Mastra memory');
+  // The text itself, without the heading that repeats the page's name.
+  const start = before.body.replace(/^# Mastra memory\n+/, '');
+  await expect(text).toHaveValue(start);
+  await expect(text).toHaveAccessibleDescription(/Your agents use your text the next time/);
+  // As tall as its text, so nothing scrolls inside it.
+  expect(await text.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(2);
   await text.fill('My own words.');
   await expectNoViolations(page);
   // Someone else saves first. The person is told without pressing anything.
@@ -251,16 +266,25 @@ test('a person edits, moves and annotates a page, and a change made meanwhile is
     data: { version: before.version, body: 'Their newer words.' },
   });
   expect(theirs.ok()).toBe(true);
-  const alert = panel.getByRole('alert');
-  await expect(alert).toContainText('Their newer words.');
+  await expect(panel.getByRole('alert')).toContainText('just saved a change to this page');
   await expect(text).toHaveValue('My own words.');
+  await expectNoViolations(page);
+  await panel.getByRole('button', { name: 'Save changes' }).click();
+  const versions = ['Your version', 'The other version'].map((name) =>
+    panel.getByRole('region', { name }),
+  );
+  await expect(versions[0]?.locator('mark') as Locator).toHaveText('My own');
+  await expect(versions[1]?.locator('mark') as Locator).toHaveText('Their newer');
   await expectNoViolations(page);
   if (process.env.KNOWLEDGE_SHOT)
     await page.screenshot({ path: `${process.env.KNOWLEDGE_SHOT}-conflict.png` });
   expect((await read()).body).toBe('Their newer words.');
-  await panel.getByRole('button', { name: 'Save my text instead' }).click();
-  await expect(panel.getByText('Saved.')).toBeVisible();
-  expect((await read()).body).toBe('My own words.');
+  await panel.getByRole('button', { name: 'Keep editing mine' }).click();
+  await expect(text).toHaveValue('My own words.');
+  await panel.getByRole('button', { name: 'Save changes' }).click();
+  await panel.getByRole('button', { name: 'Use mine' }).click();
+  await expect(panel.getByText('Saved. Your agents now use this text.')).toBeVisible();
+  expect((await read()).body).toContain('My own words.');
 
   await panel.getByRole('button', { name: 'Move' }).click();
   await panel.getByLabel('Topic').selectOption({ label: 'Knowledge' });
@@ -271,7 +295,7 @@ test('a person edits, moves and annotates a page, and a change made meanwhile is
   await expect(panel.getByText('Moved to Knowledge.')).toBeVisible();
 
   await panel.getByRole('button', { name: 'Add a note' }).click();
-  await panel.getByLabel('Note').fill('Checked by hand');
+  await panel.getByLabel('Your note').fill('Checked by hand');
   await panel.getByRole('button', { name: 'Add note' }).click();
   await expect(panel.getByRole('region', { name: 'Notes' })).toContainText(
     /Checked by hand.*A person/s,

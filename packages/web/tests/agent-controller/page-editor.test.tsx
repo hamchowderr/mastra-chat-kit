@@ -119,62 +119,116 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('changing a page from the map', () => {
   it('saves new text, shows it, and hands the focus back', async () => {
-    fireEvent.click(button('Edit text'));
-    expect(panel().getByLabelText('Page text')).toHaveFocus();
-    expect(panel().getByLabelText('Page text')).toHaveValue('first text');
-    type('Page text', 'better text');
-    fireEvent.click(button('Save'));
-    expect(await panel().findByText('Saved.')).toBeInTheDocument();
+    fireEvent.click(button('Edit'));
+    expect(panel().getByLabelText('Text of refunds')).toHaveFocus();
+    expect(panel().getByLabelText('Text of refunds')).toHaveValue('first text');
+    type('Text of refunds', 'better text');
+    fireEvent.click(button('Save changes'));
+    expect(await panel().findByText(/^Saved\. Your agents now use this text/)).toBeInTheDocument();
     expect(await panel().findByText('better text')).toBeInTheDocument();
     expect(panel().queryByRole('alert')).toBeNull();
-    expect(button('Edit text')).toHaveFocus();
+    expect(button('Edit')).toHaveFocus();
     expect(sent).toEqual(['PATCH refunds {"version":1,"body":"better text"}']);
   });
 
-  it('writes over nothing: a change found on saving is shown, with the person’s text kept', async () => {
-    fireEvent.click(button('Edit text'));
-    type('Page text', 'mine');
-    agentWrites({ body: 'the agent’s text' });
-    fireEvent.click(button('Save'));
-    const alert = await panel().findByRole('alert');
-    expect(alert).toHaveTextContent(/Writer changed this page while you were editing/);
-    expect(await within(alert).findByText('the agent’s text')).toBeInTheDocument();
-    expect(panel().getByLabelText('Page text')).toHaveValue('mine');
-    expect(stored.refunds?.body).toBe('the agent’s text');
-
-    // Only on the person's word.
-    fireEvent.click(button('Save my text instead'));
-    await waitFor(() => expect(stored.refunds?.body).toBe('mine'));
-    expect(await panel().findByText('Saved.')).toBeInTheDocument();
+  it('says what saving does, next to the field', () => {
+    fireEvent.click(button('Edit'));
+    expect(panel().getByLabelText('Text of refunds')).toHaveAccessibleDescription(
+      /Your agents use your text the next time they read this page\./,
+    );
   });
 
-  it('tells of a change that arrives while the person is still writing', async () => {
-    fireEvent.click(button('Edit text'));
-    type('Page text', 'mine');
+  it('never shows a link’s code, and saves it again', async () => {
+    Object.assign(stored.loose as Stored, {
+      body: '# loose\n\nAsk first. See [[org:x#gone/late|the policy]].',
+    });
+    await open('loose');
+    fireEvent.click(button('Edit'));
+    const field = panel().getByLabelText('Text of loose');
+    expect(field).toHaveValue('Ask first. See the policy.');
+    fireEvent.change(field, { target: { value: 'Always ask first. See the policy.' } });
+    fireEvent.click(button('Save changes'));
+    await panel().findByText(/^Saved\./);
+    expect(stored.loose?.body).toBe(
+      '# loose\n\nAlways ask first. See [[org:x#gone/late|the policy]].',
+    );
+  });
+
+  const versions = async () => ({
+    mine: await panel().findByRole('region', { name: 'Your version' }),
+    theirs: panel().getByRole('region', { name: 'Writer’s version' }),
+  });
+  const marked = (version: HTMLElement) =>
+    [...version.querySelectorAll('mark')].map((el) => el.textContent);
+
+  it('writes over nothing: a change found on saving shows both versions, and the person picks', async () => {
+    fireEvent.click(button('Edit'));
+    type('Text of refunds', 'first text by me');
+    agentWrites({ body: 'first words' });
+    fireEvent.click(button('Save changes'));
+    const { mine, theirs } = await versions();
+    expect(panel().getByText(/^Writer saved a change to this page while you were/)).toHaveFocus();
+    expect(marked(mine)).toEqual(['text by me']);
+    expect(marked(theirs)).toEqual(['words']);
+    expect(stored.refunds?.body).toBe('first words');
+
+    // Going on with it keeps the text, and saving asks again.
+    fireEvent.click(button('Keep editing mine'));
+    expect(panel().getByLabelText('Text of refunds')).toHaveValue('first text by me');
+    expect(panel().getByLabelText('Text of refunds')).toHaveFocus();
+    type('Text of refunds', 'mine');
+    fireEvent.click(button('Save changes'));
+    await versions();
+    expect(stored.refunds?.body).toBe('first words');
+
+    fireEvent.click(button('Use mine'));
+    await waitFor(() => expect(stored.refunds?.body).toBe('mine'));
+    expect(await panel().findByText(/^Saved\./)).toBeInTheDocument();
+    expect(button('Edit')).toHaveFocus();
+  });
+
+  it('lets a keyboard reach a long version, and adds no stop for a short one', async () => {
+    fireEvent.click(button('Edit'));
+    type('Text of refunds', 'mine');
+    agentWrites({ body: 'A long text. '.repeat(40) });
+    fireEvent.click(button('Save changes'));
+    const { mine, theirs } = await versions();
+    expect(theirs.querySelector('p')).toHaveAttribute('tabindex', '0');
+    expect(mine.querySelector('p')).not.toHaveAttribute('tabindex');
+  });
+
+  it('tells of a change while the person is still writing, and can keep that version', async () => {
+    fireEvent.click(button('Edit'));
+    type('Text of refunds', 'mine');
     agentWrites({ body: 'the agent’s text' });
     await liveUpdate();
-    expect(await panel().findByRole('alert')).toHaveTextContent(/Writer changed this page/);
-    fireEvent.click(button('Cancel'));
+    expect(await panel().findByRole('alert')).toHaveTextContent(/Writer just saved a change/);
+    // The field stays where it is: nothing jumps while typing.
+    expect(panel().getByLabelText('Text of refunds')).toHaveValue('mine');
+    fireEvent.click(button('Save changes'));
+    await versions();
+    fireEvent.click(button('Use Writer’s'));
     expect(await panel().findByText('the agent’s text')).toBeInTheDocument();
+    expect(panel().getByText('Kept Writer’s version. Your text was not saved.')).toBeVisible();
     expect(sent).toEqual([]);
   });
 
   it('saves without asking when the page was only moved meanwhile', async () => {
-    fireEvent.click(button('Edit text'));
-    type('Page text', 'mine');
+    fireEvent.click(button('Edit'));
+    type('Text of refunds', 'mine');
     agentWrites({ topicId: 'policies' });
-    fireEvent.click(button('Save'));
-    expect(await panel().findByText('Saved.')).toBeInTheDocument();
+    fireEvent.click(button('Save changes'));
+    expect(await panel().findByText(/^Saved\. Your agents now use this text/)).toBeInTheDocument();
     expect(stored.refunds).toMatchObject({ body: 'mine', topicId: 'policies' });
   });
 
   it('keeps unsaved text while another page is open', async () => {
-    fireEvent.click(button('Edit text'));
-    type('Page text', 'half a sentence');
+    fireEvent.click(button('Edit'));
+    type('Text of refunds', 'half a sentence');
     await open('loose');
-    expect(panel().queryByLabelText('Page text')).toBeNull();
+    expect(panel().queryByLabelText('Text of refunds')).toBeNull();
     await open('refunds');
-    expect(panel().getByLabelText('Page text')).toHaveValue('half a sentence');
+    expect(panel().getByLabelText('Text of refunds')).toHaveValue('half a sentence');
   });
 
   it('moves a page under a topic, and out again', async () => {
@@ -195,11 +249,11 @@ describe('changing a page from the map', () => {
   it('adds a note; one the server refuses stays, with the reason', async () => {
     fireEvent.click(button('Add a note'));
     const long = 'too long '.repeat(10);
-    type('Note', long);
+    type('Your note', long);
     fireEvent.click(button('Add note'));
     expect(await panel().findByRole('alert')).toHaveTextContent('250 token limit');
-    expect(panel().getByLabelText('Note')).toHaveValue(long);
-    type('Note', 'Ask first');
+    expect(panel().getByLabelText('Your note')).toHaveValue(long);
+    type('Your note', 'Ask first');
     fireEvent.click(button('Add note'));
     expect(await panel().findByText('Note added.')).toBeInTheDocument();
     expect(await panel().findByText('Ask first')).toBeInTheDocument();
@@ -228,7 +282,7 @@ describe('changing a page from the map', () => {
     can = { note: true, edit: false, delete: false };
     await open('loose');
     expect(button('Add a note')).toBeInTheDocument();
-    for (const name of ['Edit text', 'Move', 'Delete'])
+    for (const name of ['Edit', 'Move', 'Delete'])
       expect(panel().queryByRole('button', { name })).toBeNull();
     can = { note: false, edit: false, delete: false };
     await open('late');

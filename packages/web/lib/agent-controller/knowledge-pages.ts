@@ -42,29 +42,52 @@ export function pageIdOf(href: string | null | undefined): string | undefined {
   return href?.startsWith(HREF) ? decodeURIComponent(href.slice(HREF.length)) : undefined;
 }
 
+/** A page link in a page's text: `[[scope#path]]` or `[[scope#path|label]]`. */
+export type TextLink = { code: string; name: string; page: MapPage | undefined };
+
 /**
- * A page's text with Mastra's page links (`[[scope#path]]`, `[[scope#path|label]]`) as
- * markdown links to the pages on the map. One to a page that is not there stays as plain
- * text, and code is left alone.
+ * A page's text with each of Mastra's page links replaced. Code is left alone. `replace`
+ * also gets where in `text` the link starts.
  */
-export function withPageLinks(text: string, pages: MapPage[], from?: MapPage): string {
+export function replaceLinks(
+  text: string,
+  pages: MapPage[],
+  from: MapPage | undefined,
+  replace: (link: TextLink, at: number) => string,
+): string {
   const find = (ref: string) => {
     const path = ref.slice(ref.indexOf('#') + 1).replace(/@[^@/]*$/, '');
     const found = pages.filter((p) => p.path === path || p.name === ref);
     // The same path can be in more than one scope: the page's own comes first.
     return found.find((p) => p.test === from?.test && p.own === from?.own) ?? found[0];
   };
+  let start = 0;
   return text
     .split(/(```[\s\S]*?```|`[^`\n]*`)/)
-    .map((part, i) =>
-      i % 2
-        ? part
-        : part.replace(/\[\[((?:\\\||[^\]|])+)(?:\|([^\]]*))?\]\]/g, (_, raw: string, label) => {
-            const ref = raw.replaceAll('\\|', '|').trim();
-            const page = find(ref);
-            const name = (label?.trim() || page?.name || ref).replace(/[[\]]/g, '\\$&');
-            return page ? `[${name}](${HREF}${encodeURIComponent(page.id)})` : name;
-          }),
-    )
+    .map((part, i) => {
+      const before = start;
+      start += part.length;
+      if (i % 2) return part;
+      return part.replace(
+        /\[\[((?:\\\||[^\]|])+)(?:\|([^\]]*))?\]\]/g,
+        (code: string, raw: string, label: string | undefined, at: number) => {
+          const ref = raw.replaceAll('\\|', '|').trim();
+          const page = find(ref);
+          // A page that is gone is named by the end of its path.
+          const name = label?.trim() || page?.name || ref.replace(/^.*[#/](?=.)/, '');
+          return replace({ code, name, page }, before + at);
+        },
+      );
+    })
     .join('');
 }
+
+/**
+ * A page's text with its page links as markdown links to the pages on the map. One to a page
+ * that is not there stays as plain text.
+ */
+export const withPageLinks = (text: string, pages: MapPage[], from?: MapPage): string =>
+  replaceLinks(text, pages, from, ({ name: plain, page }) => {
+    const name = plain.replace(/[[\]]/g, '\\$&');
+    return page ? `[${name}](${HREF}${encodeURIComponent(page.id)})` : name;
+  });

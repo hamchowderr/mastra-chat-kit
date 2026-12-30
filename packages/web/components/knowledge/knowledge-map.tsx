@@ -1,6 +1,6 @@
 'use client';
 
-import { PauseIcon, PlayIcon, XIcon } from 'lucide-react';
+import { PauseIcon, PlayIcon } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { KnowledgeCircle } from '@/components/knowledge/knowledge-circle';
 import { KnowledgeGroups } from '@/components/knowledge/knowledge-groups';
@@ -14,8 +14,8 @@ import {
 } from '@/components/knowledge/map-controls';
 import { HowToRead, Lead } from '@/components/knowledge/map-words';
 import { PageDetailsView, when } from '@/components/knowledge/page-details';
+import { PageSheet } from '@/components/knowledge/page-sheet';
 import { AgentAvatar, agentLook, BODY_COLORS } from '@/components/monitor/agent-avatar';
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { circleOf, NO_TOPIC, openPage, runsOf } from '@/lib/agent-controller/knowledge-circle';
 import { linksAround, mostLinked, neighborsOf } from '@/lib/agent-controller/knowledge-links';
@@ -197,7 +197,7 @@ export function KnowledgeMap({ className }: { className?: string }) {
       details={details}
       failed={failed}
       pages={pages ?? []}
-      topic={topicOf(selected)}
+      agentId={agent.id}
       opened={openedText(selected)}
       nameOf={writerName}
       onSelect={select}
@@ -211,9 +211,10 @@ export function KnowledgeMap({ className }: { className?: string }) {
       }}
     />
   );
-  const close = () => {
+  const close = (focus: boolean) => {
     const id = selectedId;
     setSelectedId(undefined);
+    if (!focus) return;
     // Back to the page it was opened from.
     document.querySelector<HTMLElement | SVGElement>(`[data-page-id="${id}"]`)?.focus();
   };
@@ -322,7 +323,7 @@ export function KnowledgeMap({ className }: { className?: string }) {
               <div
                 className={cn(
                   'grid items-start gap-6',
-                  selected && wide && 'grid-cols-[minmax(0,1fr)_340px]',
+                  selected && wide && 'grid-cols-[minmax(0,1fr)_410px]',
                 )}
               >
                 {circle.marks.length === 0 ? (
@@ -363,40 +364,16 @@ export function KnowledgeMap({ className }: { className?: string }) {
                     describeTalk={describeTalk}
                   />
                 )}
-                {selected && wide && (
-                  <aside
-                    aria-label={`Page: ${selected.name}`}
-                    className="sticky top-4 max-h-[calc(100dvh-2rem)] overflow-y-auto border-l pr-1 pb-1 pl-5"
-                  >
-                    <div className="mb-1 flex items-start justify-between gap-2">
-                      <h2 className="font-semibold text-lg">{selected.name}</h2>
-                      <button
-                        type="button"
-                        aria-label="Close page"
-                        onClick={close}
-                        className="inline-flex size-8 shrink-0 items-center justify-center rounded-md hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
-                      >
-                        <XIcon aria-hidden className="size-4" />
-                      </button>
-                    </div>
-                    {panel}
-                  </aside>
-                )}
-              </div>
-              <Sheet
-                open={Boolean(selected) && !wide}
-                onOpenChange={(isOpen) => !isOpen && setSelectedId(undefined)}
-              >
-                <SheetContent
-                  aria-describedby={undefined}
-                  className="w-full! max-w-none! gap-0 sm:w-[420px]!"
+                <PageSheet
+                  name={selected?.name}
+                  topic={selected ? topicOf(selected) : ''}
+                  color={colorOf(selected?.topicId)}
+                  wide={wide}
+                  onClose={close}
                 >
-                  <SheetHeader className="px-4 pt-5 pb-3">
-                    <SheetTitle className="pr-8 text-lg">{selected?.name}</SheetTitle>
-                  </SheetHeader>
-                  <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6">{panel}</div>
-                </SheetContent>
-              </Sheet>
+                  {panel}
+                </PageSheet>
+              </div>
               <HowToRead
                 agent={agent}
                 view={view}

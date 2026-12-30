@@ -1,7 +1,16 @@
 'use client';
 
-import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
-import { Button } from '@/components/ui/button';
+import {
+  type FormEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
+import { field, mainButton, quietButton, reading, small } from '@/components/knowledge/page-style';
+import { PageVersions, versionNames } from '@/components/knowledge/page-versions';
 import {
   addPageNote,
   type Draft,
@@ -11,18 +20,52 @@ import {
   moveTargets,
   savePageText,
 } from '@/lib/agent-controller/page-edits';
+import { editableText, savedText } from '@/lib/agent-controller/page-text';
 import type { MapPage } from '@/lib/agent-controller/use-knowledge-map';
 import type { PageDetails } from '@/lib/agent-controller/use-page-details';
-
-const field =
-  'w-full rounded-md border bg-background px-3 py-2 text-foreground text-sm focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2';
+import { cn } from '@/lib/utils';
 
 type Form = 'note' | 'move' | 'delete';
 
+/** The page's text as a field, at the size it is read in and as tall as what is in it. */
+function TextField({
+  label,
+  hint,
+  value,
+  onChange,
+}: {
+  label: string;
+  /** The id of the line that says what saving does. */
+  hint: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const area = useRef<HTMLTextAreaElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a changed text is what changes the height
+  useLayoutEffect(() => {
+    if (!area.current) return;
+    area.current.style.height = 'auto';
+    area.current.style.height = `${area.current.scrollHeight}px`;
+  }, [value]);
+  return (
+    <textarea
+      ref={area}
+      data-first
+      rows={2}
+      aria-label={label}
+      aria-describedby={hint}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      // Wider than the text around it, so the words stay where they were read.
+      className={cn(field, '-mx-3.5 -my-2.5 block w-[calc(100%+28px)] resize-none')}
+    />
+  );
+}
+
 /**
- * What a person can do with a page from the map (bead mastra-chat-kit-m7r.7): edit its text,
- * add a note, put it under another topic, delete it. Shows the page's text when it is not
- * being edited. `draft` is kept by the map, so opening another page doesn't lose it.
+ * What a person can do with a page from the map (bead mastra-chat-kit-m7r.10): edit its text
+ * where it is read, add a note, put it under another topic, delete it. Shows the page's text
+ * when it is not being edited. `draft` is kept by the map, so opening another page doesn't lose it.
  */
 export function PageEditor({
   page,
@@ -47,6 +90,8 @@ export function PageEditor({
   markdown: (text: string) => ReactNode;
 }) {
   const [form, setForm] = useState<Form>();
+  /** Both versions are on screen, because the page changed while its text was edited. */
+  const [comparing, setComparing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [done, setDone] = useState<string>();
@@ -57,12 +102,18 @@ export function PageEditor({
   const current = topicId && topicId !== page.id ? topicId : '';
   const [target, setTarget] = useState(current);
 
-  const open = draft ? 'text' : form;
+  const shown = editableText(text, page, pages);
+  /** The page's new text, with its links back in. */
+  const mine = draft && savedText(draft.original, draft.text, page, pages);
+  const changedMeanwhile = draft !== undefined && draft.original !== text && mine !== text;
+
+  const open = draft ? (comparing && changedMeanwhile ? 'versions' : 'text') : form;
   const before = useRef(open);
   // A form takes the focus when it opens, and gives it back to its button when it closes.
   useEffect(() => {
     if (before.current === open) return;
-    const selector = open ? '[data-first]' : `[data-opens="${before.current}"]`;
+    const opener = before.current === 'versions' ? 'text' : before.current;
+    const selector = open ? '[data-first]' : `[data-opens="${opener}"]`;
     root.current?.querySelector<HTMLElement>(selector)?.focus();
     before.current = open;
   }, [open]);
@@ -70,13 +121,14 @@ export function PageEditor({
   const start = (next: Form | 'text') => {
     setError(undefined);
     setDone(undefined);
-    if (next === 'text') onDraft({ text, original: text });
+    if (next === 'text') onDraft({ text: shown.text, original: text });
     else setForm(next);
     if (next === 'move') setTarget(current);
   };
   const cancel = () => {
     setError(undefined);
     setForm(undefined);
+    setComparing(false);
     onDraft(undefined);
   };
 
@@ -90,9 +142,8 @@ export function PageEditor({
       await reload();
       setDone(finished);
       setForm(undefined);
-    } else if (!answer.conflict) {
-      setError(answer.error);
-    }
+    } else if (answer.conflict) setComparing(true);
+    else setError(answer.error);
     setBusy(false);
     return answer.ok;
   };
@@ -109,9 +160,14 @@ export function PageEditor({
   };
 
   const save = async () => {
-    if (!draft) return;
-    const saved = await run(() => onLatest((v) => savePageText(page.id, v, draft.text)), 'Saved.');
-    if (saved) onDraft(undefined);
+    if (mine === undefined) return;
+    const saved = await run(
+      () => onLatest((v) => savePageText(page.id, v, mine)),
+      page.test ? 'Saved.' : 'Saved. Your agents now use this text.',
+    );
+    if (!saved) return;
+    setComparing(false);
+    onDraft(undefined);
   };
   const addNote = async (e: FormEvent) => {
     e.preventDefault();
@@ -141,97 +197,110 @@ export function PageEditor({
 
   const { can } = details;
   const { topics, others } = moveTargets(page, pages);
-  const changedMeanwhile = draft !== undefined && draft.original !== text && draft.text !== text;
+  const other = versionNames(details.page.updatedBy, nameOf);
   const cancelButton = (
-    <Button type="button" size="sm" variant="ghost" onClick={cancel} disabled={busy}>
+    <button type="button" className={quietButton} onClick={cancel} disabled={busy}>
       Cancel
-    </Button>
+    </button>
   );
   const opener = (name: Form | 'text', label: string) => (
-    <Button type="button" size="sm" variant="outline" data-opens={name} onClick={() => start(name)}>
+    <button
+      type="button"
+      className={name === 'text' ? mainButton : quietButton}
+      data-opens={name}
+      onClick={() => start(name)}
+    >
       {label}
-    </Button>
+    </button>
   );
-  // The heading above already names the page.
-  const shown = text.replace(/^\s*#\s+(.+)\n?/, (line, title: string) =>
-    title.trim() === page.name ? '' : line,
-  );
-  const reading = shown.trim() ? (
-    markdown(shown)
-  ) : (
-    <p className="text-xs text-zinc-600 dark:text-zinc-300">This page has no text yet.</p>
-  );
+  const fromHeading = text.slice(shown.heading.length);
 
   return (
-    <div ref={root} className="flex flex-col gap-3">
-      {!draft ? (
-        reading
-      ) : (
-        <div className="flex flex-col gap-2">
-          <label htmlFor={`${labels}-text`} className="font-medium">
-            Page text
-          </label>
-          <textarea
-            id={`${labels}-text`}
-            data-first
-            rows={12}
+    <div ref={root} className="flex flex-col gap-4">
+      {open === 'versions' && draft ? (
+        <PageVersions
+          mine={draft.text}
+          theirs={shown.text}
+          author={details.page.updatedBy}
+          nameOf={nameOf}
+          busy={busy}
+          onMine={save}
+          onTheirs={() => {
+            cancel();
+            setDone(`Kept ${other.title.replace(/^The/, 'the')}. Your text was not saved.`);
+          }}
+          onBack={() => setComparing(false)}
+        />
+      ) : draft ? (
+        <>
+          <TextField
+            label={`Text of ${page.name}`}
+            hint={`${labels}-hint`}
             value={draft.text}
-            onChange={(e) => onDraft({ ...draft, text: e.target.value })}
-            className={field}
+            onChange={(value) => onDraft({ ...draft, text: value })}
           />
+          <p id={`${labels}-hint`} className={cn(small, 'pt-1')}>
+            Change anything you like.{' '}
+            {page.test
+              ? 'This page is made up, so no agent reads it.'
+              : 'Your agents use your text the next time they read this page.'}
+            {shown.links.length > 0 && ' The names of linked pages stay links.'}
+          </p>
           {changedMeanwhile && (
-            <div
-              role="alert"
-              className="flex flex-col gap-2 rounded-md border border-orange-700 p-3 dark:border-orange-400"
-            >
-              <p>
-                {nameOf(details.page.updatedBy)} changed this page while you were editing. Nothing
-                was written over, and your text is still above. The page now reads:
-              </p>
-              <div className="max-h-60 overflow-y-auto border-l-2 pl-3">{reading}</div>
-            </div>
+            <p role="alert" className="rounded-xl bg-zinc-100 px-3.5 py-2.5 dark:bg-zinc-800">
+              {other.who} just saved a change to this page. Your text is safe: when you save, you
+              see both versions and pick one.
+            </p>
           )}
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" size="sm" onClick={save} disabled={busy}>
-              {changedMeanwhile ? 'Save my text instead' : 'Save'}
-            </Button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              className={mainButton}
+              onClick={changedMeanwhile ? () => setComparing(true) : save}
+              disabled={busy}
+            >
+              Save changes
+            </button>
             {cancelButton}
           </div>
+        </>
+      ) : fromHeading.trim() ? (
+        <div className={cn(reading, '[&_a]:font-semibold [&_a]:text-(--topic-text)')}>
+          {markdown(fromHeading)}
         </div>
+      ) : (
+        <p className={small}>This page has no text yet.</p>
       )}
 
       {!open && (can.edit || can.note || can.delete) && (
-        <div className="flex flex-wrap gap-2">
-          {can.edit && opener('text', 'Edit text')}
+        <div className="flex flex-wrap items-center gap-0.5 sm:gap-1.5">
+          {can.edit && opener('text', 'Edit')}
           {can.note && opener('note', 'Add a note')}
           {can.edit && opener('move', 'Move')}
           {can.delete && opener('delete', 'Delete')}
         </div>
       )}
-      {!can.edit && !can.note && (
-        <p className="text-xs text-zinc-600 dark:text-zinc-300">
-          You can read this page, not change it.
-        </p>
-      )}
+      {!can.edit && !can.note && <p className={small}>You can read this page, not change it.</p>}
 
       {open === 'note' && (
         <form onSubmit={addNote} className="flex flex-col gap-2">
           <label htmlFor={`${labels}-note`} className="font-medium">
-            Note
+            Your note
           </label>
           <textarea
             id={`${labels}-note`}
             data-first
             required
             rows={3}
+            placeholder="What should your agents know about this page?"
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            className={field}
+            className={cn(field, 'placeholder:text-zinc-600 dark:placeholder:text-zinc-300')}
           />
           <div className="flex gap-2">
-            <Button type="submit" size="sm" disabled={busy}>
+            <button type="submit" className={mainButton} disabled={busy}>
               Add note
-            </Button>
+            </button>
             {cancelButton}
           </div>
         </form>
@@ -246,7 +315,7 @@ export function PageEditor({
             data-first
             value={target}
             onChange={(e) => setTarget(e.target.value)}
-            className={`${field} min-h-10`}
+            className={cn(field, 'min-h-12 text-base')}
           >
             <option value="">No topic</option>
             {topics.length > 0 && (
@@ -269,9 +338,9 @@ export function PageEditor({
             )}
           </select>
           <div className="flex gap-2">
-            <Button type="submit" size="sm" disabled={busy || target === current}>
+            <button type="submit" className={mainButton} disabled={busy || target === current}>
               Move page
-            </Button>
+            </button>
             {cancelButton}
           </div>
         </form>
@@ -283,26 +352,26 @@ export function PageEditor({
             back from here.
           </p>
           <div className="flex gap-2">
-            <Button
+            <button
               type="button"
-              size="sm"
-              variant="outline"
-              className="border-red-700 text-red-700 hover:text-red-700 dark:border-red-400 dark:text-red-400 dark:hover:text-red-400"
+              className={cn(
+                mainButton,
+                'bg-red-700 text-white hover:bg-red-800 dark:bg-red-700 dark:text-white dark:hover:bg-red-800',
+              )}
               onClick={remove}
               disabled={busy}
             >
               Delete page
-            </Button>
-            <Button
+            </button>
+            <button
               type="button"
-              size="sm"
-              variant="ghost"
+              className={quietButton}
               data-first
               onClick={cancel}
               disabled={busy}
             >
               Cancel
-            </Button>
+            </button>
           </div>
         </fieldset>
       )}
@@ -312,7 +381,10 @@ export function PageEditor({
           {error}
         </p>
       )}
-      <p role="status" className="text-xs text-zinc-600 empty:hidden dark:text-zinc-300">
+      <p
+        role="status"
+        className="rounded-xl bg-[#dff5ea] px-3.5 py-2.5 text-[#0a5a3e] text-[15px] empty:hidden dark:bg-[#12382a] dark:text-[#9cf0cd]"
+      >
         {done}
       </p>
     </div>

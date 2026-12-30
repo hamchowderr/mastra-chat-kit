@@ -115,6 +115,29 @@ const MOTION = `
 @keyframes aa-grow { from { transform: scale(0) } }
 `;
 
+/** An agent's body and open eyes, without a status: who did something, next to its name. */
+export function AgentFace({ agentId, className }: { agentId: string; className?: string }) {
+  const { shape, color } = agentLook(agentId);
+  const { path, faceY } = BODIES.get(shape) ?? { path: '', faceY: 0 };
+  const [scale, drop] = FACES[shape] ?? [1, faceY];
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="-112 -112 224 224"
+      className={cn(BODY_COLORS[color].className, 'shrink-0', className)}
+    >
+      <path d={path} fill="currentColor" />
+      <path
+        d="M-32 -20v26M32 -20v26"
+        transform={`translate(0 ${drop}) scale(${scale})`}
+        className="stroke-background"
+        strokeWidth={19}
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
 /**
  * An agent's status at a glance (bead mastra-chat-kit-0z6.3): a bloub body
  * (@meowsora/bloub-core, MIT) with eyes and one bubble at the lower right that both say the
