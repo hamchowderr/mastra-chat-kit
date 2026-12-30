@@ -16,6 +16,7 @@
 // way — the reference server is just the first caller.
 
 import type { AgentController, Session } from '@mastra/core/agent-controller';
+import type { Knowledge } from '@mastra/core/knowledge';
 
 /** A file or directory in the workspace tree the Files panel renders. */
 export type WorkspaceNode = {
@@ -97,6 +98,18 @@ export type ChatServerDeps = {
     embed: (query: string) => Promise<number[]>;
     /** Query the message vector index for one resource (undefined = the shared user). */
     query: (embedding: number[], topK: number, resourceId?: string) => Promise<SearchHit[]>;
+  };
+
+  /**
+   * OPTIONAL — Knowledge search for the workbench (`/agent-controller/knowledge/search`).
+   * `orgScope` is the shared scope every run holds; each user also reads their own
+   * `resource:<id>` scope. Omit it and the route isn't registered.
+   */
+  knowledge?: {
+    instance: Pick<Knowledge, 'readScopeFor' | 'searchPages' | 'getStorage'>;
+    orgScope: string;
+    /** The one shared user's resource id, for a request without a signed-in user. */
+    defaultResourceId: string;
   };
 
   /**

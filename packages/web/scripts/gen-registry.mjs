@@ -265,6 +265,7 @@ const ROUTE_FILES = [
   'app/api/agent-controller/approval-info/route.ts',
   // The kit's own routes the engine and workbench panels fetch beside the built-ins.
   'app/api/agent-controller/schedules/route.ts',
+  'app/api/agent-controller/knowledge/search/route.ts',
   'app/api/agent-controller/threads/route.ts',
   'app/api/agent-controller/threads/search/route.ts',
   'app/api/agent-controller/threads/[id]/route.ts',
@@ -312,6 +313,10 @@ const SERVER_FILES = [
   ['../server/src/mastra/routes/types.ts', 'src/mastra/routes/types.ts'],
   ['../server/src/mastra/routes/threads.ts', 'src/mastra/routes/threads.ts'],
   ['../server/src/mastra/routes/controller.ts', 'src/mastra/routes/controller.ts'],
+  // The schedules list's view of a Mastra schedule (controller.ts). Imports zod.
+  ['../server/src/mastra/lib/schedule-view.ts', 'src/mastra/lib/schedule-view.ts'],
+  // Knowledge search for the signed-in user (Knowledge.searchPages). Imports @mastra/core.
+  ['../server/src/mastra/routes/knowledge.ts', 'src/mastra/routes/knowledge.ts'],
   // Scopes Mastra's built-in /api/agent-controller routes to the signed-in user: register
   // it in `server.middleware`. Imports zod and siblings that ship here.
   ['../server/src/mastra/routes/controller-guard.ts', 'src/mastra/routes/controller-guard.ts'],
@@ -394,6 +399,7 @@ const CHAT_FILES = [
   'components/chat/workbench-browser.tsx',
   'components/chat/workbench-files.tsx',
   'components/chat/workbench-memory.tsx',
+  'components/chat/workbench-knowledge.tsx',
   'components/chat/workbench-schedules.tsx',
 ];
 {

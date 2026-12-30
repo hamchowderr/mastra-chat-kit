@@ -70,3 +70,32 @@ export async function branchThread(threadId: string, messageId: string): Promise
   if (!res.ok || !data.threadId) throw new Error(data.error ?? `branch failed: ${res.status}`);
   return data.threadId;
 }
+
+/** One Knowledge search hit, as `/api/agent-controller/knowledge/search` returns it. */
+export type KnowledgeHit = {
+  pageId: string;
+  name: string;
+  description?: string;
+  /** The start of the page body, or the matching note's text. */
+  excerpt: string;
+  /** In the user's own scope (something they asked the agent to keep), not the shared pages. */
+  own: boolean;
+  /** A note on the page matched, rather than the page itself. */
+  note: boolean;
+};
+
+/**
+ * Search Knowledge as the signed-in user: the shared pages and their own. Resolves to null
+ * when the server has no Knowledge (the route isn't there), and throws on any other failure.
+ */
+export async function searchKnowledge(
+  query: string,
+  signal?: AbortSignal,
+): Promise<KnowledgeHit[] | null> {
+  const res = await fetch(`/api/agent-controller/knowledge/search?q=${encodeURIComponent(query)}`, {
+    ...(signal ? { signal } : {}),
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`knowledge search failed: ${res.status}`);
+  return ((await res.json()) as { hits: KnowledgeHit[] }).hits;
+}

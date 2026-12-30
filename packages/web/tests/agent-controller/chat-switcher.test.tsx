@@ -99,9 +99,9 @@ function Panel({ tabs }: { tabs?: Parameters<typeof WorkbenchPanel>[0]['tabs'] }
 }
 
 describe('WorkbenchPanel — tabs', () => {
-  it('shows all five tabs by default', () => {
+  it('shows all six tabs by default', () => {
     render(<Panel />);
-    for (const name of ['Files', 'Terminal', 'Browser', 'Memory', 'Schedules']) {
+    for (const name of ['Files', 'Terminal', 'Browser', 'Memory', 'Knowledge', 'Schedules']) {
       expect(screen.getByRole('tab', { name })).toBeInTheDocument();
     }
   });

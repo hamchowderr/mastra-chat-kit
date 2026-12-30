@@ -197,6 +197,11 @@
           "target": "app/api/agent-controller/schedules/route.ts"
         },
         {
+          "path": "app/api/agent-controller/knowledge/search/route.ts",
+          "type": "registry:file",
+          "target": "app/api/agent-controller/knowledge/search/route.ts"
+        },
+        {
           "path": "app/api/agent-controller/threads/route.ts",
           "type": "registry:file",
           "target": "app/api/agent-controller/threads/route.ts"
@@ -274,6 +279,16 @@
           "path": "../server/src/mastra/routes/controller.ts",
           "type": "registry:file",
           "target": "src/mastra/routes/controller.ts"
+        },
+        {
+          "path": "../server/src/mastra/lib/schedule-view.ts",
+          "type": "registry:file",
+          "target": "src/mastra/lib/schedule-view.ts"
+        },
+        {
+          "path": "../server/src/mastra/routes/knowledge.ts",
+          "type": "registry:file",
+          "target": "src/mastra/routes/knowledge.ts"
         },
         {
           "path": "../server/src/mastra/routes/controller-guard.ts",
@@ -468,6 +483,11 @@
           "path": "components/chat/workbench-memory.tsx",
           "type": "registry:component",
           "target": "components/chat/workbench-memory.tsx"
+        },
+        {
+          "path": "components/chat/workbench-knowledge.tsx",
+          "type": "registry:component",
+          "target": "components/chat/workbench-knowledge.tsx"
         },
         {
           "path": "components/chat/workbench-schedules.tsx",

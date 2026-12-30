@@ -167,6 +167,8 @@ const REL = [
   'mastra/routes/types.ts',
   'mastra/routes/threads.ts',
   'mastra/routes/controller.ts',
+  'mastra/routes/knowledge.ts',
+  'mastra/lib/schedule-view.ts',
   'mastra/routes/attachment-limits.ts',
   'mastra/routes/workspace.ts',
   'mastra/routes/resource.ts',
