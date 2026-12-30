@@ -16,6 +16,7 @@ export type AgentStatusRecord = {
   sessionId: string;
   status: 'idle' | 'running' | 'success' | 'failed' | 'aborted' | 'suspended' | 'interrupted';
   since: number;
+  startedAt?: number;
   runId?: string;
   waitingOn?: 'approval' | 'question';
   toolCallId?: string;
@@ -116,6 +117,8 @@ export type MonitorCard = {
   status: MonitorStatus;
   /** Epoch ms the status began. */
   since: number;
+  /** Epoch ms its newest run started, when this server process saw it start. */
+  startedAt?: number;
   /** One line of detail. */
   detail?: string;
   tool?: string;
@@ -256,6 +259,7 @@ export function buildCards(
     };
     const detail = detailOf(record, thread);
     if (detail) card.detail = detail;
+    if (record.startedAt !== undefined) card.startedAt = record.startedAt;
     if (record.tool) card.tool = record.tool;
     if (record.helper) card.helper = record.helper;
     if (record.waitingOn) card.waitingOn = record.waitingOn;

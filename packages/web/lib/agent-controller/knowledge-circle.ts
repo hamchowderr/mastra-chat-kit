@@ -1,0 +1,197 @@
+// Where everything goes on the knowledge map's Circle (bead mastra-chat-kit-m7r.4), for one
+// agent in the middle: how close a page sits is how recently that agent opened it, its slice
+// is its topic, its size is how often. Plain numbers, no UI: a component draws them.
+
+import type { MonitorCard } from './use-agent-monitor';
+import type { MapPage } from './use-knowledge-map';
+
+/** The rings, from the middle out: the distance of their pages and their outer edge. */
+export const RINGS = [
+  { name: 'Today', at: 139, edge: 172 },
+  { name: 'This week', at: 203, edge: 235 },
+  { name: '2 weeks', at: 262, edge: 292 },
+  { name: 'Longer', at: 321, edge: 350 },
+] as const;
+
+/** Where the slices begin, outside the agent. */
+export const SLICE_FROM = 70;
+
+/** Degrees left free at the top, for the rings' names. */
+const GAP = 30;
+/** Neighbors sit this much nearer and farther than their ring's middle, to fit more. */
+const STAGGER = 13;
+/** Mark sizes: a page the agent never opened, then from one open to its most-opened page. */
+const NEVER = 11;
+const SMALLEST = 12;
+const LARGEST = 20;
+/** Marks never shrink below this part of their size, however full the map is. */
+const MIN_SCALE = 0.25;
+
+export const NO_TOPIC = 'No topic yet';
+
+export type CircleMark = {
+  page: MapPage;
+  /** Index into RINGS. */
+  ring: number;
+  /** Degrees clockwise from the top. */
+  angle: number;
+  x: number;
+  y: number;
+  r: number;
+  /** This agent's opens. */
+  opens: number;
+  /** Epoch ms of this agent's last open. */
+  last?: number;
+};
+
+export type CircleTopic = {
+  /** Missing for the pages without a topic. */
+  id?: string;
+  name: string;
+  /** Degrees clockwise from the top. */
+  from: number;
+  to: number;
+  pages: number;
+  opens: number;
+  /** Its part of the agent's opens, 0 to 1. */
+  share: number;
+};
+
+export type Circle = { topics: CircleTopic[]; marks: CircleMark[] };
+
+/** The point `radius` from the middle at `angle` degrees clockwise from the top. */
+export function pointAt(angle: number, radius: number): [x: number, y: number] {
+  const a = ((angle - 90) * Math.PI) / 180;
+  return [Math.cos(a) * radius, Math.sin(a) * radius];
+}
+
+/** The ring for a page last opened at `last`, by calendar day in the viewer's time zone. */
+export function ringOf(last: number | undefined, now: number): number {
+  if (last === undefined) return 3;
+  const daysAgo = (days: number) => {
+    const day = new Date(now);
+    day.setHours(0, 0, 0, 0);
+    day.setDate(day.getDate() - days);
+    return day.getTime();
+  };
+  if (last >= daysAgo(0)) return 0;
+  if (last >= daysAgo(6)) return 1;
+  if (last >= daysAgo(13)) return 2;
+  return 3;
+}
+
+const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
+
+/** The largest scale, up to 1, at which no two marks overlap. */
+function overlapScale(marks: CircleMark[]): number {
+  let scale = 1;
+  marks.forEach((a, i) => {
+    for (const b of marks.slice(i + 1)) {
+      scale = Math.min(scale, (Math.hypot(a.x - b.x, a.y - b.y) - 2) / (a.r + b.r));
+    }
+  });
+  return Math.max(MIN_SCALE, scale);
+}
+
+/**
+ * The Circle for one agent. A page's angle depends only on the pages there are, so picking
+ * another agent moves pages nearer or farther, never around.
+ */
+export function circleOf(pages: MapPage[], agentId: string, now: number): Circle {
+  const names = new Map(pages.map((p) => [p.id, p.name]));
+  const groups = new Map<string | undefined, MapPage[]>();
+  for (const page of pages) {
+    const group = groups.get(page.topicId);
+    if (group) group.push(page);
+    else groups.set(page.topicId, [page]);
+  }
+  const topics = [...groups]
+    .map(([id, own]) => ({
+      id,
+      name: id === undefined ? NO_TOPIC : (names.get(id) ?? id),
+      pages: own.sort(byName),
+    }))
+    // Pages without a topic come last.
+    .sort((a, b) => Number(a.id === undefined) - Number(b.id === undefined) || byName(a, b));
+
+  const opensOf = (page: MapPage) => page.opens[agentId]?.count ?? 0;
+  const total = pages.reduce((sum, p) => sum + opensOf(p), 0);
+  const most = Math.max(1, ...pages.map(opensOf));
+  // Each topic gets a place per page, and a little room around them.
+  const step = (360 - GAP) / Math.max(1, pages.length + topics.length * 0.4);
+
+  const circle: Circle = { topics: [], marks: [] };
+  let angle = GAP / 2;
+  for (const topic of topics) {
+    const from = angle;
+    angle += step * 0.2;
+    topic.pages.forEach((page, i) => {
+      const { last } = page.opens[agentId] ?? {};
+      const opens = opensOf(page);
+      const ring = ringOf(last, now);
+      const at = angle + step / 2;
+      const [x, y] = pointAt(at, (RINGS[ring]?.at ?? 0) + (i % 2 ? -STAGGER : STAGGER));
+      circle.marks.push({
+        page,
+        ring,
+        angle: at,
+        x,
+        y,
+        r: opens ? SMALLEST + (LARGEST - SMALLEST) * Math.sqrt(opens / most) : NEVER,
+        opens,
+        ...(last !== undefined ? { last } : {}),
+      });
+      angle += step;
+    });
+    angle += step * 0.2;
+    const opens = topic.pages.reduce((sum, p) => sum + opensOf(p), 0);
+    circle.topics.push({
+      ...(topic.id !== undefined ? { id: topic.id } : {}),
+      name: topic.name,
+      from,
+      to: angle,
+      pages: topic.pages.length,
+      opens,
+      share: total ? opens / total : 0,
+    });
+  }
+  const scale = overlapScale(circle.marks);
+  for (const mark of circle.marks) mark.r *= scale;
+  return circle;
+}
+
+/** "42%", "<1%", or "none" for a topic the agent never opened. */
+export function shareText({ share, opens }: Pick<CircleTopic, 'share' | 'opens'>): string {
+  if (!opens) return 'none';
+  return share < 0.01 ? '<1%' : `${Math.round(share * 100)}%`;
+}
+
+/** Runs that have not ended: a run that waits on the person still has its page open. */
+const RUNNING: ReadonlySet<MonitorCard['status']> = new Set(['working', 'quiet', 'needs-you']);
+
+/** The agent's runs that have not ended: its own, and those of agents it helps. */
+export function runsOf(cards: MonitorCard[], agentId: string): MonitorCard[] {
+  return cards.filter(
+    (c) => RUNNING.has(c.status) && (c.agentId === agentId || c.helper === agentId),
+  );
+}
+
+/**
+ * The page the agent has open: the one it opened last, until it opens another or the run it
+ * opened it in ends. A read itself is over too fast to see.
+ */
+export function openPage(
+  pages: MapPage[],
+  cards: MonitorCard[],
+  agentId: string,
+): MapPage | undefined {
+  const started = Math.min(...runsOf(cards, agentId).map((c) => c.startedAt ?? c.since));
+  let open: MapPage | undefined;
+  for (const page of pages) {
+    const last = page.opens[agentId]?.last;
+    // Made-up opens belong to no run.
+    if (last === undefined || page.test || last < started) continue;
+    if (last > (open?.opens[agentId]?.last ?? 0)) open = page;
+  }
+  return open;
+}

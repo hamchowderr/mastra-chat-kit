@@ -4,6 +4,7 @@ import {
   ActivityIcon,
   ArchiveIcon,
   ArchiveRestoreIcon,
+  CircleDotIcon,
   MoreHorizontalIcon,
   PanelLeftIcon,
   PencilIcon,
@@ -63,6 +64,7 @@ export function AgentControllerSidebar({
   onToggleCollapse,
   fill = false,
   agentsHref,
+  knowledgeHref,
 }: {
   activeThreadId: string | null;
   onSelect: (id: string) => void;
@@ -74,6 +76,8 @@ export function AgentControllerSidebar({
   fill?: boolean;
   /** Where the agent monitor page is, shown as an "Agents" row; left out, no row. */
   agentsHref?: string;
+  /** The knowledge map's page; without it there is no link. */
+  knowledgeHref?: string | undefined;
 }) {
   const [showArchived, setShowArchived] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<ThreadItem | null>(null);
@@ -231,6 +235,9 @@ export function AgentControllerSidebar({
             <NavRow icon={UsersIcon} label="New group" onClick={() => setGroupOpen(true)} />
           ) : null}
           {agentsHref ? <NavRow icon={ActivityIcon} label="Agents" href={agentsHref} /> : null}
+          {knowledgeHref ? (
+            <NavRow icon={CircleDotIcon} label="Knowledge" href={knowledgeHref} />
+          ) : null}
         </nav>
 
         {/* List */}
