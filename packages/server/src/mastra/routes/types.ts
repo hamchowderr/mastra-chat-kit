@@ -128,6 +128,11 @@ export type ChatServerDeps = {
    * reports what it waits on. Omit it and every thread runs on the user's Session.
    */
   getThreadSession?: (threadId: string, resourceId?: string) => Promise<Session | undefined>;
+  /**
+   * The specialists a work thread can run as, with their modes (work threads' `agents`), so a
+   * group thread's view knows which mode each member speaks in.
+   */
+  threadAgents?: ReadonlyArray<{ id: string; name: string; modeId: string }>;
 
   /**
    * OPTIONAL — the agent monitor feed (`/agent-controller/monitor`): one status record per

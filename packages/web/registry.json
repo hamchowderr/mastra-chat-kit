@@ -180,6 +180,11 @@
           "path": "lib/agent-controller/specialists.ts",
           "type": "registry:lib",
           "target": "lib/agent-controller/specialists.ts"
+        },
+        {
+          "path": "lib/agent-controller/group.ts",
+          "type": "registry:lib",
+          "target": "lib/agent-controller/group.ts"
         }
       ]
     },
@@ -389,6 +394,11 @@
           "path": "../server/src/mastra/lib/work-thread-steering.ts",
           "type": "registry:file",
           "target": "src/mastra/lib/work-thread-steering.ts"
+        },
+        {
+          "path": "../server/src/mastra/lib/group-threads.ts",
+          "type": "registry:file",
+          "target": "src/mastra/lib/group-threads.ts"
         },
         {
           "path": "../server/src/mastra/lib/work-thread-text.ts",

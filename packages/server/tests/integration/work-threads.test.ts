@@ -6,6 +6,7 @@ import {
   createChatAgentController,
   getWorkThreads,
 } from '../../src/mastra/lib/agent-controller';
+import { SPEAKERS_KEY } from '../../src/mastra/lib/group-threads';
 import { getSharedStore } from '../../src/mastra/lib/memory';
 import { WORK_THREAD_KEY, workThreadOf } from '../../src/mastra/lib/work-thread-info';
 import {
@@ -214,6 +215,94 @@ describe('work threads (AIMock)', () => {
     await waitFor(async () => workThreadOf((await threads())[0])?.status !== 'working');
     // The main chat's own Session keeps its mode.
     expect((await controller.getSession(resourceId))?.mode.get()).toBe('chat');
+  });
+
+  it('runs a group thread: named members reply in turn, then the lead is back in front', async () => {
+    const resourceId = unique('u-work-group');
+    const { mainThreadId, threads, controller, storage, memory } = await setup(resourceId);
+    const helper = { id: 'helper', name: 'Helper', description: 'General work.', modeId: 'chat' };
+    const planner = { id: 'planner', name: 'Planner', description: 'Plans.', modeId: 'plan' };
+    const workThreads = createWorkThreads({
+      getController: async () => controller,
+      storage,
+      agent: chatAgent,
+      agents: [helper, planner],
+    });
+    const started = await workThreads.start({
+      resourceId,
+      parentThreadId: mainThreadId,
+      title: 'Newsletter name',
+      brief: '@Planner @Helper Name the spring newsletter.',
+      members: [helper, planner],
+    });
+    const speakers = async () =>
+      Object.values(
+        ((await memory.getThreadById({ threadId: started.threadId }))?.metadata?.[SPEAKERS_KEY] ??
+          {}) as Record<string, string>,
+      );
+    await waitFor(async () => workThreadOf((await threads())[0])?.status === 'done');
+    // Planner was named first, so it answered first; then Helper, as the message asked.
+    expect(await speakers()).toEqual(['planner', 'helper']);
+    expect(workThreadOf((await threads())[0])?.members).toEqual([
+      { id: 'helper', name: 'Helper' },
+      { id: 'planner', name: 'Planner' },
+    ]);
+    const session = await controller.getSession(workSessionId(resourceId, started.threadId));
+    expect(session?.mode.get()).toBe('chat');
+  });
+
+  it('lets a group member pass the turn to another', async () => {
+    const resourceId = unique('u-work-group-pass');
+    const { mainThreadId, threads, controller, storage, memory } = await setup(resourceId);
+    const helper = { id: 'helper', name: 'Helper', description: 'General work.', modeId: 'chat' };
+    const planner = { id: 'planner', name: 'Planner', description: 'Plans.', modeId: 'plan' };
+    const workThreads = createWorkThreads({
+      getController: async () => controller,
+      storage,
+      agent: chatAgent,
+      agents: [helper, planner],
+    });
+    const started = await workThreads.start({
+      resourceId,
+      parentThreadId: mainThreadId,
+      title: 'Pass it on',
+      brief: 'Group: keep passing this along.',
+      members: [helper, planner],
+    });
+    await waitFor(async () => workThreadOf((await threads())[0])?.status === 'done', 30_000);
+    const meta = (await memory.getThreadById({ threadId: started.threadId }))?.metadata;
+    // The lead answered and passed to Planner. Plan mode's allowlist has no pass_turn, so
+    // Planner's reply ends it.
+    expect(Object.values((meta?.[SPEAKERS_KEY] ?? {}) as Record<string, string>)).toEqual([
+      'helper',
+      'planner',
+    ]);
+  });
+
+  it('stops a group at the reply cap, however many members were named', async () => {
+    const resourceId = unique('u-work-group-cap');
+    const { mainThreadId, threads, controller, storage, memory } = await setup(resourceId);
+    const helper = { id: 'helper', name: 'Helper', description: 'General work.', modeId: 'chat' };
+    const planner = { id: 'planner', name: 'Planner', description: 'Plans.', modeId: 'plan' };
+    const workThreads = createWorkThreads({
+      getController: async () => controller,
+      storage,
+      agent: chatAgent,
+      agents: [helper, planner],
+      maxGroupReplies: 1,
+    });
+    const started = await workThreads.start({
+      resourceId,
+      parentThreadId: mainThreadId,
+      title: 'Capped',
+      brief: '@Planner @Helper Name the spring newsletter.',
+      members: [helper, planner],
+    });
+    await waitFor(async () => workThreadOf((await threads())[0])?.status === 'done');
+    const meta = (await memory.getThreadById({ threadId: started.threadId }))?.metadata;
+    expect(Object.values((meta?.[SPEAKERS_KEY] ?? {}) as Record<string, string>)).toEqual([
+      'planner',
+    ]);
   });
 
   it('opens a thread from before agents in the first agent offered', async () => {

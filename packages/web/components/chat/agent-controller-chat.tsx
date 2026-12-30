@@ -47,6 +47,7 @@ import {
   type PendingPlan,
   type SubagentRun,
 } from '@/lib/agent-controller/events';
+import { speakerName } from '@/lib/agent-controller/group';
 import { talkingTo, useSpecialists } from '@/lib/agent-controller/specialists';
 import type { UseAgentControllerChat } from '@/lib/agent-controller/use-agent-controller-chat';
 import { cn } from '@/lib/utils';
@@ -279,6 +280,11 @@ export function AgentControllerChat({
                   >
                     <MsgAvatar role={m.role} />
                     <Message from={m.role} className="min-w-0 max-w-[85%] flex-1">
+                      {m.role === 'assistant' && speakerName(transcript, m.id) && (
+                        <p className="font-medium text-xs text-zinc-700 dark:text-zinc-300">
+                          {speakerName(transcript, m.id)}
+                        </p>
+                      )}
                       <MessageContent>
                         {steps.length > 0 && <StepTrace steps={steps} />}
                         {m.content.map((part, i) =>

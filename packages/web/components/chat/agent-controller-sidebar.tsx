@@ -241,7 +241,9 @@ export function AgentControllerSidebar({
                       onClick={() => onSelect(t.id)}
                       onArchive={() => handleArchive(t, true)}
                       onRename={(title) => handleRename(t, title)}
-                      partner={specialists.find((p) => p.modeId === t.modeId)?.name}
+                      partner={
+                        t.group ? 'Group' : specialists.find((p) => p.modeId === t.modeId)?.name
+                      }
                       onDelete={() => setPendingDelete(t)}
                     />
                   ))}
@@ -267,7 +269,9 @@ export function AgentControllerSidebar({
                         onClick={() => onSelect(t.id)}
                         onArchive={() => handleArchive(t, false)}
                         onRename={(title) => handleRename(t, title)}
-                        partner={specialists.find((p) => p.modeId === t.modeId)?.name}
+                        partner={
+                          t.group ? 'Group' : specialists.find((p) => p.modeId === t.modeId)?.name
+                        }
                         onDelete={() => setPendingDelete(t)}
                         archivedRow
                       />
@@ -337,7 +341,7 @@ function ChatRow({
   partner,
 }: {
   thread: ThreadItem;
-  /** The specialist this chat is with, when it is not the main chat. */
+  /** Who this chat is with, when not the main chat: a specialist's name, or "Group". */
   partner?: string | undefined;
   isActive: boolean;
   onClick: () => void;

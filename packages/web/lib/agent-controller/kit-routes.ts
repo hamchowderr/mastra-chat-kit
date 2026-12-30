@@ -42,6 +42,9 @@ export type ThreadPending = {
   events?: ControllerEvent[];
   /** The controller mode the thread runs in (a specialist's, for a chat with one). */
   modeId?: string;
+  /** A group thread's members, lead first, and who wrote each reply (message id → member). */
+  members?: Array<{ id: string; name: string; modeId: string }>;
+  speakers?: Record<string, string>;
 };
 
 /** A stored conversation's messages and what it waits on, fetched together. */

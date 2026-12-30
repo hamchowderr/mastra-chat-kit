@@ -18,6 +18,7 @@ import {
   emptyTranscript,
   uiMessagesToAgentController,
 } from './events';
+import { firstSpeaker } from './group';
 import { branchThread, browserTimeZone, fetchApprovalInfo, loadThread } from './kit-routes';
 import { markThreadSeen } from './monitor-extras';
 import { reduceAgentControllerEvent, reduceAgentControllerEvents } from './reduce';
@@ -70,6 +71,9 @@ export function useAgentControllerChat(options: UseAgentControllerChatOptions = 
   // click or Enter can't post the same message twice.
   const sendingRef = useRef(false);
   const [status, setStatus] = useState<AgentControllerStatus>('ready');
+  // The status as of the last render, for callbacks that must not be remade on each change.
+  const statusRef = useRef(status);
+  statusRef.current = status;
   // The conversation shown, and whether it is a work thread (its own Session).
   const threadRef = useRef<string | null>(null);
   const workRef = useRef(false);
@@ -258,6 +262,19 @@ export function useAgentControllerChat(options: UseAgentControllerChatOptions = 
             switched = await session
               .switchMode(opts.mode)
               .then(() => opts.mode)
+              .catch(() => undefined);
+          }
+        } else {
+          // A group thread: the member the message names answers it, else the lead (server
+          // lib/group-threads.ts hands the turn on from there). Not while a run goes: a
+          // queued message is answered by whoever is speaking.
+          const members = transcriptRef.current.members;
+          const speaker =
+            statusRef.current === 'streaming' ? undefined : firstSpeaker(members, text);
+          if (speaker && transcriptRef.current.activeMode !== speaker.modeId) {
+            switched = await session
+              .switchMode(speaker.modeId)
+              .then(() => speaker.modeId)
               .catch(() => undefined);
           }
         }
@@ -464,6 +481,8 @@ export function useAgentControllerChat(options: UseAgentControllerChatOptions = 
               ...emptyTranscript(),
               threadId,
               activeMode: pending.modeId ?? null,
+              members: pending.members ?? [],
+              speakers: pending.speakers ?? {},
               messages: uiMessagesToAgentController(data.messages ?? []),
             },
             pending.events ?? [],

@@ -112,6 +112,7 @@ const CONTROLLER_TOOLS = [
   'read_thread',
   'message_thread',
   'suggest_threads',
+  'pass_turn',
 ];
 
 describe('the agent monitor has a mark for every tool (web lib/agent-controller/tool-marks.ts)', () => {
