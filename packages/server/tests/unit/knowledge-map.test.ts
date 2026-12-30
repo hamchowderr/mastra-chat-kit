@@ -286,9 +286,62 @@ describe('GET /agent-controller/knowledge/feed', () => {
   });
 });
 
-describe('mapUpdate', () => {
-  it('is undefined when nothing changed', () => {
-    const map: KnowledgeMap = { pages: [], links: [] };
-    expect(mapUpdate(map, { pages: [], links: [] })).toBeUndefined();
+describe('conversations on the map', () => {
+  /** A page, and a change to it (a note) that an agent makes in a conversation. */
+  const writeIn = async (threadId: string, at: string) => {
+    const page = await write(ORG, at);
+    const storage = await knowledge.getStorage();
+    const note = await storage.addNote({
+      pageId: page.id,
+      text: 'Noted',
+      stampScopeIds: [page.scopeId],
+      mentions: [],
+      provenance: { author: 'agent:writer', sourceThreadId: threadId },
+    });
+    return { page, at: note.createdAt.getTime() };
+  };
+
+  it('has each conversation that opened or changed a page, for its owner only', async () => {
+    const refunds = await writeIn('t-alice', 'refunds');
+    const prices = await write(ORG, 'prices');
+    await writeIn('t-bob', 'prices');
+    const open = (pageId: string, resourceId: string, threadId: string, at: number) =>
+      opens.record({ pageId, agentId: 'chat', resourceId, threadId, at });
+    const later = Date.now() + 60_000;
+    await open(prices.id, 'alice', 't-alice', later);
+    await open(prices.id, 'alice', 't-alice', later - 5);
+    // A deleted conversation is not linked.
+    await open(prices.id, 'alice', 't-gone', later);
+
+    const { conversations } = await mapFor('alice');
+    expect(conversations).toEqual([
+      {
+        id: 't-alice',
+        title: 'Returns',
+        pages: [
+          { pageId: prices.id, agentId: 'chat', opened: later },
+          { pageId: refunds.page.id, agentId: 'writer', changed: refunds.at },
+        ],
+      },
+    ]);
+    expect((await mapFor('bob')).conversations.map((c) => c.title)).toEqual(['Secret plans']);
+    expect((await mapFor('carol')).conversations).toEqual([]);
+  });
+
+  it('leaves out a conversation whose page is gone', async () => {
+    await writeIn('t-alice', 'refunds');
+    await knowledge.removePage({ scope: ORG, path: 'refunds', author: 'user:alice' });
+    expect((await mapFor('alice')).conversations).toEqual([]);
+  });
+
+  it('sends the conversations again only when they changed', () => {
+    const map: KnowledgeMap = { pages: [], links: [], conversations: [] };
+    const conversations = [{ id: 't', title: 'New', pages: [] }];
+    expect(mapUpdate(map, { ...map })).toBeUndefined();
+    expect(mapUpdate(map, { ...map, conversations })).toEqual({
+      pages: [],
+      removed: [],
+      conversations,
+    });
   });
 });

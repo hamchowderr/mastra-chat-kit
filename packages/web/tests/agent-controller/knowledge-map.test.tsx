@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { KnowledgeMap } from '@/components/knowledge/knowledge-map';
 import type { AgentStatusRecord } from '@/lib/agent-controller/use-agent-monitor';
-import type { MapLink, MapPage } from '@/lib/agent-controller/use-knowledge-map';
+import type { MapConversation, MapLink, MapPage } from '@/lib/agent-controller/use-knowledge-map';
 import { fakeController } from './fake-controller';
 
 // The knowledge map's page (bead mastra-chat-kit-m7r.4), fed by the map's and the monitor's
@@ -48,10 +48,14 @@ const status = (over: Partial<AgentStatusRecord>): AgentStatusRecord => ({
   ...over,
 });
 
-const openMap = (pages: MapPage[], links: MapLink[] = []) => {
+const openMap = (
+  pages: MapPage[],
+  links: MapLink[] = [],
+  conversations: MapConversation[] = [],
+) => {
   render(<KnowledgeMap />);
   emit('monitor', 'snapshot', { records: [], heartbeatMs: 60_000 });
-  emit('knowledge', 'snapshot', { pages, links, heartbeatMs: 60_000 });
+  emit('knowledge', 'snapshot', { pages, links, conversations, heartbeatMs: 60_000 });
 };
 const mark = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}\\.`) });
 const line = () => screen.queryByTestId('open-line');
@@ -277,8 +281,8 @@ describe('the ask box', () => {
         .map((b) => b.textContent),
     ).toEqual(['market', 'guides']);
     expect(ids('[data-found]')).toEqual(['guides', 'market']);
-    expect(mark('loose')).toHaveAttribute('opacity', '0.25');
-    expect(mark('market')).toHaveAttribute('opacity', '1');
+    expect(mark('loose')).toHaveAttribute('data-dim');
+    expect(mark('market')).not.toHaveAttribute('data-dim');
     fireEvent.click(screen.getByRole('button', { name: 'Groups' }));
     expect(ids()).toEqual(['guides', 'loose', 'market']);
     expect(ids('[data-found]')).toEqual(['guides', 'market']);
@@ -297,7 +301,7 @@ describe('the ask box', () => {
     openMap(PAGES);
     ask('zebra');
     expect(await screen.findByText(/^No page was found for this/)).toBeInTheDocument();
-    expect(mark('guides')).toHaveAttribute('opacity', '0.25');
+    expect(mark('guides')).toHaveAttribute('data-dim');
   });
 });
 
@@ -327,5 +331,67 @@ describe('Links', () => {
     openMap([page('alone')]);
     fireEvent.click(screen.getByRole('button', { name: 'Links' }));
     expect(screen.getByText(/has no links to or from the pages shown/)).toBeInTheDocument();
+  });
+});
+
+describe('conversations', () => {
+  const TALKS: MapConversation[] = [
+    {
+      id: 't/1',
+      title: 'Pricing questions',
+      pages: [
+        { pageId: 'market', agentId: 'chat', opened: now },
+        { pageId: 'gone', agentId: 'chat', opened: now },
+        { pageId: 'guides', agentId: 'writer', changed: 1 },
+      ],
+    },
+    { id: 't2', title: '', pages: [{ pageId: 'loose', agentId: 'research', opened: now }] },
+  ];
+  const talks = () => screen.queryAllByRole('link', { name: /^Conversation: / });
+
+  it('has a mark of its own that says what was done and links to it', () => {
+    openMap(PAGES, [], TALKS);
+    const [first, second] = talks();
+    expect(first).toHaveAccessibleName(
+      'Conversation: Pricing questions. Chat opened market. Writer changed guides',
+    );
+    expect(first).toHaveAttribute('href', '/#thread=t%2F1');
+    expect(first).toHaveAttribute('data-ring', 'Today');
+    // Chat took no part in it.
+    expect(second).toHaveAccessibleName('Conversation: Untitled chat. Research opened loose');
+    expect(second).toHaveAttribute('data-ring', 'Longer');
+
+    // The arrow keys go on from the pages to them, and back around.
+    act(() => mark('loose').focus());
+    fireEvent.keyDown(mark('loose'), { key: 'ArrowRight' });
+    expect(first).toHaveFocus();
+    expect(screen.getByTestId('page-card')).toHaveTextContent('Conversation: Pricing questions');
+    fireEvent.keyDown(first as Element, { key: 'ArrowRight' });
+    fireEvent.keyDown(second as Element, { key: 'ArrowRight' });
+    expect(mark('guides')).toHaveFocus();
+  });
+
+  it('is listed under its topic in Groups, and can be turned off', () => {
+    openMap(PAGES, [], TALKS);
+    fireEvent.click(screen.getByRole('button', { name: 'Groups' }));
+    const market = within(screen.getByRole('region', { name: 'market' }));
+    expect(market.getByRole('link', { name: /^Pricing questions/ })).toHaveAttribute(
+      'href',
+      '/#thread=t%2F1',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Hidden' }));
+    expect(market.queryByRole('link')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Circle' }));
+    expect(talks()).toEqual([]);
+    expect(screen.queryByText('One of your conversations')).toBeNull();
+  });
+
+  it('arrives live, and goes when its page is filtered out', () => {
+    openMap(PAGES);
+    expect(screen.queryByRole('group', { name: 'Conversations' })).toBeNull();
+    emit('knowledge', 'update', { pages: [], removed: [], conversations: TALKS });
+    expect(talks()).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'People' }));
+    expect(talks().map((t) => t.dataset.threadId)).toEqual(['t/1']);
   });
 });

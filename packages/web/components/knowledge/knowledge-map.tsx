@@ -7,7 +7,7 @@ import { KnowledgeGroups } from '@/components/knowledge/knowledge-groups';
 import { KnowledgeLinks } from '@/components/knowledge/knowledge-links';
 import { AskBox, Choice, type Options } from '@/components/knowledge/map-controls';
 import { PageDetailsView, when } from '@/components/knowledge/page-details';
-import { PageMark } from '@/components/knowledge/page-marks';
+import { PageMark, TalkShape } from '@/components/knowledge/page-marks';
 import { AgentAvatar } from '@/components/monitor/agent-avatar';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { useIsMobile } from '@/hooks/use-mobile';
@@ -33,7 +33,11 @@ import {
   type MonitorStatus,
   useAgentMonitor,
 } from '@/lib/agent-controller/use-agent-monitor';
-import { type MapPage, useKnowledgeMap } from '@/lib/agent-controller/use-knowledge-map';
+import {
+  type MapConversation,
+  type MapPage,
+  useKnowledgeMap,
+} from '@/lib/agent-controller/use-knowledge-map';
 import { useKnowledgeSearch } from '@/lib/agent-controller/use-knowledge-search';
 import { usePageDetails } from '@/lib/agent-controller/use-page-details';
 import { cn } from '@/lib/utils';
@@ -138,6 +142,11 @@ const TIMES: Options<number | undefined> = [
   [30, '30 days'],
 ];
 
+const SHOWN: Options<boolean> = [
+  [true, 'Shown'],
+  [false, 'Hidden'],
+];
+
 /** Whether there is room for a page's details beside the map. */
 function useWide(): boolean {
   const [wide, setWide] = useState(true);
@@ -182,13 +191,18 @@ export function KnowledgeMap({ className }: { className?: string }) {
   const [drafts, setDrafts] = useState<Record<string, Draft | undefined>>({});
 
   const pages = map?.pages;
+  const conversations = map?.conversations;
+  const [talksShown, setTalksShown] = useState(true);
   const agents = useMemo(() => agentsOf(pages ?? [], specialists), [pages, specialists]);
   const agent = agents.find((a) => a.id === agentId) ?? { id: 'chat', name: 'Chat' };
   const { circle, shown } = useMemo(() => {
     const all = pages ?? [];
     const shown = all.filter((p) => matches(p, agent.id, monitor.now, filters));
-    return { shown, circle: circleOf(shown, agent.id, monitor.now, all) };
-  }, [pages, agent.id, monitor.now, filters]);
+    return {
+      shown,
+      circle: circleOf(shown, agent.id, monitor.now, all, talksShown ? conversations : []),
+    };
+  }, [pages, conversations, talksShown, agent.id, monitor.now, filters]);
   const open = pages && openPage(pages, monitor.cards, agent.id);
 
   const links = useMemo(() => {
@@ -218,6 +232,16 @@ export function KnowledgeMap({ className }: { className?: string }) {
     const { count, last } = page.opens[agent.id] ?? {};
     if (!count || !last) return `${agent.name} never opened it`;
     return `${agent.name} opened it ${count === 1 ? 'once' : `${count} times`}, last ${when(last)}`;
+  };
+  /** What was done to each page in a conversation, newest first. */
+  const describeTalk = ({ pages: touched }: MapConversation): string[] => {
+    const lines = touched.flatMap(({ pageId, agentId, changed }) => {
+      const name = names.get(pageId);
+      return name
+        ? [`${writerName(`agent:${agentId}`)} ${changed ? 'changed' : 'opened'} ${name}`]
+        : [];
+    });
+    return lines.length > 4 ? [...lines.slice(0, 3), `and ${lines.length - 3} more`] : lines;
   };
   const describe = (page: MapPage): string[] => {
     const { kind } = writerOf(page.updatedBy);
@@ -353,6 +377,14 @@ export function KnowledgeMap({ className }: { className?: string }) {
                   }
                   options={TIMES}
                 />
+                {view !== 'links' && Boolean(conversations?.length) && (
+                  <Choice
+                    label="Conversations"
+                    value={talksShown}
+                    onChange={setTalksShown}
+                    options={SHOWN}
+                  />
+                )}
               </div>
               <div
                 className={cn(
@@ -391,6 +423,7 @@ export function KnowledgeMap({ className }: { className?: string }) {
                     onSelect={select}
                     still={paused}
                     describe={describe}
+                    describeTalk={describeTalk}
                   />
                 )}
                 {selected && wide && (
@@ -436,6 +469,14 @@ export function KnowledgeMap({ className }: { className?: string }) {
                     {text}
                   </li>
                 ))}
+                {circle.talks.length > 0 && view !== 'links' && (
+                  <li className="flex items-center gap-1.5">
+                    <svg aria-hidden="true" viewBox="-15 -15 30 30" className="size-5">
+                      <TalkShape r={13} opened />
+                    </svg>
+                    One of your conversations
+                  </li>
+                )}
                 {view === 'circle' && (
                   <>
                     <li>Closer: opened more recently</li>

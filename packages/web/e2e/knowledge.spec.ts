@@ -93,6 +93,16 @@ test("a page's details link each change to its conversation; on a phone it opens
   await expect(change).toHaveCount(1);
   await expectNoViolations(page);
 
+  // The conversation has a mark of its own, which can be turned off.
+  const talk = page.getByRole('link', {
+    name: /^Conversation: .*Chat changed Tool approvals/,
+  });
+  await expect(talk).toHaveCount(1);
+  const href = await change.getByRole('link').getAttribute('href');
+  await expect(talk).toHaveAttribute('href', href ?? '');
+  await page.getByRole('button', { name: 'Hidden' }).click();
+  await expect(talk).toHaveCount(0);
+
   // On a phone: Groups first, and the details open and close over it.
   await page.setViewportSize({ width: 390, height: 800 });
   await page.reload();

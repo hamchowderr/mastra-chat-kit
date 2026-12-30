@@ -1,6 +1,6 @@
 'use client';
 
-import { PageMark } from '@/components/knowledge/page-marks';
+import { PageMark, TalkShape, talkHref, talkTitle } from '@/components/knowledge/page-marks';
 import { type Circle, RINGS, shareText } from '@/lib/agent-controller/knowledge-circle';
 import { writerOf } from '@/lib/agent-controller/knowledge-pages';
 import { cn } from '@/lib/utils';
@@ -30,6 +30,7 @@ export function KnowledgeGroups({
         const marks = circle.marks
           .filter((m) => m.page.topicId === topic.id)
           .sort((a, b) => b.opens - a.opens);
+        const talks = circle.talks.filter((t) => t.topicId === topic.id);
         return (
           <section key={topic.id ?? 'none'} aria-label={topic.name}>
             <h2 className="mb-2 flex items-baseline gap-2 border-b pb-1.5 font-semibold text-sm">
@@ -56,15 +57,13 @@ export function KnowledgeGroups({
                         'border-dashed bg-transparent text-zinc-600 dark:text-zinc-400',
                     )}
                   >
-                    <svg
-                      aria-hidden="true"
-                      viewBox="-15 -15 30 30"
-                      className={cn(
-                        'size-6 shrink-0',
-                        found && !found.has(page.id) && 'opacity-25',
-                      )}
-                    >
-                      <PageMark writer={writerOf(page.updatedBy)} r={13} opened={opens > 0} />
+                    <svg aria-hidden="true" viewBox="-15 -15 30 30" className="size-6 shrink-0">
+                      <PageMark
+                        writer={writerOf(page.updatedBy)}
+                        r={13}
+                        opened={opens > 0}
+                        dim={found && !found.has(page.id)}
+                      />
                     </svg>
                     <span className="min-w-0 flex-1 truncate">{page.name}</span>
                     <span className="shrink-0 text-xs text-zinc-600 dark:text-zinc-300">
@@ -77,6 +76,23 @@ export function KnowledgeGroups({
                             : 'Never'}
                     </span>
                   </button>
+                </li>
+              ))}
+              {talks.map(({ talk, last }) => (
+                <li key={talk.id}>
+                  <a
+                    href={talkHref(talk)}
+                    data-thread-id={talk.id}
+                    className="flex min-h-11 w-full items-center gap-2 rounded-lg border border-dashed px-3 text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
+                  >
+                    <svg aria-hidden="true" viewBox="-15 -15 30 30" className="size-6 shrink-0">
+                      <TalkShape r={13} opened={last !== undefined} />
+                    </svg>
+                    <span className="min-w-0 flex-1 truncate">{talkTitle(talk)}</span>
+                    <span className="shrink-0 text-xs text-zinc-600 dark:text-zinc-300">
+                      Conversation
+                    </span>
+                  </a>
                 </li>
               ))}
             </ul>

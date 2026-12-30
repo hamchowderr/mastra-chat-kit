@@ -109,7 +109,7 @@ export function KnowledgeLinks({
               </text>
             ))}
           </svg>
-          {card && <PageCard mark={card} lines={describe(card.page)} />}
+          {card && <PageCard mark={card} title={card.page.name} lines={describe(card.page)} />}
         </div>
       </div>
     </div>

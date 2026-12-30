@@ -16,7 +16,8 @@ import {
   type KnowledgePage,
   knowledgeScopeAddress,
 } from '@mastra/core/knowledge';
-import type { OpenSummary, PageOpen } from './page-opens';
+import { type MapConversation, type MapThread, mapConversations } from './map-conversations';
+import type { OpenSummary, PageOpen, ThreadOpen } from './page-opens';
 
 /** One agent's opens of a page. `last` is epoch ms. */
 export type MapOpens = { last: number; count: number };
@@ -46,10 +47,12 @@ export type MapPage = {
 /** A link in a page's text, or in a note on it. */
 export type MapLink = { from: string; to: string; kind: 'body' | 'note' };
 
-export type KnowledgeMap = { pages: MapPage[]; links: MapLink[] };
-
-/** A conversation of the signed-in user's. */
-export type MapThread = { id: string; title: string };
+export type KnowledgeMap = {
+  pages: MapPage[];
+  links: MapLink[];
+  /** The signed-in user's own, newest first. */
+  conversations: MapConversation[];
+};
 
 export type MapNote = {
   id: string;
@@ -79,6 +82,7 @@ export type KnowledgeMapConfig = {
   opens: {
     summary: () => Promise<OpenSummary[]>;
     list: (pageId: string) => Promise<PageOpen[]>;
+    byThread: (resourceId: string) => Promise<ThreadOpen[]>;
     onChange: (listener: () => void) => () => void;
   };
   /** A conversation, or undefined when this user has none with that id. */
@@ -134,7 +138,7 @@ export function createKnowledgeMap(config: KnowledgeMapConfig) {
 
     const ids = [...found.keys()];
     const groups = chunks(ids, IDS_PER_QUERY);
-    const [edges, noteCounts, summary] = await Promise.all([
+    const [edges, noteCounts, summary, conversations] = await Promise.all([
       Promise.all(
         groups.map((pageIds) =>
           storage.listPageLinks({ pageIds, read, direction: 'out', limit: MAX_LINKS_PER_QUERY }),
@@ -142,6 +146,15 @@ export function createKnowledgeMap(config: KnowledgeMapConfig) {
       ),
       Promise.all(groups.map((pageIds) => storage.countNotes({ pageIds, read }))),
       opens.summary(),
+      opens.byThread(resourceId).then((mine) =>
+        mapConversations({
+          storage,
+          read,
+          opens: mine,
+          pageIds: new Set(ids),
+          threadOf: (threadId) => config.getThread(threadId, resourceId),
+        }),
+      ),
     ]);
     const notes: Record<string, number> = Object.assign({}, ...noteCounts);
     const parents = new Set([...found.values()].map((p) => p.parentId));
@@ -194,6 +207,7 @@ export function createKnowledgeMap(config: KnowledgeMapConfig) {
     return {
       pages: [...pages.values()],
       links: edges.flat().map((e) => ({ from: e.fromPageId, to: e.toPageId, kind: e.kind })),
+      conversations,
     };
   }
 
@@ -285,6 +299,8 @@ export type KnowledgeMapUpdate = {
   removed: string[];
   /** Every link, when any changed. */
   links?: MapLink[];
+  /** Every conversation, when any changed. */
+  conversations?: MapConversation[];
 };
 
 export function mapUpdate(
@@ -295,7 +311,15 @@ export function mapUpdate(
   const pages = after.pages.filter((p) => was.get(p.id) !== JSON.stringify(p));
   const now = new Set(after.pages.map((p) => p.id));
   const removed = before.pages.filter((p) => !now.has(p.id)).map((p) => p.id);
-  const relinked = JSON.stringify(before.links) !== JSON.stringify(after.links);
-  if (!pages.length && !removed.length && !relinked) return undefined;
-  return { pages, removed, ...(relinked ? { links: after.links } : {}) };
+  const differs = (part: 'links' | 'conversations') =>
+    JSON.stringify(before[part]) !== JSON.stringify(after[part]);
+  const relinked = differs('links');
+  const talked = differs('conversations');
+  if (!pages.length && !removed.length && !relinked && !talked) return undefined;
+  return {
+    pages,
+    removed,
+    ...(relinked ? { links: after.links } : {}),
+    ...(talked ? { conversations: after.conversations } : {}),
+  };
 }
