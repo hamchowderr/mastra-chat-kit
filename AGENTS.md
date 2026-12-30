@@ -93,6 +93,29 @@ bd close <id>         # Complete work
 - If push fails, resolve and retry until it succeeds
 <!-- END BEADS INTEGRATION -->
 
+## Check Mastra and Vercel sources, don't hand-roll
+
+Before writing or changing anything that touches Mastra or Vercel, look up the
+current API in their own sources and use what they ship. Hand-rolled
+replacements for things the framework already does are the bugs we keep
+finding after upgrades.
+
+- **Mastra:** the `mastra` skill (`.claude/skills/mastra`, from
+  `mastra-ai/skills`) and the Mastra docs MCP server (`.mcp.json`,
+  `@mastra/mcp-docs-server`). The installed packages carry their own docs:
+  `node_modules/@mastra/<pkg>/dist/docs/`. When the docs and the installed
+  `.d.ts` disagree, the installed types win.
+- **Vercel:** the Vercel plugin (`vercel-plugin@vercel`, enabled in
+  `.claude/settings.json`), which bundles the Vercel MCP server
+  (`https://mcp.vercel.com`) and skills for Next.js, the AI SDK, AI Gateway,
+  Sandbox, Functions and deployment. Its docs search needs no sign-in; project
+  and deployment tools ask you to sign in with `/mcp`.
+- Say in the PR which doc or type you checked for each Mastra or Vercel API you
+  used or replaced.
+- Refresh the skill with
+  `git clone --depth 1 https://github.com/mastra-ai/skills` and copy
+  `skills/mastra` over `.claude/skills/mastra`.
+
 ## Build & Test
 
 **pnpm only.** This is a pnpm workspace — always install from the repo root.
