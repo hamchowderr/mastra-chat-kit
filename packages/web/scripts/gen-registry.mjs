@@ -47,11 +47,14 @@ const HOST_PKGS = new Set(['react', 'react-dom', 'next']);
  */
 // `@mastra/core`: the exact version the server package pins and CI tests. The chat-server
 // routes call its Session API (model.switch(id), respondToToolApproval({ toolCallId }), sessions
-// keyed by `sessionId` since 1.79); a core before 1.79 fails to compile. Bump it with
-// packages/server's own pin.
+// keyed by `sessionId` since 1.79; thread.branch since 1.88; Knowledge.searchPages since 1.90).
+// Read from packages/server/package.json so the two never drift apart.
+const SERVER_CORE = JSON.parse(
+  readFileSync(new URL('../../server/package.json', import.meta.url), 'utf8'),
+).dependencies['@mastra/core'];
 const PINNED_DEPS = new Map([
   ['shiki', '^3.23.0'],
-  ['@mastra/core', '1.82.0'],
+  ['@mastra/core', SERVER_CORE],
 ]);
 const withVersion = (pkg) => (PINNED_DEPS.has(pkg) ? `${pkg}@${PINNED_DEPS.get(pkg)}` : pkg);
 

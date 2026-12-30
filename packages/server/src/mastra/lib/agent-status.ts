@@ -43,7 +43,7 @@ export type AgentStatusRecord = {
   tool?: string;
   toolCount: number;
   /** A helper (subagent) running for it, by agent type. */
-  helper?: string;
+  helper?: string | undefined;
   /** Epoch ms of the newest event or chunk seen for it. */
   lastSignalAt: number;
 };

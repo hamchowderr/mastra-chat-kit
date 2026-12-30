@@ -124,11 +124,10 @@ export const createControllerRoutes = (deps: ChatServerDeps) => [
   registerApiRoute('/agent-controller/schedules', {
     method: 'GET',
     handler: async (c) => {
-      // The signed-in user's own schedules only.
-      const rows = await c.get('mastra').schedules.list({
-        agentId: deps.agentId,
-        resourceId: resourceIdOf(c),
-      });
+      // The signed-in user's own schedules only: with no user, list none rather than everyone's.
+      const resourceId = resourceIdOf(c);
+      if (!resourceId) return c.json({ schedules: [] });
+      const rows = await c.get('mastra').schedules.list({ agentId: deps.agentId, resourceId });
       const schedules = rows
         // biome-ignore lint/suspicious/noExplicitAny: AnySchedule union — agent schedules carry agentId
         .filter((s: any) => s?.agentId)
