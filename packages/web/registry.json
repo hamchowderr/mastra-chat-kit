@@ -122,6 +122,11 @@
           "target": "lib/agent-controller/controller-session.ts"
         },
         {
+          "path": "lib/agent-controller/kit-routes.ts",
+          "type": "registry:lib",
+          "target": "lib/agent-controller/kit-routes.ts"
+        },
+        {
           "path": "lib/agent-controller/events.ts",
           "type": "registry:lib",
           "target": "lib/agent-controller/events.ts"
@@ -150,6 +155,11 @@
           "path": "lib/agent-controller/use-workspace.ts",
           "type": "registry:lib",
           "target": "lib/agent-controller/use-workspace.ts"
+        },
+        {
+          "path": "lib/agent-controller/workbench-panels.ts",
+          "type": "registry:lib",
+          "target": "lib/agent-controller/workbench-panels.ts"
         }
       ]
     },

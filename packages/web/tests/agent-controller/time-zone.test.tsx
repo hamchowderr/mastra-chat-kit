@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChatPanel } from '@/components/chat-panel/chat-panel';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { browserTimeZone } from '@/lib/agent-controller/use-agent-controller-chat';
+import { browserTimeZone } from '@/lib/agent-controller/kit-routes';
 import { fakeController } from './fake-controller';
 
 /**

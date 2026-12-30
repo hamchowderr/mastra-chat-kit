@@ -13,14 +13,14 @@ import {
   workSession,
 } from './controller-session';
 import {
-  type AgentControllerGoal,
-  type AgentControllerSchedule,
   type AgentControllerTranscript,
   approvalsState,
   emptyTranscript,
   uiMessagesToAgentController,
 } from './events';
+import { browserTimeZone, fetchApprovalInfo, loadThread } from './kit-routes';
 import { reduceAgentControllerEvent, reduceAgentControllerEvents } from './reduce';
+import { useWorkbenchPanels } from './workbench-panels';
 
 export type AgentControllerStatus = 'ready' | 'streaming' | 'error';
 
@@ -42,36 +42,6 @@ export type UseAgentControllerChatOptions = {
    */
   extra?: (() => Record<string, unknown> | undefined) | undefined;
 };
-
-/**
- * The browser's IANA time zone (e.g. `America/New_York`), sent with each turn so the
- * agent knows today's date where the user is. Undefined if the runtime can't say.
- */
-export function browserTimeZone(): string | undefined {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * The user's own Session, created once per page (get-or-create on the server, so a
- * reload resumes it). The goal and memory panels read it before any turn.
- */
-let ownSession: Promise<unknown> | null = null;
-function startOwnSession(): Promise<unknown> {
-  const started =
-    ownSession ??
-    controllerSession(SELF_SESSION)
-      .create()
-      .catch((err: unknown) => {
-        ownSession = null;
-        throw err;
-      });
-  ownSession = started;
-  return started;
-}
 
 /**
  * The Agent Controller transport, mirroring `useChat`'s shape (`{ messages,
@@ -99,10 +69,6 @@ export function useAgentControllerChat(options: UseAgentControllerChatOptions = 
   // click or Enter can't post the same message twice.
   const sendingRef = useRef(false);
   const [status, setStatus] = useState<AgentControllerStatus>('ready');
-  // Recurring schedules the agent has set up (fetched, not folded from events —
-  // schedule CRUD goes through the start/stop_schedule tools, so the panel refetches
-  // when a run settles). Read-only in the UI.
-  const [schedules, setSchedules] = useState<AgentControllerSchedule[]>([]);
   // The conversation shown, and whether it is a work thread (its own Session).
   const threadRef = useRef<string | null>(null);
   const workRef = useRef(false);
@@ -136,89 +102,7 @@ export function useAgentControllerChat(options: UseAgentControllerChatOptions = 
   // A view going away stops listening.
   useEffect(() => unsubscribe, [unsubscribe]);
 
-  // Load any objective already set on the session's active thread (durable across a
-  // reload within the server's lifetime). Live updates then arrive as `goal_evaluation`
-  // events and fold onto this via the reducer.
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        await startOwnSession();
-        const goal = (await controllerSession(SELF_SESSION).getGoal()) as
-          | {
-              objective?: string;
-              maxRuns?: number;
-              runsUsed?: number;
-              status?: AgentControllerGoal['status'];
-            }
-          | undefined;
-        if (cancelled || !goal?.objective) return;
-        setTranscript((s) => ({
-          ...s,
-          goal: s.goal ?? {
-            objective: goal.objective as string,
-            maxRuns: goal.maxRuns,
-            iteration: goal.runsUsed,
-            status: goal.status,
-          },
-        }));
-      } catch {
-        // No session yet, or the server is unreachable: the goal card stays hidden.
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  // Hydrate the Memory panel with the facts OM has already distilled (resource-scoped,
-  // so they apply across all of this user's chats). Called on mount and after switching/
-  // resetting threads, so the panel shows learned memory on load instead of a bare empty
-  // state — the live token windows still fill in from `om_status` on the next run.
-  const refreshMemory = useCallback(async () => {
-    try {
-      await startOwnSession();
-      const record = (await controllerSession(SELF_SESSION).getOMRecord()) as
-        | { activeObservations?: string | null }
-        | undefined;
-      // Resource scope wraps each fact in a `<thread id="…">` attribution: show plain text.
-      const observations =
-        record?.activeObservations?.replace(/<\/?thread[^>]*>/g, '').trim() || null;
-      if (!observations) return;
-      setTranscript((s) => ({
-        ...s,
-        memory: {
-          status: s.memory?.status ?? null,
-          activity: s.memory?.activity ?? [],
-          observations: s.memory?.observations ?? observations,
-        },
-      }));
-    } catch {
-      // The panel just stays in its empty state if the server is unreachable.
-    }
-  }, []);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: mount-only hydration
-  useEffect(() => {
-    refreshMemory();
-  }, []);
-
-  // Load the agent's recurring schedules (the Schedules panel). Called on mount and
-  // after each run settles, so a schedule the agent just created/paused shows up.
-  const refreshSchedules = useCallback(async () => {
-    try {
-      const res = await fetch('/api/agent-controller/schedules', { cache: 'no-store' });
-      const data = (await res.json()) as { schedules?: AgentControllerSchedule[] };
-      setSchedules(Array.isArray(data.schedules) ? data.schedules : []);
-    } catch {
-      // The panel just shows its empty state if the server is unreachable.
-    }
-  }, []);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: mount-only hydration
-  useEffect(() => {
-    refreshSchedules();
-  }, []);
+  const { schedules, refreshMemory, refreshSchedules } = useWorkbenchPanels(setTranscript);
 
   /**
    * An approval card's tool category ("Always allow") and the host's preview, which the
@@ -227,13 +111,8 @@ export function useAgentControllerChat(options: UseAgentControllerChatOptions = 
    */
   const decorateApproval = useCallback(async (event: ControllerEvent) => {
     try {
-      const res = await fetch('/api/agent-controller/approval-info', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ toolName: event.toolName, args: event.args }),
-      });
-      if (!res.ok) return;
-      const info = (await res.json()) as { category?: string | null; preview?: unknown };
+      const info = await fetchApprovalInfo(event.toolName, event.args);
+      if (!info) return;
       setTranscript((s) =>
         s.pendingApprovals.some((a) => a.toolCallId === event.toolCallId)
           ? reduceAgentControllerEvent(s, { ...event, ...info } as ControllerEvent)
@@ -531,34 +410,13 @@ export function useAgentControllerChat(options: UseAgentControllerChatOptions = 
    */
   const openThread = useCallback(
     async (threadId: string): Promise<{ running: boolean; stale: boolean }> => {
-      const id = encodeURIComponent(threadId);
       // Only the latest open applies: an earlier one that resolves late is dropped.
       const seq = ++openSeq.current;
       const stale = () => seq !== openSeq.current;
       unsubscribe();
       let running = false;
       try {
-        const [res, pending] = await Promise.all([
-          fetch(`/api/agent-controller/threads/${id}/messages`, { cache: 'no-store' }),
-          fetch(`/api/agent-controller/threads/${id}/pending`, { cache: 'no-store' }).then(
-            async (r) =>
-              r.ok
-                ? ((await r.json()) as {
-                    work?: boolean;
-                    running?: boolean;
-                    events?: ControllerEvent[];
-                  })
-                : {},
-            () => ({}) as { work?: boolean; running?: boolean; events?: ControllerEvent[] },
-          ),
-        ]);
-        const data = (await res.json()) as {
-          messages?: Array<{
-            id: string;
-            role: string;
-            parts?: Array<{ type: string; text?: string }>;
-          }>;
-        };
+        const { data, pending } = await loadThread(threadId);
         if (stale()) return { running: false, stale: true };
         running = pending.running === true;
         threadRef.current = threadId;

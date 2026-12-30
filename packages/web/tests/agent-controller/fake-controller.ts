@@ -27,11 +27,6 @@ export type Thread = {
 
 const MASTRA = /^(?:https?:\/\/[^/]+)?\/api\/mastra\/agent-controller\/chat\/(.*?)(?:\?.*)?$/;
 
-const sse = (events: Event[]) =>
-  new Response(events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(''), {
-    headers: { 'content-type': 'text/event-stream' },
-  });
-
 export function fakeController({
   stream = [],
   answer = [{ type: 'agent_end' }],

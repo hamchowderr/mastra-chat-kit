@@ -229,12 +229,14 @@ for (const name of [...LOCAL_ELEMENTS]) {
 const ENGINE_FILES = [
   // The @mastra/client-js session client the hook drives Mastra's built-in routes with.
   'lib/agent-controller/controller-session.ts',
+  'lib/agent-controller/kit-routes.ts',
   'lib/agent-controller/events.ts',
   'lib/agent-controller/reduce.ts',
   'lib/agent-controller/reduce-helpers.ts',
   'lib/agent-controller/use-agent-controller-chat.ts',
   'lib/agent-controller/use-threads.ts',
   'lib/agent-controller/use-workspace.ts',
+  'lib/agent-controller/workbench-panels.ts',
 ];
 {
   const c = classify(ENGINE_FILES);
