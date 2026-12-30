@@ -29,17 +29,21 @@ const MIN_SCALE = 0.25;
 
 export const NO_TOPIC = 'No topic yet';
 
-export type CircleMark = {
+/** A page with its place in a drawing, from the drawing's middle. */
+export type PlacedPage = {
   page: MapPage;
+  x: number;
+  y: number;
+  r: number;
+  /** The agent's opens. */
+  opens: number;
+};
+
+export type CircleMark = PlacedPage & {
   /** Index into RINGS. */
   ring: number;
   /** Degrees clockwise from the top. */
   angle: number;
-  x: number;
-  y: number;
-  r: number;
-  /** This agent's opens. */
-  opens: number;
   /** Epoch ms of this agent's last open. */
   last?: number;
 };
@@ -83,7 +87,7 @@ export function ringOf(last: number | undefined, now: number): number {
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
 
 /** The largest scale, up to 1, at which no two marks overlap. */
-function overlapScale(marks: CircleMark[]): number {
+export function overlapScale(marks: PlacedPage[]): number {
   let scale = 1;
   marks.forEach((a, i) => {
     for (const b of marks.slice(i + 1)) {

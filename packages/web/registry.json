@@ -172,6 +172,11 @@
           "target": "lib/agent-controller/live-feed.ts"
         },
         {
+          "path": "lib/agent-controller/use-knowledge-search.ts",
+          "type": "registry:lib",
+          "target": "lib/agent-controller/use-knowledge-search.ts"
+        },
+        {
           "path": "lib/agent-controller/monitor-extras.ts",
           "type": "registry:lib",
           "target": "lib/agent-controller/monitor-extras.ts"

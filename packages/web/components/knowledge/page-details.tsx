@@ -2,7 +2,7 @@
 
 import type { MouseEvent, ReactNode } from 'react';
 import { ChatMarkdown } from '@/components/chat/chat-markdown';
-import { PageMark } from '@/components/knowledge/knowledge-circle';
+import { PageMark } from '@/components/knowledge/page-marks';
 import { pageIdOf, withPageLinks, writerOf } from '@/lib/agent-controller/knowledge-pages';
 import type { MapPage } from '@/lib/agent-controller/use-knowledge-map';
 import type { MapThread, PageDetails } from '@/lib/agent-controller/use-page-details';

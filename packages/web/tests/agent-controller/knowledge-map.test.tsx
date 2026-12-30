@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { KnowledgeMap } from '@/components/knowledge/knowledge-map';
 import type { AgentStatusRecord } from '@/lib/agent-controller/use-agent-monitor';
-import type { MapPage } from '@/lib/agent-controller/use-knowledge-map';
+import type { MapLink, MapPage } from '@/lib/agent-controller/use-knowledge-map';
 import { fakeController } from './fake-controller';
 
 // The knowledge map's page (bead mastra-chat-kit-m7r.4), fed by the map's and the monitor's
@@ -48,10 +48,10 @@ const status = (over: Partial<AgentStatusRecord>): AgentStatusRecord => ({
   ...over,
 });
 
-const openMap = (pages: MapPage[]) => {
+const openMap = (pages: MapPage[], links: MapLink[] = []) => {
   render(<KnowledgeMap />);
   emit('monitor', 'snapshot', { records: [], heartbeatMs: 60_000 });
-  emit('knowledge', 'snapshot', { pages, links: [], heartbeatMs: 60_000 });
+  emit('knowledge', 'snapshot', { pages, links, heartbeatMs: 60_000 });
 };
 const mark = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}\\.`) });
 const line = () => screen.queryByTestId('open-line');
@@ -234,5 +234,97 @@ describe('page details', () => {
     both(['mine']);
     // Its topic keeps its name though the topic's own page is filtered out.
     expect(screen.getByRole('heading', { name: /^fresh/ })).toBeInTheDocument();
+  });
+});
+
+const ids = (selector = '[data-page-id]') =>
+  [...document.querySelectorAll(selector)].map((el) => el.getAttribute('data-page-id')).sort();
+
+describe('the ask box', () => {
+  const asked: string[] = [];
+  const answer = (hits: string[]) => {
+    asked.length = 0;
+    const others = globalThis.fetch;
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+      const q = String(url).match(/knowledge\/search\?q=(.*)$/)?.[1];
+      if (q === undefined) return others(url, init);
+      asked.push(decodeURIComponent(q));
+      return Promise.resolve(
+        Response.json({
+          hits: hits.map((id) => ({ pageId: id, name: id, excerpt: '', own: false, note: false })),
+        }),
+      );
+    });
+  };
+  const ask = (question: string) =>
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Ask what agents would find' }), {
+      target: { value: question },
+    });
+
+  it('lights up the pages the search returns, in every view, and dims the rest', async () => {
+    // The page itself and a note on it both matched: one page.
+    answer(['market', 'guides', 'market']);
+    openMap(PAGES);
+    expect(ids('[data-found]')).toEqual([]);
+    ask('what do we sell?');
+    expect(await screen.findByText(/^The search finds 2 pages, closest first/)).toBeInTheDocument();
+    expect(asked).toEqual(['what do we sell?']);
+    const list = screen.getByRole('list', { name: 'Pages found' });
+    expect(
+      within(list)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['market', 'guides']);
+    expect(ids('[data-found]')).toEqual(['guides', 'market']);
+    expect(mark('loose')).toHaveAttribute('opacity', '0.25');
+    expect(mark('market')).toHaveAttribute('opacity', '1');
+    fireEvent.click(screen.getByRole('button', { name: 'Groups' }));
+    expect(ids()).toEqual(['guides', 'loose', 'market']);
+    expect(ids('[data-found]')).toEqual(['guides', 'market']);
+
+    // A page the filters leave out is counted, not dropped without a word.
+    fireEvent.click(screen.getByRole('button', { name: 'Agents' }));
+    expect(screen.getByText(/1 of them is not in this view/)).toBeInTheDocument();
+
+    ask('');
+    expect(screen.queryByText(/The search finds/)).toBeNull();
+    expect(ids('[data-found]')).toEqual([]);
+  });
+
+  it('says that no page was found', async () => {
+    answer([]);
+    openMap(PAGES);
+    ask('zebra');
+    expect(await screen.findByText(/^No page was found for this/)).toBeInTheDocument();
+    expect(mark('guides')).toHaveAttribute('opacity', '0.25');
+  });
+});
+
+describe('Links', () => {
+  it('shows pages within two steps, and selecting one moves it to the middle', () => {
+    const link = (from: string, to: string): MapLink => ({ from, to, kind: 'body' });
+    openMap(
+      ['a', 'b', 'c', 'd', 'e'].map((id) => page(id)),
+      [link('a', 'b'), link('b', 'c'), link('c', 'd'), link('d', 'e')],
+    );
+    fireEvent.click(mark('a'));
+    fireEvent.click(screen.getByRole('button', { name: 'Links' }));
+    expect(screen.getByRole('group', { name: 'Pages linked with a' })).toBeInTheDocument();
+    expect(ids()).toEqual(['a', 'b', 'c']);
+    expect(document.querySelectorAll('[data-link]')).toHaveLength(2);
+
+    fireEvent.click(mark('c'));
+    expect(screen.getByRole('group', { name: 'Pages linked with c' })).toBeInTheDocument();
+    expect(ids()).toEqual(['a', 'b', 'c', 'd', 'e']);
+
+    // Closing the details leaves the page in the middle.
+    fireEvent.click(screen.getByRole('button', { name: 'Close page' }));
+    expect(screen.getByRole('group', { name: 'Pages linked with c' })).toBeInTheDocument();
+  });
+
+  it('says when a page has no links', () => {
+    openMap([page('alone')]);
+    fireEvent.click(screen.getByRole('button', { name: 'Links' }));
+    expect(screen.getByText(/has no links to or from the pages shown/)).toBeInTheDocument();
   });
 });

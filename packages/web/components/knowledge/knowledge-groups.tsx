@@ -1,6 +1,6 @@
 'use client';
 
-import { PageMark } from '@/components/knowledge/knowledge-circle';
+import { PageMark } from '@/components/knowledge/page-marks';
 import { type Circle, RINGS, shareText } from '@/lib/agent-controller/knowledge-circle';
 import { writerOf } from '@/lib/agent-controller/knowledge-pages';
 import { cn } from '@/lib/utils';
@@ -13,12 +13,15 @@ export function KnowledgeGroups({
   circle,
   selectedId,
   openId,
+  found,
   onSelect,
 }: {
   circle: Circle;
   selectedId: string | undefined;
   /** The page the agent has open now. */
   openId: string | undefined;
+  /** The pages a question found: the others are dimmed. Missing: no question. */
+  found: ReadonlySet<string> | undefined;
   onSelect: (id: string) => void;
 }) {
   return (
@@ -41,19 +44,37 @@ export function KnowledgeGroups({
                   <button
                     type="button"
                     data-page-id={page.id}
+                    data-found={found?.has(page.id) ? '' : undefined}
                     aria-pressed={page.id === selectedId}
                     onClick={() => onSelect(page.id)}
                     className={cn(
                       'flex min-h-11 w-full items-center gap-2 rounded-lg border bg-card px-3 text-left text-card-foreground text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2',
-                      page.id === selectedId && 'border-foreground',
+                      (page.id === selectedId || found?.has(page.id)) && 'border-foreground',
+                      // Dimmed by color, so the name still has enough contrast to read.
+                      found &&
+                        !found.has(page.id) &&
+                        'border-dashed bg-transparent text-zinc-600 dark:text-zinc-400',
                     )}
                   >
-                    <svg aria-hidden="true" viewBox="-15 -15 30 30" className="size-6 shrink-0">
+                    <svg
+                      aria-hidden="true"
+                      viewBox="-15 -15 30 30"
+                      className={cn(
+                        'size-6 shrink-0',
+                        found && !found.has(page.id) && 'opacity-25',
+                      )}
+                    >
                       <PageMark writer={writerOf(page.updatedBy)} r={13} opened={opens > 0} />
                     </svg>
                     <span className="min-w-0 flex-1 truncate">{page.name}</span>
                     <span className="shrink-0 text-xs text-zinc-600 dark:text-zinc-300">
-                      {page.id === openId ? 'Open now' : opens ? RINGS[ring]?.name : 'Never'}
+                      {found?.has(page.id)
+                        ? 'Found'
+                        : page.id === openId
+                          ? 'Open now'
+                          : opens
+                            ? RINGS[ring]?.name
+                            : 'Never'}
                     </span>
                   </button>
                 </li>
