@@ -127,6 +127,16 @@ describe('controller guard', () => {
     expect(
       await send({ message: 'x', requestContext: { webSearch: true, timeZone: 'Europe/Paris' } }),
     ).toBeNull();
+    // A zone the browser can't name is refused, so the clock never reads a made-up one.
+    expect(
+      await send({ message: 'x', requestContext: { timeZone: 'Mars/Olympus_Mons' } }),
+    ).toMatchObject({ status: 400 });
+    expect(
+      await send({ message: 'x', requestContext: { connectorsOff: ['gmail', 'Bad Name'] } }),
+    ).toBeNull();
+    expect(await send({ message: 'x', requestContext: { connectorsOff: { a: 1 } } })).toMatchObject(
+      { status: 400 },
+    );
     expect(await send({ message: 'x', requestContext: { noWorkspace: true } })).toMatchObject({
       status: 400,
     });

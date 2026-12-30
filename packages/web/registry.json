@@ -182,36 +182,6 @@
           "target": "app/api/agent-controller/approval-info/route.ts"
         },
         {
-          "path": "app/api/agent-controller/stream/route.ts",
-          "type": "registry:file",
-          "target": "app/api/agent-controller/stream/route.ts"
-        },
-        {
-          "path": "app/api/agent-controller/approve/route.ts",
-          "type": "registry:file",
-          "target": "app/api/agent-controller/approve/route.ts"
-        },
-        {
-          "path": "app/api/agent-controller/answer/route.ts",
-          "type": "registry:file",
-          "target": "app/api/agent-controller/answer/route.ts"
-        },
-        {
-          "path": "app/api/agent-controller/abort/route.ts",
-          "type": "registry:file",
-          "target": "app/api/agent-controller/abort/route.ts"
-        },
-        {
-          "path": "app/api/agent-controller/goal/route.ts",
-          "type": "registry:file",
-          "target": "app/api/agent-controller/goal/route.ts"
-        },
-        {
-          "path": "app/api/agent-controller/om/route.ts",
-          "type": "registry:file",
-          "target": "app/api/agent-controller/om/route.ts"
-        },
-        {
           "path": "app/api/agent-controller/schedules/route.ts",
           "type": "registry:file",
           "target": "app/api/agent-controller/schedules/route.ts"
@@ -296,14 +266,9 @@
           "target": "src/mastra/routes/controller-guard.ts"
         },
         {
-          "path": "../server/src/mastra/routes/stream-body.ts",
+          "path": "../server/src/mastra/routes/attachment-limits.ts",
           "type": "registry:file",
-          "target": "src/mastra/routes/stream-body.ts"
-        },
-        {
-          "path": "../server/src/mastra/routes/session-sse.ts",
-          "type": "registry:file",
-          "target": "src/mastra/routes/session-sse.ts"
+          "target": "src/mastra/routes/attachment-limits.ts"
         },
         {
           "path": "../server/src/mastra/routes/workspace.ts",

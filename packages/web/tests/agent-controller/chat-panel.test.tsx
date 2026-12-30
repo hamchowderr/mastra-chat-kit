@@ -30,11 +30,6 @@ beforeEach(() => {
           ],
         });
       }
-      if (url === '/api/agent-controller/stream') {
-        return new Response('data: {"type":"__done__"}\n\n', {
-          headers: { 'content-type': 'text/event-stream' },
-        });
-      }
       return Response.json({});
     }),
   );

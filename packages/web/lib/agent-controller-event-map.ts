@@ -345,7 +345,7 @@ export const AGENT_CONTROLLER_EVENTS: AgentControllerEventRow[] = [
     element: 'confirmation',
     elementLabel: 'Confirmation',
     prompt: P.weather,
-    note: 'Approve/decline posts to /agent-controller/approve.',
+    note: 'Approve/decline posts to the built-in tool-approval route.',
   },
   {
     n: 14,
@@ -354,7 +354,7 @@ export const AGENT_CONTROLLER_EVENTS: AgentControllerEventRow[] = [
     consumed: true,
     group: 'Tools & HITL',
     target:
-      'Ask-user prompt, or the Plan card for submit_plan (both resume via /agent-controller/answer).',
+      'Ask-user prompt, or the Plan card for submit_plan (both resume via the built-in tool-suspension route).',
     prompt: P.askUser,
     note: 'Wired in 698.30 — an ambiguous request makes the agent ask you a question.',
   },

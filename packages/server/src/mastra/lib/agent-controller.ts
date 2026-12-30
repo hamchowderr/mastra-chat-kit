@@ -7,7 +7,7 @@
  * tool-approval gates (HITL), subagents, tasks, and a canonical display state —
  * emitted as `AgentControllerEvent`s via a session's `subscribe()`.
  *
- * Those events stream over SSE (see the `/agent-controller/stream` route in
+ * Those events stream over SSE (see Mastra's built-in session stream route, wired in
  * `index.ts`); the web layer maps them onto stock AI Elements. See
  * `docs/coverage.md` for the full event → element mapping.
  *
@@ -387,7 +387,7 @@ export { AUTO_ALLOWED_TOOLS };
 
 /**
  * Get-or-create the Session for one user (a resource id), so the
- * `/agent-controller/stream` and `/agent-controller/approve` routes drive the SAME session (an
+ * built-in session routes (stream, messages, tool-approval) drive the SAME session (an
  * approval must resolve on the session that parked at the gate). Without auth every
  * request is the one shared user, `CHAT_RESOURCE_ID`.
  *

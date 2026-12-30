@@ -261,14 +261,7 @@ const ROUTE_FILES = [
   'app/api/mastra/[...path]/route.ts',
   // An approval card's category and host preview (the built-in stream carries neither).
   'app/api/agent-controller/approval-info/route.ts',
-  // use-agent-controller-chat.ts + the workbench panels fetch ALL of these — shipping
-  // only stream+approve left the controller dead on arrival for consumers (bd b5y).
-  'app/api/agent-controller/stream/route.ts',
-  'app/api/agent-controller/approve/route.ts',
-  'app/api/agent-controller/answer/route.ts',
-  'app/api/agent-controller/abort/route.ts',
-  'app/api/agent-controller/goal/route.ts',
-  'app/api/agent-controller/om/route.ts',
+  // The kit's own routes the engine and workbench panels fetch beside the built-ins.
   'app/api/agent-controller/schedules/route.ts',
   'app/api/agent-controller/threads/route.ts',
   'app/api/agent-controller/threads/search/route.ts',
@@ -319,10 +312,8 @@ const SERVER_FILES = [
   // Scopes Mastra's built-in /api/agent-controller routes to the signed-in user: register
   // it in `server.middleware`. Imports zod and siblings that ship here.
   ['../server/src/mastra/routes/controller-guard.ts', 'src/mastra/routes/controller-guard.ts'],
-  // What /agent-controller/stream accepts: the body schema, attachment rules, body cap.
-  ['../server/src/mastra/routes/stream-body.ts', 'src/mastra/routes/stream-body.ts'],
-  // The SSE forwarder /stream and /answer share. Imports only @mastra/core types.
-  ['../server/src/mastra/routes/session-sse.ts', 'src/mastra/routes/session-sse.ts'],
+  // What a composer attachment may be (the guard checks it). No imports.
+  ['../server/src/mastra/routes/attachment-limits.ts', 'src/mastra/routes/attachment-limits.ts'],
   ['../server/src/mastra/routes/workspace.ts', 'src/mastra/routes/workspace.ts'],
   // Which user a request is for (Mastra's auth sets it). Imports only @mastra/core.
   ['../server/src/mastra/routes/resource.ts', 'src/mastra/routes/resource.ts'],

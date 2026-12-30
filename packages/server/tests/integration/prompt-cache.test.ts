@@ -2,12 +2,9 @@ import { Mastra } from '@mastra/core/mastra';
 import { InMemoryStore } from '@mastra/core/storage';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createChatAgent } from '../../src/mastra/agents/chat';
-import { createChatAgentController } from '../../src/mastra/lib/agent-controller';
 import { features } from '../../src/mastra/lib/features';
 import { turnContextSections } from '../../src/mastra/lib/turn-context';
-import { createControllerRoutes } from '../../src/mastra/routes/controller';
-import type { ChatServerDeps } from '../../src/mastra/routes/types';
-import { ctx, deps, find } from '../helpers/route-harness';
+import { sendThroughBuiltIn } from '../helpers/built-in-session';
 
 /**
  * Prompt caching and the clock (lib/turn-context.ts) on the wire: the Anthropic request
@@ -46,34 +43,12 @@ const chatRequest = (sent: Request[]) =>
 /** How many cache breakpoints a request carries; Anthropic refuses more than four. */
 const breakpoints = (r: Request) => JSON.stringify(r).split('"cache_control"').length - 1;
 
+/** One turn in Tokyo time through the built-in send-message route. */
 async function postStream(resourceId: string, text: string) {
-  const controller = createChatAgentController({
-    storage: new InMemoryStore(),
-    resourceId,
-    browser: null,
+  await sendThroughBuiltIn(resourceId, {
+    message: text,
+    requestContext: { timeZone: 'Asia/Tokyo' },
   });
-  await controller.init();
-  const session = await controller.createSession({ resourceId });
-  try {
-    const route = find(
-      createControllerRoutes(
-        deps({
-          getSession: () => Promise.resolve(session),
-          getAgentController: () =>
-            Promise.resolve(
-              controller as unknown as Awaited<ReturnType<ChatServerDeps['getAgentController']>>,
-            ),
-        }),
-      ),
-      '/agent-controller/stream',
-      'POST',
-    );
-    const { c } = ctx({ body: { text, timeZone: 'Asia/Tokyo' } });
-    const res = await route.handler(c);
-    if (res instanceof Response) await res.text();
-  } finally {
-    await controller.destroy();
-  }
 }
 
 describe('prompt caching on (AIMock)', () => {

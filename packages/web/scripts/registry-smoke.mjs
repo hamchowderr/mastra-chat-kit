@@ -78,7 +78,7 @@ const INIT_BASE_ARGS =
 const EXPECT = {
   'components/chat': 16, // + tool-steps.tsx (chat-tool-views), turn-extras.tsx
   'components/ai-elements': 5, // OUR vendored ones; upstream adds more on top
-  'app/api': 18, // route.ts files (+ mastra/[...path] proxy, agent-controller/approval-info)
+  'app/api': 12, // route.ts files
 };
 
 let server;
@@ -387,7 +387,7 @@ log('installing @mastra-chat-kit/chat-panel alone');
     'components/chat/approval-view.tsx',
     'lib/agent-controller/use-agent-controller-chat.ts',
     'lib/mastra-proxy.ts',
-    'app/api/agent-controller/stream/route.ts',
+    'app/api/mastra/[...path]/route.ts',
   ].filter((f) => !existsSync(join(PANEL, f)));
   // And it must not drag in the other skins.
   const extra = [

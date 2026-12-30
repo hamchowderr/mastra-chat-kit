@@ -1,7 +1,7 @@
 /**
  * Client-side model of the Mastra AgentController SSE stream — the TYPE SURFACE.
  *
- * The server's POST /agent-controller/stream emits `AgentControllerEvent`s as SSE. The AgentController
+ * Mastra's built-in session stream (GET .../sessions/:sessionId/stream) emits `AgentControllerEvent`s as SSE. The AgentController
  * surface is richer than AI SDK UIMessage parts (sessions, modes, approvals,
  * subagents, tasks), so instead of forcing it through `useChat` we reduce the
  * events into a small transcript model the AI Elements can render directly.

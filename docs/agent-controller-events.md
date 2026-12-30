@@ -12,7 +12,7 @@ tool-approval gates (HITL), subagents, tasks, goals, observational memory, and a
 display state.
 
 `session.subscribe()` forwards **all 54** event types unfiltered over the server's
-`POST /agent-controller/stream` SSE. The web reducer currently **consumes 37 and drops 17**. This file is the
+the built-in session stream (`GET .../sessions/:sessionId/stream`) SSE. The web reducer currently **consumes 37 and drops 17**. This file is the
 source of truth for what each event means and where it should render.
 
 > **In-product companion:** the browsable version of this table is the **`/events`** page
@@ -58,7 +58,7 @@ source of truth for what each event means and where it should render.
 | 11 | `message_end` | `id` (core ≥1.69; earlier cores sent `message`) | Message finished | ✅ consumed | `Message` |
 | 12 | `tool_start` | `toolCallId`, `toolName`, `args` | Tool call started | ✅ consumed (`698.25`) | `Tool` (`input-available`) |
 | 13 | `tool_approval_required` | `toolCallId`, `toolName`, `args` | Tool gated, awaiting approval | ✅ consumed | `Confirmation` |
-| 14 | `tool_suspended` | `toolCallId`, `toolName`, `args`, `suspendPayload`, `resumeSchema?` | Tool `suspend()`ed (e.g. `ask_user`, `submit_plan`) | ✅ consumed (`698.30`) | `AskUserPrompt`; `SubmittedPlanCard` for `submit_plan` (both → `POST /agent-controller/answer`) |
+| 14 | `tool_suspended` | `toolCallId`, `toolName`, `args`, `suspendPayload`, `resumeSchema?` | Tool `suspend()`ed (e.g. `ask_user`, `submit_plan`) | ✅ consumed (`698.30`) | `AskUserPrompt`; `SubmittedPlanCard` for `submit_plan` (both → the built-in `POST .../tool-suspension`) |
 | 15 | `tool_suspension_cancelled` | `toolCallId`, `toolName`, `reason` | Parked suspension cancelled | ✅ consumed (`698.30`) | clears `AskUserPrompt` |
 | 16 | `tool_update` | `toolCallId`, `partialResult` | Incremental tool result | ⛔ dropped | `Tool` (settled message part already renders the full result) |
 | 17 | `tool_end` | `toolCallId`, `result`, `isError`, `providerMetadata?` | Tool completed | ✅ consumed | `Tool` (`ToolOutput`) |

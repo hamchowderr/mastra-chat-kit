@@ -1,7 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { createServerAuth } from '../../src/mastra/lib/auth';
-import { createControllerRoutes } from '../../src/mastra/routes/controller';
 import { createThreadRoutes } from '../../src/mastra/routes/threads';
 import { ctx, deps, find } from '../helpers/route-harness';
 
@@ -79,18 +78,6 @@ describe('routes drive the signed-in user’s Session', () => {
     const own = ctx({ param: { id: 'mine' }, resourceId: 'sam' });
     await find(routes, '/agent-controller/threads/:id/messages', 'GET').handler(own.c);
     expect(own.captured.status).toBe(200);
-  });
-
-  it("won't resume another user's thread on /stream", async () => {
-    const session = fakeSession(['mine']);
-    const route = find(
-      createControllerRoutes(deps({ getSession: async () => session as never })),
-      '/agent-controller/stream',
-      'POST',
-    );
-    const { c, captured } = ctx({ body: { text: 'hi', threadId: 'theirs' }, resourceId: 'sam' });
-    await route.handler(c);
-    expect(captured.status).toBe(404);
   });
 
   it('scopes semantic search to the user', async () => {

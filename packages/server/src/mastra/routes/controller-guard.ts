@@ -23,7 +23,7 @@
 import { z } from 'zod';
 import { readConnectorsOff } from '../lib/connectors-off';
 import { isTimeZone } from '../lib/time-zone';
-import { ATTACHMENT_MEDIA_TYPES, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS } from './stream-body';
+import { ATTACHMENT_MEDIA_TYPES, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS } from './attachment-limits';
 
 /** The slice of the Hono context the guard reads. */
 export type GuardContext = {

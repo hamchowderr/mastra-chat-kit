@@ -7,7 +7,7 @@ Mastra's own vocabulary, and shows how the kit wires each concept to a UI surfac
 > renamed to **`AgentController`** (module `@mastra/core/agent-controller`) in
 > `@mastra/core@1.47.0`; `Harness` survives only as a deprecated alias. Mastra's docs
 > call it **Agent Controller** exclusively, and so does this repo — routes
-> (`/agent-controller/stream`), files (`lib/agent-controller.ts`, `lib/agent-controller/`),
+> (Mastra's built-in session routes), files (`lib/agent-controller.ts`, `lib/agent-controller/`),
 > and prose.
 
 ## Why a controller instead of `agent.stream`
@@ -41,7 +41,7 @@ parts. That is enough for a chat box and nothing more. The controller wraps the 
 - **Tool approvals (HITL)** — *"require confirmation for risky operations like file
   writes or deployments,"* with the ability to *"grant session-wide exceptions, and
   handle interactive tool suspension."* A gated tool call **parks** the run and emits an
-  approval request; the UI answers via `/agent-controller/approve`.
+  approval request; the UI answers via the built-in `.../tool-approval` route.
 - **Subagents** — *"focused child agents with constrained tools for subtasks,
   optionally forking the parent conversation."*
 - **Display state** — the controller emits coalesced **`AgentControllerDisplayState`**

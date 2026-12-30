@@ -12,7 +12,7 @@ describe('WorkbenchMemory — observational-memory panel', () => {
   });
 
   it('renders hydrated learned facts even before a run (no status yet)', () => {
-    // Facts hydrated from /api/agent-controller/om on mount: observations present, status still null.
+    // Facts hydrated from the built-in om route on mount: observations present, status still null.
     const memory: AgentControllerMemory = {
       status: null,
       activity: [],

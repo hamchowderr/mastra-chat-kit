@@ -426,7 +426,7 @@ export function reduceAgentControllerEvent(
     }
     // The agent called `ask_user` (or another suspending builtin) and the run parked
     // awaiting an answer. Lift the question out of the suspend payload so the UI can
-    // render the prompt; the run resumes when the user answers (POST /agent-controller/answer).
+    // render the prompt; the run resumes when the user answers (the built-in tool-suspension route).
     case 'tool_suspended': {
       const p = (event.suspendPayload ?? {}) as {
         question?: string;

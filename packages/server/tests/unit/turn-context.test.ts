@@ -14,7 +14,6 @@ import {
   UserTimeZoneProcessor,
   withTurnContext,
 } from '../../src/mastra/lib/turn-context';
-import { streamBodySchema } from '../../src/mastra/routes/stream-body';
 
 /**
  * Today's date for the agent (lib/turn-context.ts). The clock is fixed at
@@ -42,15 +41,6 @@ describe('time zones', () => {
     expect(resolveTimeZone(inZone())).toBe('UTC');
     expect(resolveTimeZone(inZone('Mars/Olympus_Mons'))).toBe('UTC');
     expect(resolveTimeZone(undefined)).toBe('UTC');
-  });
-
-  it('the stream body keeps a known zone and drops an unknown one, never refusing the turn', () => {
-    const ok = streamBodySchema.parse({ text: 'hi', timeZone: 'America/New_York' });
-    expect(ok.timeZone).toBe('America/New_York');
-    const unknown = streamBodySchema.safeParse({ text: 'hi', timeZone: 'Mars/Olympus_Mons' });
-    expect(unknown.success).toBe(true);
-    expect(unknown.data?.timeZone).toBeUndefined();
-    expect(streamBodySchema.parse({ text: 'hi' }).timeZone).toBeUndefined();
   });
 });
 

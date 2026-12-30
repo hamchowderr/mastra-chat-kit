@@ -28,7 +28,7 @@ import { listSchedules, startSchedule, stopSchedule } from '../tools/schedule';
  * surface: streamed text, reasoning, tool input/output rendering, and sources.
  * The AgentController drives THIS agent — it is the one engine this kit ships.
  *
- * Endpoint: POST /agent-controller/stream (SSE), registered in index.ts. Mastra
+ * Endpoint: Mastra's built-in session routes (/api/agent-controller/chat/sessions/...). Mastra
  * Studio also drives it directly at /api/agents/chat.
  *
  * The demo tool (getWeather) is deterministic so AIMock fixtures can drive it with zero
@@ -252,7 +252,7 @@ export function chatTools(f: ChatFeatures) {
 }
 
 // Appended when the composer's "Search" toggle is on. The controller passes
-// `webSearch: true` on the request context (see /agent-controller/stream). No
+// `webSearch: true` on the request context (the composer's Search toggle, sent in the message's requestContext). No
 // provider-executed web_search tool is involved (@mastra/core's loop can't forward those
 // results); the agent searches with its own tools, so the text names the path it has:
 // - Firecrawl (FIRECRAWL_API_KEY): firecrawl_search + firecrawl_scrape, from the
@@ -316,7 +316,7 @@ export function createChatAgent(f: ChatFeatures = defaultFeatures): Agent {
     // and the agent keeps working until the judge passes it or the run budget (maxRuns)
     // is hit — emitting `goal_evaluation` events the web folds into a goal card. Inert
     // until an objective is set, so ordinary chats are unaffected. The judge defaults to
-    // the chat model; the /agent-controller/goal route overrides per-objective (judgeModelId /
+    // the chat model; a goal set over the built-in goal route overrides per-objective (judgeModelId /
     // maxRuns). Requires memory (below) + a thread/resource, which the controller supplies.
     goal: { judge: env.CHAT_MODEL },
     // Native multi-step task tracking (controller parity). One registration bundles the

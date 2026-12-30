@@ -397,9 +397,9 @@ schedules, the workspace and the browser):
 | `GET /api/workspace/file?path=` | `GET /workspace/file?path=` |
 | `/api/browser/screencast` | `/browser/screencast` (SSE frames) |
 
-The server still registers the old `/agent-controller/stream`, `approve`, `answer`,
-`abort`, `goal` and `om` routes for hosts on an older web layer. Nothing in the kit
-calls them, and they will be removed.
+The kit's old `/agent-controller/stream`, `approve`, `answer`, `abort`, `goal` and `om`
+routes are gone: turns, approvals, answers, Stop, goals and observational memory all go
+through Mastra's built-in session routes above.
 
 > A stock `mastra dev` server serves the built-in routes but not the kit's own. The
 > kit's `packages/server` registers every route above with `registerApiRoute()`;

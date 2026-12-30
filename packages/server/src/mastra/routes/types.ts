@@ -100,7 +100,7 @@ export type ChatServerDeps = {
   };
 
   /**
-   * Model ids `/agent-controller/stream` will accept from the composer. An
+   * Model ids the composer may switch to (controller-guard.ts checks `POST .../model`). An
    * unknown id falls back to the agent's own configured model rather than
    * erroring.
    */

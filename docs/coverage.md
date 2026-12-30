@@ -42,8 +42,8 @@ natural element target.
 | `message_start/_update/_end` (`AgentControllerMessage`) | `Message` / `MessageResponse` | ✅ (handles the v4-nested `tool-invocation` shape — `698.26`; core ≥1.69 streams id-addressed deltas after `message_start`, folded by `applyMessageDelta`) |
 | message content `text` / `thinking` / `tool_call`+`tool_result` | `MessageResponse` / `Reasoning` / `Tool` | ✅ |
 | `tool_start/_input_*/_update/_end` + `ActiveToolState` | `Tool` | ✅ (live input-streaming `<Tool>` via `activeTools`, suppressed once the settled message part lands — `698.25`) |
-| `tool_approval_required` + `pendingApproval` | `Confirmation` | ✅ (approve/deny → `POST /agent-controller/approve`) |
-| `tool_suspended` / `tool_suspension_cancelled` | `AskUserPrompt`; `SubmittedPlanCard` for `submit_plan` | ✅ (agent-driven `ask_user`; answer → `POST /agent-controller/answer`, `698.30`. A `submit_plan` suspension → the Plan card's Approve / Reject → the same route with `{ plan: { action } }`) |
+| `tool_approval_required` + `pendingApproval` | `Confirmation` | ✅ (approve/deny → the built-in `POST .../tool-approval`) |
+| `tool_suspended` / `tool_suspension_cancelled` | `AskUserPrompt`; `SubmittedPlanCard` for `submit_plan` | ✅ (agent-driven `ask_user`; answer → the built-in `POST .../tool-suspension`, `698.30`. A `submit_plan` suspension → the Plan card's Approve / Reject → the same route with `{ plan: { action } }`) |
 | `shell_output` (stdout/stderr) | `Terminal` | ✅ (`698.24`) |
 | `subagent_start/_text_delta/_tool_*/_end` | `Agent` (+ nested `Tool`) | ✅ (`SubagentCard`, `698.27`) |
 | `task_updated` (`TaskItemSnapshot[]`) | `Task` | ✅ (agent's native `TaskSignalProvider`, `698.19`) |
@@ -72,7 +72,7 @@ natural element target.
 ## Capability log — what is wired, and how it was verified
 
 - ✅ **HITL approval:** the controller gates tool calls by default → `Confirmation` renders →
-  approve/deny POSTs `/agent-controller/approve` → `session.respondToToolApproval` resumes the
+  approve/deny POSTs the built-in `.../tool-approval` → `session.respondToToolApproval` resumes the
   parked run on the still-open SSE. Verified live (approve → tool runs → completes; decline →
   run ends).
 - ✅ **Workspace + shell** (`698.24`) and **workspace on the agent** (`698.31`) with native
@@ -90,7 +90,7 @@ natural element target.
 - ✅ **Subagents** (`698.27`), **modes** (`698.28`), **goals** (`698.29`).
 - ✅ **Agent-driven `ask_user`** (`698.30`): an ambiguous request → the agent calls the built-in
   `ask_user` (auto-allowed, no approval gate) → the run suspends → `AskUserPrompt` renders the
-  question/options → the answer POSTs `/agent-controller/answer` → `respondToToolSuspension`
+  question/options → the answer POSTs the built-in `.../tool-suspension` → `respondToToolSuspension`
   resumes the parked run. Verified live vs OpenAI.
 - ✅ **Native task tracking** (`698.19`): the agent registers `TaskSignalProvider` (four task
   tools + `TaskStateProcessor`); a multi-step request → `task_write` (auto-allowed) → the
