@@ -817,6 +817,186 @@
       }
     },
     {
+      "_comment": "PAGE OPENS (tests/integration/page-opens.test.ts): knowledge_read by the main chat, the research subagent and a work thread. One search and two reads of the same page in one run.",
+      "match": {
+        "toolCallId": "toolu_opens_search"
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_opens_outline",
+            "name": "knowledge_read",
+            "arguments": {
+              "page": "org:chat-kit#guides/tool-approvals",
+              "outline": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "toolCallId": "toolu_opens_outline"
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_opens_whole",
+            "name": "knowledge_read",
+            "arguments": {
+              "page": "org:chat-kit#guides/tool-approvals"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "toolCallId": "toolu_opens_whole"
+      },
+      "response": {
+        "content": "Read the Tool approvals page."
+      }
+    },
+    {
+      "match": {
+        "toolCallId": "toolu_opens_only_search"
+      },
+      "response": {
+        "content": "Searched without opening a page."
+      }
+    },
+    {
+      "match": {
+        "toolCallId": "toolu_opens_missing"
+      },
+      "response": {
+        "content": "That page does not exist."
+      }
+    },
+    {
+      "match": {
+        "toolCallId": "toolu_opens_thread"
+      },
+      "response": {
+        "content": "The thread read the page."
+      }
+    },
+    {
+      "match": {
+        "toolCallId": "toolu_opens_helper"
+      },
+      "response": {
+        "content": "The helper read the page."
+      }
+    },
+    {
+      "match": {
+        "toolCallId": "toolu_opens_subagent"
+      },
+      "response": {
+        "content": "Research read the page."
+      }
+    },
+    {
+      "match": {
+        "userMessage": "Page opens: search, then read Tool approvals twice"
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_opens_search",
+            "name": "knowledge_search",
+            "arguments": {
+              "query": "tool approvals"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "Page opens: only search"
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_opens_only_search",
+            "name": "knowledge_search",
+            "arguments": {
+              "query": "tool approvals"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "Page opens: read a missing page"
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_opens_missing",
+            "name": "knowledge_read",
+            "arguments": {
+              "page": "org:chat-kit#guides/not-there"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "Page opens: read it in a work thread"
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_opens_thread",
+            "name": "knowledge_read",
+            "arguments": {
+              "page": "org:chat-kit#guides/tool-approvals"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "Page opens: have research read it",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_opens_subagent",
+            "name": "subagent",
+            "arguments": {
+              "agentType": "research",
+              "task": "Page opens: helper reads Tool approvals."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "Page opens: helper reads Tool approvals."
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_opens_helper",
+            "name": "knowledge_read",
+            "arguments": {
+              "page": "org:chat-kit#guides/tool-approvals"
+            }
+          }
+        ]
+      }
+    },
+    {
       "_comment": "Research subagent searches Knowledge (tests/integration/research-knowledge.test.ts). The parent delegates to research; the subagent, a fresh agent with no memory, calls knowledge_search, which must act with the org scope Core hands nested runs on the request context. Later hops match toolCallId, the id given to the previous hop's call.",
       "match": {
         "userMessage": "Have the research subagent look up tool approvals in the knowledge base",
