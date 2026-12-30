@@ -27,8 +27,12 @@ async function waitFor(check: () => boolean, ms = 15_000) {
   }
 }
 
-async function setup(resourceId: string, storage = new InMemoryStore()) {
-  controller = createChatAgentController({ storage, resourceId });
+async function setup(resourceId: string, storage = new InMemoryStore(), browser?: null) {
+  controller = createChatAgentController({
+    storage,
+    resourceId,
+    ...(browser === null ? { browser } : {}),
+  });
   tracker = trackAgentStatus(controller, { agent: chatAgent });
   await controller.init();
   const session = await controller.createSession({ resourceId });
@@ -75,6 +79,50 @@ describe('agent status record', () => {
     expect(record()?.toolCount).toBeGreaterThanOrEqual(1);
     expect(record()?.waitingOn).toBeUndefined();
     expect(record()?.ask).toBeUndefined();
+  });
+
+  it.each([
+    'approve',
+    'decline',
+  ] as const)('after %s it is running again before the run ends, and stops naming the ended tool', async (decision) => {
+    const { session, threadId, record } = await setup(`u-status-answered-${decision}`);
+    const seen: string[] = [];
+    tracker?.onChange((r) => {
+      if (r.threadId === threadId) seen.push(`${r.status}:${r.tool ?? '-'}`);
+    });
+    const done = session.sendMessage({ content: "What's the weather in Los Angeles?" });
+    await waitFor(() => record()?.status === 'suspended');
+    session.respondToToolApproval({ decision, toolCallId: record()?.toolCallId as string });
+    await done;
+    await waitFor(() => record()?.status === 'success');
+    const waited = seen.lastIndexOf('suspended:getWeather');
+    expect(waited).toBeGreaterThan(-1);
+    // Between the answer and the run's end, not only after it.
+    const after = seen.slice(waited + 1);
+    expect(after).toContain('running:-');
+    expect(after.indexOf('running:-')).toBeLessThan(after.indexOf('success:-'));
+    expect(record()?.tool).toBeUndefined();
+  });
+
+  it('after an answer it is running again before the run ends', async () => {
+    const { session, threadId, record } = await setup(
+      'u-status-question',
+      new InMemoryStore(),
+      null,
+    );
+    session.grantTool('ask_user');
+    const seen: string[] = [];
+    tracker?.onChange((r) => {
+      if (r.threadId === threadId) seen.push(r.status);
+    });
+    const done = session.sendMessage({ content: 'Deploy the app for me.' });
+    await waitFor(() => record()?.status === 'suspended');
+    expect(record()?.waitingOn).toBe('question');
+    const asked = seen.length;
+    // The mock's reply after the answer may not stream cleanly; the status is what counts.
+    await session.respondToToolSuspension({ resumeData: 'production' }).catch(() => undefined);
+    await done.catch(() => undefined);
+    expect(seen.slice(asked)[0]).toBe('running');
   });
 
   it('records a stop as aborted with a reason', async () => {

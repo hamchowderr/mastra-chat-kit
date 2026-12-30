@@ -95,6 +95,26 @@ describe('/agent-controller/monitor', () => {
     expect(listeners.size).toBe(0);
   });
 
+  it('sends its heartbeat as an event a page can read, and says how often', async () => {
+    const { tracker } = fakeTracker([]);
+    const route = find(
+      createMonitorRoutes(
+        deps({
+          monitor: { getTracker: async () => tracker, defaultResourceId: 'shared', heartbeatMs: 5 },
+        }),
+      ),
+      '/agent-controller/monitor',
+      'GET',
+    );
+    const abort = new AbortController();
+    const res = (await route.handler(ctx({ signal: abort.signal }).c)) as Response;
+    const reader = (res.body as ReadableStream<Uint8Array>).getReader();
+    const text = await readUntil(reader, 2);
+    expect(text).toContain('"heartbeatMs":5');
+    expect(text).toMatch(/event: heartbeat\ndata: /);
+    abort.abort();
+  });
+
   it('answers 404 when the tracker is off', async () => {
     const route = find(
       createMonitorRoutes(

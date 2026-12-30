@@ -35,13 +35,13 @@ export type AgentStatusRecord = {
   since: number;
   runId?: string;
   /** For `suspended`: what the run waits on. */
-  waitingOn?: 'approval' | 'question';
+  waitingOn?: 'approval' | 'question' | undefined;
   /** For `suspended`: the tool call it waits on, to approve or decline it from the monitor. */
-  toolCallId?: string;
+  toolCallId?: string | undefined;
   /** For `failed` and `aborted`: why, as far as the events said. */
   reason?: string;
-  /** The newest tool the run started, and how many it has started. */
-  tool?: string;
+  /** The newest tool still running (none between tools), and how many the run has started. */
+  tool?: string | undefined;
   toolCount: number;
   /** A helper (subagent) running for it, by agent type. */
   helper?: string | undefined;
@@ -77,7 +77,22 @@ export type AgentStatusOptions = {
   /** The controller's agent: its thread streams carry the run outcomes, its store the goals. */
   agent: { subscribeToThread: SubscribeToThread; getObjective: Agent['getObjective'] };
   now?: () => number;
+  /** How often a waiting thread is checked for an answer. Default 500 ms. */
+  answerCheckMs?: number;
 };
+
+type Watched = {
+  session: Session;
+  stopEvents: () => void;
+  thread?: { key: string; stop: () => void };
+  /** Tool calls started and not ended, by id, oldest first. */
+  liveTools: Map<string, string>;
+  /** The call the current thread waits on, seen parked on this Session. */
+  parkedCall?: string | undefined;
+};
+
+/** A running agent's activity is recorded at most this often, so a long reply isn't "quiet". */
+const ACTIVITY_MS = 10_000;
 
 function goalView(g: {
   objective: string;
@@ -130,10 +145,7 @@ export function trackAgentStatus(controller: AgentController, options: AgentStat
   const records = new Map<string, AgentStatusRecord>();
   const listeners = new Set<Listener>();
   /** Per Session id: its event listener and the thread stream it watches. */
-  const watched = new Map<
-    string,
-    { session: Session; stopEvents: () => void; thread?: { key: string; stop: () => void } }
-  >();
+  const watched = new Map<string, Watched>();
 
   function emit(record: AgentStatusRecord) {
     for (const listener of listeners) listener(record);
@@ -166,6 +178,7 @@ export function trackAgentStatus(controller: AgentController, options: AgentStat
     }
     if (next.status !== 'failed' && next.status !== 'aborted') delete next.reason;
     if (next.status !== 'running') delete next.helper;
+    if (next.status !== 'running' && next.status !== 'suspended') delete next.tool;
     records.set(k, next);
     emit(next);
   }
@@ -231,18 +244,62 @@ export function trackAgentStatus(controller: AgentController, options: AgentStat
       .catch(() => undefined);
   }
 
+  /**
+   * Put a waiting thread back to `running` once its approval or question is answered.
+   * Mastra sends no event for the answer itself and no new `agent_start` (core 1.91): the
+   * next one is the tool's `tool_end`, which for a slow command is minutes later. The
+   * Session's display state drops the parked call at once, so that is what is read.
+   */
+  function checkAnswered(entry: Watched) {
+    const { session, parkedCall } = entry;
+    const threadId = session.thread.getId();
+    if (!parkedCall || !threadId) return;
+    const resourceId = session.identity.getResourceId();
+    const record = records.get(key(resourceId, threadId));
+    if (record?.status !== 'suspended' || record.toolCallId !== parkedCall) return;
+    const { pendingApprovals, pendingSuspensions } = session.displayState.get();
+    const suspensions = [...pendingSuspensions.values()];
+    if (
+      pendingApprovals.has(parkedCall) ||
+      suspensions.some((call) => call.toolCallId === parkedCall)
+    ) {
+      return;
+    }
+    const sessionId = session.identity.getId();
+    // Several calls can wait at once: answering one leaves the next.
+    const approval = [...pendingApprovals.values()].at(-1);
+    const question = suspensions.at(-1);
+    const next = approval ?? question;
+    entry.parkedCall = next?.toolCallId;
+    if (next) {
+      update(resourceId, threadId, sessionId, {
+        waitingOn: approval ? 'approval' : 'question',
+        tool: next.toolName,
+        toolCallId: next.toolCallId,
+        ask: (approval ? undefined : askLine(question?.suspendPayload)) ?? askLine(next.args),
+      });
+      return;
+    }
+    update(resourceId, threadId, sessionId, {
+      status: 'running',
+      tool: [...entry.liveTools.values()].at(-1),
+    });
+  }
+
+  const answerCheck = setInterval(() => {
+    for (const entry of watched.values()) if (entry.parkedCall) checkAnswered(entry);
+  }, options.answerCheckMs ?? 500);
+  (answerCheck as { unref?: () => void }).unref?.();
+
   function follow(session: Session) {
     const sessionId = session.identity.getId();
     const resourceId = session.identity.getResourceId();
     watched.get(sessionId)?.stopEvents();
     watched.get(sessionId)?.thread?.stop();
-    const entry: {
-      session: Session;
-      stopEvents: () => void;
-      thread?: { key: string; stop: () => void };
-    } = {
+    const entry: Watched = {
       session,
       stopEvents: () => undefined,
+      liveTools: new Map(),
     };
     watched.set(sessionId, entry);
 
@@ -258,14 +315,45 @@ export function trackAgentStatus(controller: AgentController, options: AgentStat
       switch (event.type) {
         case 'thread_changed':
         case 'thread_created':
+          // The display state now describes another thread, so it can't say this was answered.
+          entry.parkedCall = undefined;
+          entry.liveTools.clear();
           return;
         case 'agent_start':
+          entry.liveTools.clear();
           return on({ status: 'running', toolCount: 0 });
         case 'tool_start': {
           const prev = threadId ? records.get(key(resourceId, threadId)) : undefined;
+          entry.liveTools.set(event.toolCallId, event.toolName);
           return on({ tool: event.toolName, toolCount: (prev?.toolCount ?? 0) + 1 });
         }
+        case 'tool_end': {
+          entry.liveTools.delete(event.toolCallId);
+          const prev = threadId ? records.get(key(resourceId, threadId)) : undefined;
+          if (prev?.status === 'suspended') {
+            if (prev.toolCallId !== event.toolCallId) return;
+            // Its display state has dropped the call by now, whichever way it was answered.
+            entry.parkedCall = event.toolCallId;
+            return checkAnswered(entry);
+          }
+          return on({ tool: [...entry.liveTools.values()].at(-1) });
+        }
+        case 'message_start':
+        case 'message_update':
+        case 'message_end':
+        case 'tool_update':
+        case 'tool_input_delta':
+        case 'shell_output':
+        case 'subagent_text_delta':
+        case 'subagent_tool_start':
+        case 'subagent_tool_end': {
+          // Signs of life while it writes or a command prints.
+          const prev = threadId ? records.get(key(resourceId, threadId)) : undefined;
+          if (prev?.status === 'running' && now() - prev.lastSignalAt >= ACTIVITY_MS) on({});
+          return;
+        }
         case 'tool_approval_required':
+          entry.parkedCall = event.toolCallId;
           return on({
             status: 'suspended',
             waitingOn: 'approval',
@@ -274,6 +362,7 @@ export function trackAgentStatus(controller: AgentController, options: AgentStat
             ask: askLine(event.args),
           });
         case 'tool_suspended':
+          entry.parkedCall = event.toolCallId;
           return on({
             status: 'suspended',
             waitingOn: 'question',
@@ -292,6 +381,8 @@ export function trackAgentStatus(controller: AgentController, options: AgentStat
             goal: goalView({ ...event.payload, runsUsed: event.payload.iteration }),
           });
         case 'agent_end': {
+          entry.liveTools.clear();
+          if (event.reason !== 'suspended') entry.parkedCall = undefined;
           // A goal can change without an evaluation (resumed, raised budget): read it again.
           if (threadId) readGoal(sessionId, resourceId, threadId);
           if (event.reason === 'aborted') {
@@ -342,6 +433,7 @@ export function trackAgentStatus(controller: AgentController, options: AgentStat
       return () => listeners.delete(listener);
     },
     stop() {
+      clearInterval(answerCheck);
       stopCreated();
       stopDeleted();
       for (const entry of watched.values()) {

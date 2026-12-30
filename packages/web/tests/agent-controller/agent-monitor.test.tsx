@@ -46,6 +46,7 @@ class FakeEventSource {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   FakeEventSource.last = undefined;
 });
@@ -342,6 +343,36 @@ describe('<AgentMonitor>', () => {
     });
     expect(screen.getByRole('status')).toHaveTextContent('Chat, Grant draft: Failed');
     expect(screen.getByText('Out of credits.')).toBeInTheDocument();
+  });
+
+  it('missed heartbeats show No signal without an error, and a new connection recovers', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('EventSource', FakeEventSource);
+    fakeController({ threads: [{ id: 't1', title: 'Grant draft' }] });
+    render(<AgentMonitor />);
+    const first = FakeEventSource.last as FakeEventSource;
+    const snapshot = {
+      heartbeatMs: 1_000,
+      records: ['t1', 't2'].map((threadId) => rec({ threadId, status: 'success' })),
+    };
+    await act(async () => first.emit('snapshot', snapshot));
+    for (let i = 0; i < 5; i++) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000);
+        first.emit('heartbeat', {});
+      });
+    }
+    expect(screen.getAllByRole('img', { name: 'Done' })).toHaveLength(2);
+    // The stream goes silent: no error event, no close.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_000);
+    });
+    expect(screen.getAllByRole('img', { name: 'No signal' })).toHaveLength(2);
+    expect(first.closed).toBe(true);
+    const second = FakeEventSource.last as FakeEventSource;
+    expect(second).not.toBe(first);
+    await act(async () => second.emit('snapshot', snapshot));
+    expect(screen.getAllByRole('img', { name: 'Done' })).toHaveLength(2);
   });
 
   it('Pause motion stops the working line and statuses keep updating', async () => {

@@ -3,8 +3,9 @@
 //
 // GET /agent-controller/monitor is a Server-Sent Events stream for the signed-in user:
 // first a `snapshot` of every thread's status record (lib/agent-status.ts), then one
-// `status` event per change, and a `heartbeat` comment so proxies keep it open. It
-// only reads: closing the page ends the stream and nothing else, so no run is aborted.
+// `status` event per change, and a regular `heartbeat` event. The heartbeat is an event, not
+// a comment, because a page can't see comments: it is how the page knows the feed is alive.
+// It only reads: closing the page ends the stream and nothing else, so no run is aborted.
 // Acting on a run (approve, decline, stop) goes through Mastra's built-in session routes.
 // ──────────────────────────────────────────────────────────────────────────
 
@@ -50,15 +51,13 @@ export const createMonitorRoutes = (deps: ChatServerDeps) => {
             const send = (event: string, data: unknown) =>
               write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 
-            send('snapshot', { records: tracker.list(resourceId) });
+            const heartbeatMs = monitor.heartbeatMs ?? DEFAULT_HEARTBEAT_MS;
+            send('snapshot', { records: tracker.list(resourceId), heartbeatMs });
             const stopChanges = tracker.onChange((record: AgentStatusRecord) => {
               // Another user's thread never reaches this stream.
               if (record.resourceId === resourceId) send('status', record);
             });
-            const heartbeat = setInterval(
-              () => write(': heartbeat\n\n'),
-              monitor.heartbeatMs ?? DEFAULT_HEARTBEAT_MS,
-            );
+            const heartbeat = setInterval(() => send('heartbeat', {}), heartbeatMs);
 
             function close() {
               if (!open) return;
