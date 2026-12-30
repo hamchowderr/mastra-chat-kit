@@ -26,6 +26,7 @@ import {
   type Writer,
   writerOf,
 } from '@/lib/agent-controller/knowledge-pages';
+import type { Draft } from '@/lib/agent-controller/page-edits';
 import { useSpecialists } from '@/lib/agent-controller/specialists';
 import {
   type MonitorCard,
@@ -176,7 +177,9 @@ export function KnowledgeMap({ className }: { className?: string }) {
   };
   const [question, setQuestion] = useState('');
   const search = useKnowledgeSearch(question);
-  const { details, failed = false } = usePageDetails(selectedId, map);
+  const { details, failed, reload } = usePageDetails(selectedId, map);
+  // Text being edited, by page: opening another page keeps it.
+  const [drafts, setDrafts] = useState<Record<string, Draft | undefined>>({});
 
   const pages = map?.pages;
   const agents = useMemo(() => agentsOf(pages ?? [], specialists), [pages, specialists]);
@@ -240,6 +243,14 @@ export function KnowledgeMap({ className }: { className?: string }) {
       opened={openedText(selected)}
       nameOf={writerName}
       onSelect={select}
+      draft={drafts[selected.id]}
+      onDraft={(draft) => setDrafts((all) => ({ ...all, [selected.id]: draft }))}
+      reload={reload}
+      onDeleted={() => {
+        setSelectedId(undefined);
+        // Its mark is about to go, so the focus can't return there.
+        document.querySelector<HTMLElement>('[type="search"]')?.focus();
+      }}
     />
   );
   const close = () => {
@@ -385,7 +396,7 @@ export function KnowledgeMap({ className }: { className?: string }) {
                 {selected && wide && (
                   <aside
                     aria-label={`Page: ${selected.name}`}
-                    className="sticky top-4 max-h-[calc(100dvh-2rem)] overflow-y-auto border-l pl-5"
+                    className="sticky top-4 max-h-[calc(100dvh-2rem)] overflow-y-auto border-l pr-1 pb-1 pl-5"
                   >
                     <div className="mb-1 flex items-start justify-between gap-2">
                       <h2 className="font-semibold text-lg">{selected.name}</h2>

@@ -110,12 +110,12 @@ const envSchema = z
     TOOL_GENERATE_IMAGE: boolish.default(true),
     TOOL_DEMO: boolish.default(true),
     // Mastra Knowledge (lib/chat-knowledge.ts): the knowledge_* tools on the chat agent and
-    // the research specialist, the Studio Knowledge explorer, and the boot-time folder sync.
+    // the research specialist, the Studio Knowledge explorer, and the boot-time folder copy.
     TOOL_KNOWLEDGE: boolish.default(true),
-    // The markdown folder mirrored into Knowledge at boot: each file becomes a page, an
-    // edited file updates its page, and a deleted file has its page removed. The default is
-    // the sample folder this package ships. A relative path resolves against the server
-    // package (packageRelative above). A folder that does not exist syncs nothing.
+    // The markdown folder copied into Knowledge at boot, each file once: after that its page
+    // in the database is the real one, and changes to the file no longer reach it. The
+    // default is the sample folder this package ships. A relative path resolves against the
+    // server package (packageRelative above). A folder that does not exist copies nothing.
     KNOWLEDGE_DIR: z
       .string()
       .default('./knowledge')

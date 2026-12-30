@@ -2,6 +2,7 @@ import type { Client } from '@libsql/client';
 import type { AgentController, Session } from '@mastra/core/agent-controller';
 import type { Knowledge } from '@mastra/core/knowledge';
 import { MODE_PREFIX } from './specialist-modes';
+import { whenFree } from './when-free';
 
 // Which agent opened which Knowledge page, when, and in which conversation (bead
 // mastra-chat-kit-m7r.2). Mastra stores changes to pages, not reads, and the knowledge map
@@ -42,25 +43,6 @@ const CREATE = [
   )`,
   'CREATE INDEX IF NOT EXISTS chat_kit_page_opens_page ON chat_kit_page_opens (page_id, opened_at)',
 ];
-
-const RETRIES = 6;
-
-/**
- * Runs a write, trying again while another connection holds a local file's write lock. The
- * wait is ours, not the driver's `timeout`: that one blocks the whole process, the lock's
- * holder included, so an agent's own write could never finish meanwhile.
- */
-async function whenFree<T>(write: () => Promise<T>): Promise<T> {
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      return await write();
-    } catch (error) {
-      const code = String((error as { code?: unknown }).code);
-      if (attempt >= RETRIES || !/^SQLITE_(BUSY|LOCKED)/.test(code)) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 50 * 2 ** attempt));
-    }
-  }
-}
 
 /** The saved opens, in a table of the kit's own. The table is made on first use. */
 export function createPageOpens(client: Client) {

@@ -58,7 +58,7 @@ const { Mastra } = await import('@mastra/core/mastra');
 const { InMemoryStore } = await import('@mastra/core/storage');
 const { chatAgent } = await import('../src/mastra/agents/chat');
 // The how-to prompts search Knowledge, so give it the sample pages, as the server does at boot.
-await (await import('../src/mastra/lib/chat-knowledge')).syncChatKnowledge();
+await (await import('../src/mastra/lib/chat-knowledge')).copyChatKnowledge();
 
 const mastra = new Mastra({ agents: { chat: chatAgent }, storage: new InMemoryStore() });
 const agent = mastra.getAgent('chat');

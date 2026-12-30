@@ -34,9 +34,10 @@ import { createServerAuth } from './lib/auth';
 import {
   applyTestData,
   chatKnowledge,
+  chatKnowledgeEdits,
   chatKnowledgeMap,
+  copyChatKnowledge,
   KNOWLEDGE_SCOPE,
-  syncChatKnowledge,
 } from './lib/chat-knowledge';
 import { doltConfigured, ensureDatabase } from './lib/dolt';
 import { features } from './lib/features';
@@ -169,6 +170,7 @@ const serverConfig = {
       features.knowledge
         ? {
             source: chatKnowledgeMap,
+            edits: chatKnowledgeEdits(CHAT_RESOURCE_ID),
             defaultResourceId: CHAT_RESOURCE_ID,
             onError: (error) =>
               mastra.getLogger().error('Reading the knowledge map failed', { error }),
@@ -243,15 +245,15 @@ export const mastra = new Mastra({
   editor: new MastraEditor(),
 });
 
-// Mirror KNOWLEDGE_DIR into Knowledge before serving, so the agent answers from the
-// folder as it is now. A failed sync is logged and the pages already stored still serve.
+// Copy new files of KNOWLEDGE_DIR into Knowledge before serving. A failed copy is logged and
+// the pages already stored still serve.
 if (features.knowledge) {
-  await syncChatKnowledge().then(
+  await copyChatKnowledge().then(
     (counts) => {
       if (counts)
-        mastra.getLogger().info('Knowledge synced', { dir: env.KNOWLEDGE_DIR, ...counts });
+        mastra.getLogger().info('Knowledge folder copied', { dir: env.KNOWLEDGE_DIR, ...counts });
     },
-    (error: unknown) => mastra.getLogger().error('Knowledge sync failed', { error }),
+    (error: unknown) => mastra.getLogger().error('Copying the knowledge folder failed', { error }),
   );
   await applyTestData().then(
     (counts) => {

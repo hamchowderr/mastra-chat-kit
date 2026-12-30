@@ -5,6 +5,7 @@ import { createClient } from '@libsql/client';
 import { LibSQLStore } from '@mastra/libsql';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createChatKnowledge } from '../../src/mastra/lib/knowledge';
+import { createKnowledgeEdits } from '../../src/mastra/lib/knowledge-edits';
 import {
   createKnowledgeMap,
   type KnowledgeMap,
@@ -59,6 +60,7 @@ function routes(over: { testData?: boolean; heartbeatMs?: number; onError?: () =
   });
   return createKnowledgeMapRoutes({
     source,
+    edits: createKnowledgeEdits({ knowledge, sharedScopes: [ORG], soleUserId: 'me' }),
     defaultResourceId: 'me',
     heartbeatMs: over.heartbeatMs ?? 60_000,
     ...(over.onError ? { onError: over.onError } : {}),

@@ -3,7 +3,7 @@
 // One knowledge page with everything about it (bead mastra-chat-kit-m7r.5), from
 // GET /agent-controller/knowledge/pages/:id (server lib/knowledge-map.ts).
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { KnowledgeMap, MapPage } from './use-knowledge-map';
 
 /** A conversation of the signed-in user's. */
@@ -29,9 +29,20 @@ export type PageDetails = {
   /** Newest first. */
   changes: PageChange[];
   opens: { agentId: string; at: number; thread?: MapThread }[];
+  /** What the signed-in user may do with the page. The server checks again on each change. */
+  can: { note: boolean; edit: boolean; delete: boolean };
 };
 
-/** The details of page `id`, read again whenever the live `map` changes. */
+async function readPage(id: string, signal?: AbortSignal): Promise<PageDetails> {
+  const res = await fetch(`/api/agent-controller/knowledge/pages/${encodeURIComponent(id)}`, {
+    cache: 'no-store',
+    ...(signal ? { signal } : {}),
+  });
+  if (!res.ok) throw new Error(`${res.status}`);
+  return (await res.json()) as PageDetails;
+}
+
+/** The details of page `id`, read again whenever the live `map` changes, or on `reload`. */
 export function usePageDetails(id: string | undefined, map: KnowledgeMap | undefined) {
   const [state, setState] = useState<{ id: string; details?: PageDetails; failed?: true }>();
 
@@ -39,13 +50,8 @@ export function usePageDetails(id: string | undefined, map: KnowledgeMap | undef
   useEffect(() => {
     if (!id) return;
     const stop = new AbortController();
-    fetch(`/api/agent-controller/knowledge/pages/${encodeURIComponent(id)}`, {
-      cache: 'no-store',
-      signal: stop.signal,
-    })
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`${res.status}`);
-        const details = (await res.json()) as PageDetails;
+    readPage(id, stop.signal)
+      .then((details) => {
         if (!stop.signal.aborted) setState({ id, details });
       })
       .catch(() => {
@@ -54,6 +60,16 @@ export function usePageDetails(id: string | undefined, map: KnowledgeMap | undef
     return () => stop.abort();
   }, [id, map]);
 
+  /** Resolves with the page as it is now, or undefined when it can't be read. */
+  const reload = useCallback(async () => {
+    if (!id) return undefined;
+    const details = await readPage(id).catch(() => undefined);
+    // Unless another page was opened meanwhile.
+    if (details) setState((now) => (now?.id === id ? { id, details } : now));
+    return details;
+  }, [id]);
+
   // Never another page's details while this one's load.
-  return state?.id === id ? { details: state?.details, failed: Boolean(state?.failed) } : {};
+  const now = state?.id === id ? state : undefined;
+  return { details: now?.details, failed: Boolean(now?.failed), reload };
 }

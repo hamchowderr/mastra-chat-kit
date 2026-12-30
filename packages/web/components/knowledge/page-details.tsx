@@ -2,8 +2,10 @@
 
 import type { MouseEvent, ReactNode } from 'react';
 import { ChatMarkdown } from '@/components/chat/chat-markdown';
+import { PageEditor } from '@/components/knowledge/page-editor';
 import { PageMark } from '@/components/knowledge/page-marks';
 import { pageIdOf, withPageLinks, writerOf } from '@/lib/agent-controller/knowledge-pages';
+import type { Draft } from '@/lib/agent-controller/page-edits';
 import type { MapPage } from '@/lib/agent-controller/use-knowledge-map';
 import type { MapThread, PageDetails } from '@/lib/agent-controller/use-page-details';
 
@@ -71,6 +73,10 @@ export function PageDetailsView({
   opened,
   nameOf,
   onSelect,
+  draft,
+  onDraft,
+  reload,
+  onDeleted,
 }: {
   page: MapPage;
   details: PageDetails | undefined;
@@ -83,6 +89,11 @@ export function PageDetailsView({
   /** "Writer", "A person", "A folder", for an author. */
   nameOf: (author: string) => string;
   onSelect: (id: string) => void;
+  /** Text of this page being edited. */
+  draft: Draft | undefined;
+  onDraft: (draft: Draft | undefined) => void;
+  reload: () => Promise<PageDetails | undefined>;
+  onDeleted: () => void;
 }) {
   const byId = new Map(pages.map((p) => [p.id, p]));
   // A link in the text to another page opens that page here.
@@ -118,11 +129,6 @@ export function PageDetailsView({
       })}
     </ul>
   );
-  // The heading above already names the page.
-  const body = details?.page.body.replace(/^\s*#\s+(.+)\n?/, (line, title: string) =>
-    title.trim() === page.name ? '' : line,
-  );
-
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: catches clicks on the links inside, which stay real links
     // biome-ignore lint/a11y/useKeyWithClickEvents: Enter on a link is a click
@@ -143,7 +149,18 @@ export function PageDetailsView({
         </p>
       ) : (
         <>
-          {body?.trim() ? markdown(body) : <p className={small}>This page has no text yet.</p>}
+          <PageEditor
+            key={page.id}
+            page={page}
+            details={details}
+            pages={pages}
+            draft={draft}
+            onDraft={onDraft}
+            reload={reload}
+            onDeleted={onDeleted}
+            nameOf={nameOf}
+            markdown={markdown}
+          />
           {details.notes.length > 0 && (
             <Section title="Notes">
               <ul className="flex flex-col gap-3">
