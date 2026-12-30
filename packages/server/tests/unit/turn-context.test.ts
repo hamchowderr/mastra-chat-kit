@@ -1,14 +1,17 @@
 import type { AgentControllerSubagent } from '@mastra/core/agent-controller';
+import { AnthropicCacheProcessor } from '@mastra/core/processors';
 import { RequestContext } from '@mastra/core/request-context';
+import { TimeSignalProvider } from '@mastra/core/signals';
 import { describe, expect, it } from 'vitest';
 import {
-  CACHE_BREAKPOINT,
   isTimeZone,
+  promptCacheProcessors,
   resolveTimeZone,
-  stableSection,
   TIME_ZONE_KEY,
   TurnContextProcessor,
+  timeSignals,
   todaySection,
+  UserTimeZoneProcessor,
   withTurnContext,
 } from '../../src/mastra/lib/turn-context';
 import { streamBodySchema } from '../../src/mastra/routes/stream-body';
@@ -88,11 +91,11 @@ const step = (
   }>;
 
 describe('TurnContextProcessor', () => {
-  const plain = new TurnContextProcessor({ now: () => NOW, promptCache: false });
+  const withDate = new TurnContextProcessor({ now: () => NOW, sections: () => [todaySection] });
 
-  it('adds the date AFTER the existing system messages, leaving them untouched', async () => {
+  it('adds its sections AFTER the existing system messages, leaving them untouched', async () => {
     const instructions = { role: 'system' as const, content: 'You are a helpful assistant.' };
-    const result = await step(plain, [instructions], inZone('America/Los_Angeles'));
+    const result = await step(withDate, [instructions], inZone('America/Los_Angeles'));
     expect(result.systemMessages[0]).toBe(instructions);
     expect(result.systemMessages).toHaveLength(2);
     expect(String(result.systemMessages[1]?.content)).toContain('Thursday 2026-10-15');
@@ -101,8 +104,7 @@ describe('TurnContextProcessor', () => {
   it('takes extra sections, in order, for a project to extend', async () => {
     const processor = new TurnContextProcessor({
       now: () => NOW,
-      promptCache: false,
-      sections: [todaySection, () => 'Business: Example Studio.', () => undefined],
+      sections: () => [todaySection, () => 'Business: Example Studio.', () => undefined],
     });
     const result = await step(processor, [], inZone('UTC'));
     const content = String(result.systemMessages[0]?.content);
@@ -110,116 +112,66 @@ describe('TurnContextProcessor', () => {
     expect(content.endsWith('Business: Example Studio.')).toBe(true);
   });
 
-  it('without promptCache, adds no breakpoint and keeps the turn context in one message', async () => {
-    const processor = new TurnContextProcessor({
-      now: () => NOW,
-      promptCache: false,
-      sections: [stableSection(() => 'Business: Example Studio.'), todaySection],
-    });
-    const result = await step(processor, [{ role: 'system', content: 'Instructions.' }]);
-    expect(result.systemMessages).toHaveLength(2);
-    expect(JSON.stringify(result.systemMessages)).not.toContain('cacheControl');
-    expect(result.systemMessages[1]?.content).toMatch(
-      /^Business: Example Studio\.\n\nCurrent date/,
-    );
+  it('adds nothing when no section has text (the chat agent by default)', async () => {
+    const result = await step(new TurnContextProcessor(), [{ role: 'system', content: 'I.' }]);
+    expect(result.systemMessages).toEqual([{ role: 'system', content: 'I.' }]);
+  });
+
+  // A real run hands each step the system messages the step before returned.
+  it("replaces, not repeats, its message when a step gets the last step's output", async () => {
+    let messages: SystemMessage[] = [{ role: 'system', content: 'Instructions.' }];
+    for (let i = 0; i < 4; i++) messages = (await step(withDate, messages)).systemMessages;
+    expect(messages).toHaveLength(2);
+    expect(JSON.stringify(messages)).not.toContain('cacheControl');
   });
 });
 
-describe('prompt-cache breakpoints', () => {
-  const cached = (sections = [stableSection(() => 'Business: Example Studio.'), todaySection]) =>
-    new TurnContextProcessor({ now: () => NOW, promptCache: true, sections });
-
-  it('marks the end of the instructions and of the stable sections, never the date', async () => {
-    const result = await step(cached(), [
-      { role: 'system', content: 'Instructions.' },
-      { role: 'system', content: 'Task list rules.' },
-    ]);
-    const [instructions, taskRules, stable, volatile] = result.systemMessages;
-    expect(result.systemMessages).toHaveLength(4);
-    // Only the LAST message before the turn context: its breakpoint caches the tools and
-    // every system message up to it.
-    expect(instructions).toEqual({ role: 'system', content: 'Instructions.' });
-    expect(taskRules?.providerOptions).toEqual(CACHE_BREAKPOINT);
-    expect(stable).toEqual({
-      role: 'system',
-      content: 'Business: Example Studio.',
-      providerOptions: { ...CACHE_BREAKPOINT, turnContext: { added: true } },
-    });
-    expect(volatile?.content).toContain('Current date and time');
-    expect(volatile?.providerOptions).toEqual({ turnContext: { added: true } });
+describe("the chat agent's clock", () => {
+  it("is Mastra's TimeSignalProvider", () => {
+    expect(timeSignals()).toBeInstanceOf(TimeSignalProvider);
   });
 
-  it('puts the stable sections first wherever they are listed, joined in order', async () => {
-    const result = await step(
-      cached([
-        todaySection,
-        stableSection(() => 'Profile.'),
-        stableSection(() => undefined),
-        stableSection(() => 'Voice.'),
-      ]),
-      [{ role: 'system', content: 'Instructions.' }],
-    );
-    expect(result.systemMessages.map((m) => m.content.split('\n')[0])).toEqual([
-      'Instructions.',
-      'Profile.',
-      expect.stringContaining('Current date and time'),
-    ]);
-    expect(result.systemMessages[1]?.content).toBe('Profile.\n\nVoice.');
+  type Msg = { role: string; content: { format: 2; parts: never[]; metadata?: object } };
+  const run = (messages: Msg[], requestContext: RequestContext) =>
+    new UserTimeZoneProcessor().processInput({
+      messages,
+      messageList: 'list',
+      requestContext,
+    } as unknown as Parameters<UserTimeZoneProcessor['processInput']>[0]);
+  const msg = (role: string, metadata?: object): Msg => ({
+    role,
+    content: { format: 2, parts: [], ...(metadata ? { metadata } : {}) },
   });
 
-  it('keeps provider options already on the instructions', async () => {
-    const result = await step(cached([todaySection]), [
-      {
-        role: 'system',
-        content: 'Instructions.',
-        providerOptions: { anthropic: { foo: 1 }, openai: { bar: 2 } },
-      },
-    ]);
-    expect(result.systemMessages[0]?.providerOptions).toEqual({
-      anthropic: { foo: 1, cacheControl: { type: 'ephemeral' } },
-      openai: { bar: 2 },
-    });
+  it("stamps the turn's zone on the newest user message only", () => {
+    const old = msg('user');
+    const reply = msg('assistant');
+    const latest = msg('user', { keep: 1 });
+    expect(run([old, reply, latest], inZone('Asia/Tokyo'))).toBe('list');
+    expect(latest.content.metadata).toEqual({ keep: 1, timeZone: 'Asia/Tokyo' });
+    expect(old.content.metadata).toBeUndefined();
+    expect(reply.content.metadata).toBeUndefined();
   });
 
-  it('with no stable section, adds only the instructions breakpoint', async () => {
-    const result = await step(cached([todaySection]), [
-      { role: 'system', content: 'Instructions.' },
-    ]);
-    expect(result.systemMessages).toHaveLength(2);
-    expect(JSON.stringify(result.systemMessages).match(/cacheControl/g)).toHaveLength(1);
+  it('counts a user signal as a user message, and falls back to DEFAULT_TIMEZONE', () => {
+    const signal = msg('signal', { signal: { type: 'user-message' } });
+    run([signal], inZone());
+    expect(signal.content.metadata).toMatchObject({ timeZone: 'UTC' });
   });
 
-  it('gives a later step the same cached prefix', async () => {
-    const processor = cached();
-    const first = await step(processor, [{ role: 'system', content: 'Instructions.' }]);
-    const later = await step(processor, [{ role: 'system', content: 'Instructions.' }]);
-    expect(later.systemMessages.slice(0, 2)).toEqual(first.systemMessages.slice(0, 2));
+  it('keeps a zone the message already carries', () => {
+    const latest = msg('user', { timeZone: 'Europe/Paris' });
+    run([latest], inZone('Asia/Tokyo'));
+    expect(latest.content.metadata).toEqual({ timeZone: 'Europe/Paris' });
   });
+});
 
-  // A real run hands each step the system messages the step before returned. Before this
-  // was handled, a date message piled up per step and Anthropic refused the fourth call
-  // ("A maximum of 4 blocks with cache_control may be provided. Found 5.").
-  it("replaces, not repeats, its messages when a step gets the last step's output", async () => {
-    const processor = cached();
-    let messages: SystemMessage[] = [
-      { role: 'system', content: 'Instructions.' },
-      { role: 'system', content: 'Task list rules.' },
-    ];
-    for (let i = 0; i < 6; i++) messages = (await step(processor, messages)).systemMessages;
-    expect(messages.map((m) => m.content.split('\n')[0])).toEqual([
-      'Instructions.',
-      'Task list rules.',
-      'Business: Example Studio.',
-      expect.stringContaining('Current date and time'),
-    ]);
-    expect(JSON.stringify(messages).match(/cacheControl/g)).toHaveLength(2);
-  });
-
-  it('without promptCache, also keeps a single turn context across steps', async () => {
-    const processor = new TurnContextProcessor({ now: () => NOW, promptCache: false });
-    let messages: SystemMessage[] = [{ role: 'system', content: 'Instructions.' }];
-    for (let i = 0; i < 3; i++) messages = (await step(processor, messages)).systemMessages;
-    expect(messages).toHaveLength(2);
+describe('prompt caching', () => {
+  it("is Mastra's AnthropicCacheProcessor when on, nothing when off", () => {
+    const on = promptCacheProcessors(true);
+    expect(on).toHaveLength(1);
+    expect(on[0]).toBeInstanceOf(AnthropicCacheProcessor);
+    expect(promptCacheProcessors(false)).toEqual([]);
   });
 });
 
@@ -230,28 +182,19 @@ describe('subagents', () => {
     description: 'Writes.',
     instructions: 'You write things.',
   };
-  type Resolve = (args: { requestContext: RequestContext }) => Promise<SystemMessage[]>;
 
-  it('get the date after their own instructions, in the parent turn’s zone', async () => {
-    const wrapped = withTurnContext(definition, undefined, { promptCache: false });
-    expect(typeof wrapped.instructions).toBe('function');
-    const [own, context] = await (wrapped.instructions as Resolve)({
-      requestContext: inZone('Asia/Tokyo'),
-    });
-    expect(own).toEqual({ role: 'system', content: 'You write things.' });
-    expect(context?.content).toContain('(Asia/Tokyo, UTC+09:00)');
+  it('keep their instructions, and get the date and the cache marks as processors', async () => {
+    const wrapped = withTurnContext(definition, { promptCache: true });
+    expect(wrapped.instructions).toBe('You write things.');
+    const [context, cache] = wrapped.inputProcessors ?? [];
+    expect(context).toBeInstanceOf(TurnContextProcessor);
+    expect(cache).toBeInstanceOf(AnthropicCacheProcessor);
+    const result = await step(context as TurnContextProcessor, [], inZone('Asia/Tokyo'));
+    expect(result.systemMessages[0]?.content).toContain('(Asia/Tokyo, UTC+09:00)');
   });
 
-  it('get the same cache breakpoints as the chat agent', async () => {
-    const wrapped = withTurnContext(definition, [stableSection(() => 'Voice.'), todaySection], {
-      promptCache: true,
-    });
-    const messages = await (wrapped.instructions as Resolve)({ requestContext: inZone('UTC') });
-    expect(messages.map((m) => m.providerOptions)).toEqual([
-      CACHE_BREAKPOINT,
-      { ...CACHE_BREAKPOINT, turnContext: { added: true } },
-      { turnContext: { added: true } },
-    ]);
-    expect(messages[1]?.content).toBe('Voice.');
+  it('without promptCache, get only the date', () => {
+    const wrapped = withTurnContext(definition, { promptCache: false });
+    expect(wrapped.inputProcessors).toHaveLength(1);
   });
 });

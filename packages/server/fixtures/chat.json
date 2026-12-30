@@ -1279,27 +1279,7 @@
     },
 
     {
-      "_comment": "TODAY'S DATE (lib/turn-context.ts): \"Friday\" resolves from the date the turn-context processor adds after the instructions. tests/integration/turn-context.test.ts freezes the clock at 2026-10-16T05:30Z: Thursday 22:30 in Los Angeles, already Friday in UTC, so the two zones give different Fridays.",
-      "match": {
-        "userMessage": "When is Friday?",
-        "systemMessage": "Current date and time: Thursday 2026-10-15"
-      },
-      "response": {
-        "content": "Friday is 2026-10-16."
-      }
-    },
-    {
-      "_comment": "The same question when the zone fell back to UTC (none sent, or one Intl doesn't know): it is already Friday there, so the next Friday is a week on.",
-      "match": {
-        "userMessage": "When is Friday?",
-        "systemMessage": "Current date and time: Friday 2026-10-16"
-      },
-      "response": {
-        "content": "Friday is 2026-10-23."
-      }
-    },
-    {
-      "_comment": "TODAY'S DATE in subagents (tests/integration/turn-context.test.ts). A forked run is the chat agent itself, so the turn-context processor adds the date; its request ends on the cloned toolu_date_fork call, so it falls through to the second fixture below.",
+      "_comment": "TODAY'S DATE in subagents (tests/integration/turn-context.test.ts). A forked run is the chat agent itself, so it gets the <current-time> signal; its request ends on the cloned toolu_date_fork call, so it falls through to the second fixture below.",
       "match": {
         "userMessage": "Date test: ask a forked subagent what day it is.",
         "hasToolResult": false
@@ -1327,7 +1307,7 @@
       "response": { "content": "Fork says: it is the day in the system prompt." }
     },
     {
-      "_comment": "A non-forked specialist (the writer) gets the date after its own instructions (withTurnContext).",
+      "_comment": "A non-forked specialist (the writer) has no memory, so it gets the date as a system message after its own instructions (withTurnContext).",
       "match": {
         "userMessage": "Date test: ask the writer what day it is.",
         "hasToolResult": false
@@ -1355,6 +1335,24 @@
       "match": { "userMessage": "Where can I see the raw events?" },
       "response": {
         "content": "Open [the events page](/events) to see every event as it arrives. The format is described in [Mastra's docs](https://mastra.ai/docs)."
+      }
+    },
+    {
+      "_comment": "TODAY'S DATE (lib/turn-context.ts): \"Friday\" resolves from the <current-time> signal Mastra's TimeSignalProvider adds to the user's turn, in UTC and in the user's zone (matched here, since the signal rides on the user message; every turn in that zone carries it, so these two sit after the more specific fixtures, just before the catch-all). tests/integration/turn-context.test.ts freezes the clock at 2026-10-16T05:30Z: Thursday 22:30 in Los Angeles, already Friday in UTC, so the two zones give different Fridays.",
+      "match": {
+        "userMessage": "America/Los_Angeles: Thursday, October 15, 2026"
+      },
+      "response": {
+        "content": "Friday is 2026-10-16."
+      }
+    },
+    {
+      "_comment": "The same question when the zone fell back to UTC (none sent, or one Intl doesn't know), so <current-time> has only its UTC line: it is already Friday there, so the next Friday is a week on.",
+      "match": {
+        "userMessage": "October 16, 2026 at 5 AM UTC</current-time>"
+      },
+      "response": {
+        "content": "Friday is 2026-10-23."
       }
     },
     {

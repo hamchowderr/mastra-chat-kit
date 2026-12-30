@@ -110,10 +110,17 @@
       "name": "chat-engine",
       "type": "registry:lib",
       "title": "Chat Engine",
-      "description": "Agent Controller SSE client + transcript reducer.",
-      "dependencies": [],
+      "description": "Agent Controller client (Mastra's built-in session routes via @mastra/client-js) + transcript reducer.",
+      "dependencies": [
+        "@mastra/client-js"
+      ],
       "registryDependencies": [],
       "files": [
+        {
+          "path": "lib/agent-controller/controller-session.ts",
+          "type": "registry:lib",
+          "target": "lib/agent-controller/controller-session.ts"
+        },
         {
           "path": "lib/agent-controller/events.ts",
           "type": "registry:lib",
@@ -158,6 +165,21 @@
           "path": "lib/mastra-proxy.ts",
           "type": "registry:file",
           "target": "lib/mastra-proxy.ts"
+        },
+        {
+          "path": "lib/controller-proxy.ts",
+          "type": "registry:file",
+          "target": "lib/controller-proxy.ts"
+        },
+        {
+          "path": "app/api/mastra/[...path]/route.ts",
+          "type": "registry:file",
+          "target": "app/api/mastra/[...path]/route.ts"
+        },
+        {
+          "path": "app/api/agent-controller/approval-info/route.ts",
+          "type": "registry:file",
+          "target": "app/api/agent-controller/approval-info/route.ts"
         },
         {
           "path": "app/api/agent-controller/stream/route.ts",
@@ -267,6 +289,11 @@
           "path": "../server/src/mastra/routes/controller.ts",
           "type": "registry:file",
           "target": "src/mastra/routes/controller.ts"
+        },
+        {
+          "path": "../server/src/mastra/routes/controller-guard.ts",
+          "type": "registry:file",
+          "target": "src/mastra/routes/controller-guard.ts"
         },
         {
           "path": "../server/src/mastra/routes/stream-body.ts",

@@ -42,6 +42,7 @@ import { readWorkspaceFile, readWorkspaceTree } from './lib/workspace-files';
 // Handlers reach the Mastra instance through the Hono context (`c.get('mastra')`),
 // never by importing it from here, which would be circular.
 import { createControllerRoutes } from './routes/controller';
+import { controllerGuard } from './routes/controller-guard';
 import { createThreadRoutes } from './routes/threads';
 import type { ChatServerDeps } from './routes/types';
 import { createWorkspaceRoutes } from './routes/workspace';
@@ -142,6 +143,14 @@ const serverConfig = {
   // anyway, so each one reads the whole instance. Without auth the routes read
   // everything regardless (local dev only).
   middleware: [
+    // Scope Mastra's built-in /api/agent-controller routes to the signed-in user.
+    controllerGuard({
+      controllerId: 'chat',
+      defaultResourceId: CHAT_RESOURCE_ID,
+      auth,
+      modelAllowlist: chatServerDeps.modelAllowlist,
+      modeIds: new Set(['chat', 'plan']),
+    }),
     {
       path: '/api/knowledge/*',
       handler: async (c: KnowledgeRouteContext, next: () => Promise<void>) => {

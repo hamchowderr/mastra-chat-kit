@@ -48,9 +48,16 @@ test('streams a text answer to a greeting', async ({ page }) => {
  * run finish — a run left parked leaks its pending tool call into the next test.
  */
 async function approveTool(page: import('@playwright/test').Page, tool: string) {
+  // The default card names the tool in words (approval-view.tsx humanizeToolName):
+  // getWeather → "Get weather?", knowledge_search → "Knowledge search?".
+  const words = tool
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .split(/[\s_\-.]+/)
+    .map((w) => w.toLowerCase())
+    .join(' ');
   const card = convo(page)
     .getByRole('alert')
-    .filter({ hasText: `Run ${tool}?` });
+    .filter({ hasText: `${words[0]?.toUpperCase()}${words.slice(1)}?` });
   await expect(card).toBeVisible();
   await card.getByRole('button', { name: 'Approve' }).click();
 }

@@ -38,11 +38,11 @@ describe('MinimalChat', () => {
     expect(await screen.findByText('Ship the panel')).toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: /Approve plan/ }));
 
-    await waitFor(() => expect(api.sent('/api/agent-controller/answer')).toHaveLength(1));
-    expect(api.sent('/api/agent-controller/answer')[0].body).toEqual({
-      plan: { action: 'approved' },
+    await waitFor(() => expect(api.sent('me/tool-suspension')).toHaveLength(1));
+    expect(api.sent('me/tool-suspension')[0].body).toEqual({
       toolCallId: 'p1',
-      timeZone: expect.any(String),
+      resumeData: { action: 'approved' },
+      requestContext: { timeZone: expect.any(String) },
     });
     expect(await screen.findByText(/Plan approved/)).toBeInTheDocument();
   });

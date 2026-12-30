@@ -1,9 +1,13 @@
 import { vi } from 'vitest';
 
 /**
- * A fake of the same-origin /api routes the engine calls, for skin tests. `/stream`
- * plays back the given controller events as SSE; `/answer` and `/approve` record what
- * the UI sent and end the run. Every call is kept in `calls` with its parsed body.
+ * A fake of the same-origin /api routes the engine calls, for skin tests.
+ *
+ * Mastra's built-in session routes (through @mastra/client-js at /api/mastra) are
+ * recorded under a short name, `<session>/<route>` (e.g. `me/messages`,
+ * `me::work:t1/tool-approval`); the kit's own /api routes under their URL. A session's
+ * `/stream` stays open: a message plays back `stream` on it, an answered question
+ * `answer`. Every call is kept in `calls` with its parsed body.
  */
 
 type Event = { type: string; [k: string]: unknown };
@@ -21,6 +25,8 @@ export type Thread = {
   agent?: { id: string; name: string };
 };
 
+const MASTRA = /^(?:https?:\/\/[^/]+)?\/api\/mastra\/agent-controller\/chat\/(.*?)(?:\?.*)?$/;
+
 const sse = (events: Event[]) =>
   new Response(events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(''), {
     headers: { 'content-type': 'text/event-stream' },
@@ -34,9 +40,12 @@ export function fakeController({
   messages = {},
   approve = () => Response.json({ ok: true }),
   pending = {},
+  send,
 }: {
-  /** The events one /stream call plays back. */
-  stream?: Event[];
+  /** What one message POST answers instead of taking it (a refusal, say). */
+  send?: () => Response | Promise<Response>;
+  /** The events one message plays back, or per message (counted from 0). */
+  stream?: Event[] | ((n: number) => Event[]);
   /** The events one /answer call (a resumed run) plays back. */
   answer?: Event[];
   threads?: Thread[];
@@ -47,17 +56,62 @@ export function fakeController({
   /** What one /approve call answers. Default `{ ok: true }` (the gate took the decision). */
   approve?: () => Response;
   /** What a work thread waits on, by thread id, for `/threads/:id/pending`. */
-  pending?: Record<string, { running: boolean; events: Event[] }>;
+  pending?: Record<string, { work?: boolean; running: boolean; events: Event[] }>;
 } = {}) {
   const calls: { url: string; body?: Record<string, unknown> }[] = [];
+  // The open event stream of each session, by session id.
+  const streams = new Map<string, ReadableStreamDefaultController<Uint8Array>>();
+  const play = (session: string, events: Event[]) =>
+    setTimeout(() => {
+      const out = streams.get(session);
+      for (const e of events) {
+        try {
+          out?.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(e)}\n\n`));
+        } catch {
+          // The view stopped listening.
+        }
+      }
+    }, 0);
+  let threadSeq = 0;
+  let messageSeq = 0;
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (input: string, init?: RequestInit) => {
-      const url = String(input);
+    vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const route = MASTRA.exec(raw)?.[1];
+      const url = route ? decodeURIComponent(route.replace(/^sessions\/?/, '')) || 'sessions' : raw;
       calls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-      if (url === '/api/agent-controller/stream') return sse(stream);
-      if (url === '/api/agent-controller/answer') return sse(answer);
-      if (url === '/api/agent-controller/approve') return approve();
+      if (route !== undefined) {
+        const [session = '', ...rest] = url.split('/');
+        const sub = rest.join('/');
+        if (url === 'sessions') {
+          return Response.json({ controllerId: 'chat', sessionId: 'me', resourceId: 'me' });
+        }
+        if (sub === 'stream') {
+          return new Response(
+            new ReadableStream<Uint8Array>({
+              start(c) {
+                streams.set(session, c);
+              },
+            }),
+            { headers: { 'content-type': 'text/event-stream' } },
+          );
+        }
+        if (sub === 'messages') {
+          if (send) return send();
+          play(session, typeof stream === 'function' ? stream(messageSeq++) : stream);
+          return Response.json({ ok: true });
+        }
+        if (sub === 'tool-suspension') {
+          play(session, answer);
+          return Response.json({ ok: true });
+        }
+        if (sub === 'tool-approval') return approve();
+        if (sub === 'threads') return Response.json({ id: `t-new-${++threadSeq}` });
+        if (sub === 'goal') return Response.json({ goal: null });
+        if (sub === 'om') return Response.json({ record: null });
+        return Response.json({ ok: true });
+      }
       if (url === '/api/agent-controller/threads') {
         return Response.json({
           threads: threads.map((t) => ({

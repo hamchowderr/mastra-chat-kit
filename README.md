@@ -112,7 +112,7 @@ Every capability is **agent-driven** — no manual buttons; the agent calls the 
 | **Live tool streaming** | Tool arguments stream into an input-streaming Tool before the call settles. | *(fires on any tool call)* |
 | **Semantic search** | The sidebar searches message bodies via a local embedding index. | *type in the sidebar search* |
 
-![The in-app /events page — all 50 controller events mapped to the AI Element each drives, with a copy-paste prompt to trigger it live](docs/events.png)
+![The in-app /events page — all 54 controller events mapped to the AI Element each drives, with a copy-paste prompt to trigger it live](docs/events.png)
 
 ---
 
@@ -257,13 +257,14 @@ them default to the full kit, so an existing server changes nothing.
 | Variable | Default | Off means |
 |---|---|---|
 | `WORKSPACE_SANDBOX` | `true` | No shell (`execute_command`), and so no local browser either: the agent drives the `viewer` browser with its CLI through the shell. The `firecrawl` browser still works. |
+| `WORKSPACE_SANDBOX_PROVIDER` | `local` | `vercel` runs the agent's shell in a [Vercel Sandbox](https://vercel.com/docs/vercel-sandbox) MicroVM through `@mastra/vercel`, instead of on the server, for a deployed agent. It authenticates with `VERCEL_OIDC_TOKEN` (set for you on Vercel) or `VERCEL_TOKEN` + `VERCEL_TEAM_ID` + `VERCEL_PROJECT_ID`, starts on the first command and stops after `VERCEL_SANDBOX_TIMEOUT_MS` (default 10 minutes) without one, and bills your Vercel account. Its disk is its own, so the file tools keep working on the server's `WORKSPACE_ROOT` and the agent is told to move files across in a command. The `viewer` browser needs the local shell, so `auto` picks the Firecrawl browser when its key is set. |
 | `WORKSPACE_BROWSER` | `true` | No browser of either kind and no Browser panel. Without Firecrawl, no web search either. |
 | `BROWSER_PROVIDER` | unset (auto) | Which browser, not an off switch. `viewer`: a local Chrome driven through the sandbox. `firecrawl`: hosted [Firecrawl browser sessions](https://docs.firecrawl.dev/features/browser) through `@mastra/browser-firecrawl`, needing `FIRECRAWL_API_KEY` and no sandbox. Unset: `firecrawl` when the key is set and the sandbox is off, else `viewer` when the sandbox is on, else none. A provider whose needs are missing gives no browser. |
 | `SUBAGENT_CODE` · `_RESEARCH` · `_WRITER` · `_REVIEW` · `_DATA` | `true` | That specialist is not offered. Each is also dropped when what it works with is missing: `code` needs the sandbox, `research` Firecrawl or the browser, `data` Dolt. With none left there is no `subagent` tool. |
 | `TOOL_GENERATE_IMAGE` | `true` | No `generateImage`. |
 | `TOOL_DEMO` | `true` | No `getWeather` demo tool. |
 | `TOOL_KNOWLEDGE` | `true` | No Mastra Knowledge: no `knowledge_*` tools on the chat agent or the research specialist, no Studio Knowledge page, no folder sync at boot. See [Knowledge](#-knowledge-the-agents-knowledge-base). |
-| `PROMPT_CACHE` | `true` | No Anthropic prompt-cache breakpoints, so every model call pays full price for the tool schemas and instructions it resends. On, three breakpoints go out (`lib/turn-context.ts`): after the instructions (caching the tools and instructions), after the project's stable turn-context sections, and on the conversation tail, so each step of a tool loop reads the one before it. Writes cost 1.25x the input price and reads 0.1x; the model caches nothing below its minimum prompt (4096 tokens on Claude Haiku 4.5). Other providers ignore the markers. `pnpm --filter @mastra-chat-kit/server measure:cache` measures it on a real model. |
+| `PROMPT_CACHE` | `true` | No Anthropic prompt-cache marks, so every model call pays full price for the tool schemas and instructions it resends. On, Mastra's `AnthropicCacheProcessor` runs last among the agent's input processors (`lib/turn-context.ts`) and places up to four marks: after the system prompt, on the conversation tail, and around Observational Memory's context, so each step of a tool loop reads the one before it. Subagents get it too. Writes cost 1.25x the input price and reads 0.1x; the model caches nothing below its minimum prompt (4096 tokens on Claude Haiku 4.5). Other providers are left alone. `pnpm --filter @mastra-chat-kit/server measure:cache` measures it on a real model. |
 
 One capability is off until you set a key:
 
@@ -271,7 +272,7 @@ One capability is off until you set a key:
 |---|---|---|
 | `FIRECRAWL_API_KEY` | unset | Web search through [Firecrawl](https://www.firecrawl.dev): the chat agent and the research subagent get `firecrawl_search` and `firecrawl_scrape` from Firecrawl's hosted MCP server (`FIRECRAWL_MCP_URL`, default `https://mcp.firecrawl.dev/v2/mcp`). It needs no sandbox or browser, so it is the web search for a server with `WORKSPACE_SANDBOX=false`. The composer's Search toggle then points the agent at Firecrawl. Both tools run without an approval card and work in Plan mode. Each search or scrape spends Firecrawl credits. |
 | `FIRECRAWL_API_URL`, `FIRECRAWL_BROWSER_TTL`, `FIRECRAWL_BROWSER_IDLE_TTL` | `https://api.firecrawl.dev`, `600`, `300` | For the `firecrawl` browser: the API its sessions are created on, and Firecrawl's caps on each session in seconds (total lifetime, and idle time). Its `browser_*` tools come from the provider. Opening a site (`browser_goto`) and every page action (click, type, …) ask first; looking at the page (snapshot, screenshot, scroll, wait, back) does not, and works in Plan mode, though any of those can start or reopen a billed session with no card. `browser_evaluate` is not offered. Each conversation gets its own session, closed when the run ends and when the server stops. Sessions are billed per browser minute. |
-| `DEFAULT_TIMEZONE` | `UTC` | The agent is told today's date, weekday and time on every turn, in the user's time zone: the web client sends the browser's IANA zone with each turn. A turn with none (a scheduled run, an old client) uses this zone. The date goes in after the instructions (`lib/turn-context.ts`), so the instruction prefix stays cacheable; a project adds its own per-turn context there too, wrapping text that changes rarely (a business profile) in `stableSection` so it is cached apart from the date. |
+| `DEFAULT_TIMEZONE` | `UTC` | The chat agent keeps the current time through Mastra's `TimeSignalProvider`: a `<current-time>` signal in UTC and in the user's zone, updated hourly and appended to the thread. The web client sends the browser's IANA zone with each turn, and the server puts it on the user's message, where the provider reads it. A turn with none (a scheduled run, an old client) uses this zone. Subagents have no memory, so they get today's date as a system message instead. A project adds its own per-turn context to `turnContextSections` in `lib/turn-context.ts`. |
 
 The chat agent's instructions are built from the same switches, so it is never
 told about a tool or specialist it does not have. Pair them with the
@@ -296,8 +297,8 @@ Every capability above comes from one place.
 |---|---|
 | **Component** | `<ChatSwitcher />` — sidebar │ chat │ workbench |
 | **Backend** | `AgentController` → `Session`; commands in, events out |
-| **Route** | `POST /agent-controller/stream` (SSE) + `POST /agent-controller/approve` |
-| **Web client** | `useAgentControllerChat` hook (command POST + SSE) |
+| **Route** | Mastra's built-in `/api/agent-controller/chat/sessions/:id/*` (scoped per user by `controller-guard.ts`) |
+| **Web client** | `useAgentControllerChat` hook over `@mastra/client-js` |
 | **Wire format** | `AgentControllerEvent`s → `AgentControllerDisplayState` |
 
 It runs on Mastra's `AgentController` — the session controller Mastra's docs describe as handling *"managing conversation threads, switching between agent modes, persisting state, gating tool execution with approvals, and coordinating subagents."*
@@ -314,7 +315,7 @@ It runs on Mastra's `AgentController` — the session controller Mastra's docs d
    Browser  ·  AI Elements + useAgentControllerChat  ·  packages/web (Next.js 16, :3000)
         │                                                                │
         ▼                                                                │
-   POST /agent-controller/stream  (SSE)  ·  POST /agent-controller/approve                 │
+   @mastra/client-js → /api/agent-controller/chat/sessions/:id/*  (built-in)            │
         │                                                                │
         ▼                                                                │
    AgentController → Session                                             │
@@ -388,7 +389,7 @@ packages/
    ├─ components/chat-project/ fourth skin: a main chat that starts work threads
    ├─ components/ai-elements/  vendored AI Elements (you own these files)
    ├─ lib/agent-controller/             the engine — SSE client, reducer, data hooks (UI-free)
-   ├─ lib/agent-controller-event-map.ts the 50 events → elements + prompts (drives /events)
+   ├─ lib/agent-controller-event-map.ts the 54 events → elements + prompts (drives /events)
    └─ scripts/                 gen-registry.mjs (registry manifest) · screenshot.mjs
 ```
 
@@ -492,7 +493,7 @@ Vercel · Netlify · Cloudflare, via Mastra's deployers (added as `deployer:` on
 **Mastra Cloud — managed.**
 `mastra auth`, then `mastra deploy --org <id> --project <name>` — gateway auto-seeded, managed libSQL provisioned. Deploy the Next.js web separately.
 
-**Cap request bodies at the reverse proxy.** On the internet, put a proxy that limits the request body size in front of both servers a message passes through: the Next.js web app (its `/api/agent-controller/stream` route reads the whole body before forwarding it) and the Mastra server. 28 MiB covers the largest message the chat accepts (4 attachments of 5 MB, base64-encoded: 29,010,604 bytes). The Mastra `/agent-controller/stream` route refuses a bigger body with a 413, but only after Mastra's own context middleware has read the whole body into memory, so that route check does not protect the process. Use nginx `client_max_body_size 28m;`, Caddy `request_body { max_size 28MiB }` (Caddy's `MB` is 1,000,000 bytes, too small), or the equivalent on your host.
+**Cap request bodies at the reverse proxy.** On the internet, put a proxy that limits the request body size in front of both servers a message passes through: the Next.js web app (its `/api/mastra/...` proxy reads the whole body before forwarding it) and the Mastra server. 28 MiB covers the largest message the chat accepts (4 attachments of 5 MB, base64-encoded: 29,010,604 bytes). Mastra's own context middleware reads the whole body into memory before any route check runs, so the server's checks do not protect the process. Use nginx `client_max_body_size 28m;`, Caddy `request_body { max_size 28MiB }` (Caddy's `MB` is 1,000,000 bytes, too small), or the equivalent on your host.
 
 **Building the image yourself.** The build context is the **repo root**, not `packages/server` — the image installs from the workspace `pnpm-lock.yaml` so it can't drift onto versions dev and CI never used:
 

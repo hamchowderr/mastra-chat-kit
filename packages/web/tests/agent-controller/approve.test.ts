@@ -4,23 +4,20 @@ import { useAgentControllerChat } from '@/lib/agent-controller/use-agent-control
 import { fakeController } from './fake-controller';
 
 /**
- * The engine's `approve`: it names the gate it answers, and a 409 is an error only when
+ * The engine's `approve`: it names the gate it answers, and a decision the server didn't take is an error only when
  * this client never answered that gate. A repeat answer to a gate it already resolved
  * (the second click of a double click) is not news to the user.
  */
 
-const gone = () =>
-  Response.json(
-    { error: 'approval not accepted: not_pending', reason: 'not_pending' },
-    { status: 409 },
-  );
+// What Mastra's built-in tool-approval route answers when no gate takes the decision.
+const gone = () => Response.json({ ok: false, reason: 'not_pending' });
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
 describe('useAgentControllerChat approve', () => {
-  it('is quiet about a 409 for a gate it already answered', async () => {
+  it('is quiet about a refusal for a gate it already answered', async () => {
     let answered = false;
     const api = fakeController({
       approve: () => {
@@ -43,13 +40,13 @@ describe('useAgentControllerChat approve', () => {
     expect(first).toBe(true);
     expect(second).toBe(false);
     expect(result.current.transcript.error).toBeNull();
-    expect(api.sent('/api/agent-controller/approve').map((c) => c.body)).toEqual([
-      { decision: 'approve', toolCallId: 'c1' },
-      { decision: 'approve', toolCallId: 'c1' },
+    expect(api.sent('me/tool-approval').map((c) => c.body)).toMatchObject([
+      { toolCallId: 'c1', approved: true },
+      { toolCallId: 'c1', approved: true },
     ]);
   });
 
-  it('reports a 409 for a gate it never answered', async () => {
+  it('reports a refusal for a gate it never answered', async () => {
     fakeController({ approve: gone });
     const { result } = renderHook(() => useAgentControllerChat());
 
@@ -57,7 +54,9 @@ describe('useAgentControllerChat approve', () => {
       await result.current.approve('decline', 'c9');
     });
 
-    expect(result.current.transcript.error).toBe('approval not accepted: not_pending');
+    expect(result.current.transcript.error).toBe(
+      'That approval is no longer waiting for an answer.',
+    );
   });
 
   it('sends nothing when there is no gate to answer', async () => {
@@ -70,6 +69,6 @@ describe('useAgentControllerChat approve', () => {
     });
 
     expect(sent).toBe(false);
-    expect(api.sent('/api/agent-controller/approve')).toHaveLength(0);
+    expect(api.sent('me/tool-approval')).toHaveLength(0);
   });
 });

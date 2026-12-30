@@ -18,7 +18,7 @@ import { ctx, deps, find } from '../helpers/route-harness';
 describe('the route contract', () => {
   // The web layer fetches these exact paths. Adding or renaming one is a breaking
   // change for every installed consumer, so pin the whole surface.
-  it('registers all 18 endpoints the web layer calls', () => {
+  it('registers all 19 endpoints the kit serves itself', () => {
     const d = deps();
     const all = [
       ...createThreadRoutes(d),
@@ -32,6 +32,7 @@ describe('the route contract', () => {
         'GET /agent-controller/threads/search',
         'GET /agent-controller/threads/:id/messages',
         'GET /agent-controller/threads/:id/pending',
+        'POST /agent-controller/approval-info',
         'DELETE /agent-controller/threads/:id',
         'PATCH /agent-controller/threads/:id',
         'POST /agent-controller/stream',
@@ -48,7 +49,7 @@ describe('the route contract', () => {
         'GET /browser/screencast',
       ]),
     );
-    expect(all).toHaveLength(18);
+    expect(all).toHaveLength(19);
   });
 });
 
@@ -322,5 +323,44 @@ describe('controller routes validate input before touching the session', () => {
 
     expect(captured.status).toBe(400);
     expect(getSession).not.toHaveBeenCalled();
+  });
+});
+
+describe('/agent-controller/approval-info', () => {
+  // Mastra's built-in stream sends an approval with the tool's name and arguments only;
+  // the card's "Always allow" category and the host's preview come from here.
+  const route = (d = deps()) =>
+    find(createControllerRoutes(d), '/agent-controller/approval-info', 'POST').handler;
+  const controller = () =>
+    Promise.resolve({
+      getToolCategory: ({ toolName }: { toolName: string }) =>
+        toolName === 'getWeather' ? 'read' : null,
+    } as never);
+
+  it("answers the tool's category and the host's preview", async () => {
+    const approvalPreview = vi.fn(async () => ({ summary: 'Paris, today' }));
+    const { c, captured } = ctx({
+      body: { toolName: 'getWeather', args: { city: 'Paris' } },
+      resourceId: 'alice',
+    });
+    await route(deps({ getAgentController: controller, approvalPreview }))(c as never);
+    expect(captured.body).toEqual({ category: 'read', preview: { summary: 'Paris, today' } });
+    expect(approvalPreview).toHaveBeenCalledWith({
+      toolName: 'getWeather',
+      args: { city: 'Paris' },
+      resourceId: 'alice',
+    });
+  });
+
+  it('answers a null category and no preview when there is none', async () => {
+    const { c, captured } = ctx({ body: { toolName: 'deleteFile', args: {} } });
+    await route(deps({ getAgentController: controller }))(c as never);
+    expect(captured.body).toEqual({ category: null });
+  });
+
+  it('refuses a body without a tool name', async () => {
+    const { c, captured } = ctx({ body: {} });
+    await route()(c as never);
+    expect(captured.status).toBe(400);
   });
 });

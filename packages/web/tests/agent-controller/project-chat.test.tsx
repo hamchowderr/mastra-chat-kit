@@ -72,6 +72,7 @@ function setup() {
     },
     pending: {
       [WORK]: {
+        work: true,
         running: false,
         events: [
           {
@@ -128,11 +129,11 @@ describe('ProjectChat', () => {
     expect(screen.getByRole('button', { name: 'Close thread' })).toHaveFocus();
     fireEvent.click(await screen.findByRole('button', { name: /^Approve$/ }));
 
-    await waitFor(() => expect(api.sent('/api/agent-controller/approve')).toHaveLength(1));
-    expect(api.sent('/api/agent-controller/approve')[0]?.body).toEqual({
-      decision: 'approve',
+    // A work thread runs on its own Session, so the decision goes there.
+    await waitFor(() => expect(api.sent(`me::work:${WORK}/tool-approval`)).toHaveLength(1));
+    expect(api.sent(`me::work:${WORK}/tool-approval`)[0]?.body).toMatchObject({
       toolCallId: 'gate-1',
-      threadId: WORK,
+      approved: true,
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Close thread' }));
@@ -257,7 +258,7 @@ describe('ProjectChat', () => {
     const api = setup();
     renderChat({
       composerMenu: <span>Connectors</span>,
-      turnExtra: () => ({ appsOff: ['gmail'], text: 'not this' }),
+      turnExtra: () => ({ connectorsOff: ['gmail'], timeZone: 'Not/AZone' }),
     });
     const chat = await screen.findByRole('region', { name: 'Chat: Main' });
     await within(chat).findByText('I started a thread for it.');
@@ -266,12 +267,15 @@ describe('ProjectChat', () => {
       target: { value: 'Draft a reply' },
     });
     fireEvent.click(within(chat).getByRole('button', { name: 'Submit' }));
-    await waitFor(() => expect(api.sent('/api/agent-controller/stream')).toHaveLength(1));
-    // The host's field rides along; it can't replace the kit's own.
-    expect(api.sent('/api/agent-controller/stream')[0]?.body).toMatchObject({
-      text: 'Draft a reply',
-      appsOff: ['gmail'],
+    await waitFor(() => expect(api.sent('me/messages')).toHaveLength(1));
+    // The host's field rides along in the turn's request context; it can't replace the
+    // kit's own (the browser's time zone).
+    const body = api.sent('me/messages')[0]?.body;
+    expect(body).toMatchObject({
+      message: 'Draft a reply',
+      requestContext: { connectorsOff: ['gmail'] },
     });
+    expect((body?.requestContext as { timeZone?: string }).timeZone).not.toBe('Not/AZone');
   });
 
   it("shows the host's tabs after Threads, and hides and shows the panel", async () => {
@@ -371,9 +375,9 @@ describe('threadIdFromHref', () => {
     expect(within(card).queryByRole('button', { name: 'Start Oslo weather' })).toBeNull();
 
     fireEvent.click(within(card).getByRole('button', { name: 'Start 2 threads' }));
-    await waitFor(() => expect(api.sent('/api/agent-controller/stream')).toHaveLength(1));
-    expect(api.sent('/api/agent-controller/stream')[0]?.body).toMatchObject({
-      text: 'Start the suggested threads "Spring plan", "Summer plan".',
+    await waitFor(() => expect(api.sent('me/messages')).toHaveLength(1));
+    expect(api.sent('me/messages')[0]?.body).toMatchObject({
+      message: 'Start the suggested threads "Spring plan", "Summer plan".',
     });
   });
 

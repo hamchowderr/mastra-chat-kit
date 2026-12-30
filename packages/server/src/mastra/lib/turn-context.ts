@@ -2,47 +2,43 @@
  * # Turn context: what the agent must know on every turn
  *
  * The model has no clock. Without being told, "Friday", "tomorrow" or "next week" resolve
- * against its training data. This module tells it today's date, weekday and time in the
- * user's time zone, fresh on every model step (so resumed runs and long tool loops see
- * the current time too).
+ * against its training data. This module keeps every agent told the current time, and
+ * holds the per-turn context a project adds of its own.
  *
- * - The browser sends its IANA time zone with each turn (`timeZone` on the stream and
- *   answer bodies). The route puts it on the request context under `TIME_ZONE_KEY`.
- * - Without one (a scheduled run, an old client, an unknown zone) it falls back to
- *   `DEFAULT_TIMEZONE`, then UTC.
- * - The text goes in as extra system messages AFTER the agent's instructions, never
- *   inside them, so the long instruction prefix stays the same from turn to turn and
- *   prompt caching keeps working.
- *
- * It is built from sections (`turnContextSections`, below). Today's date is the first; a
- * project adds its own, for example a business profile or a voice guide, by appending
- * to that list. The chat agent and every subagent read the same list.
+ * - **The chat agent** uses Mastra's `TimeSignalProvider` (`timeSignals`): a
+ *   `<current-time>` state signal, read at every model step, persisted in the thread and
+ *   appended to (never rewritten), so the conversation prefix stays cacheable. It needs
+ *   Memory, which the chat agent has. Its fixed zone is UTC; the user's own zone comes
+ *   from their message, where `UserTimeZoneProcessor` stamps it.
+ * - **The browser's zone** travels in the turn's request context (`TIME_ZONE_KEY`, put
+ *   there by the web client and checked by routes/controller-guard.ts). Without one (a
+ *   scheduled run, an old client, an unknown zone) the turn uses `DEFAULT_TIMEZONE`,
+ *   then UTC. `UserTimeZoneProcessor` copies it onto the user's message as
+ *   `metadata.timeZone`, which the provider reads.
+ * - **Subagents** run without Memory, so a state signal can't be tracked there. They get
+ *   `todaySection` from `TurnContextProcessor` instead (subagent `inputProcessors`).
+ * - **A project's own context** (a business profile, a voice guide) goes in
+ *   `turnContextSections`; `TurnContextProcessor` adds it after the instructions on every
+ *   step, for the chat agent and every subagent.
  *
  * ## Prompt caching
  *
- * Anthropic caches the prompt up to each `cache_control` breakpoint it is sent (the AI
- * SDK's `providerOptions.anthropic.cacheControl`; other providers ignore it). The prompt
- * runs tools, then system, then messages, so with `promptCache` on:
- *
- * 1. the last system message before the turn context (the instructions) gets a
- *    breakpoint, which caches the tool schemas and the instructions;
- * 2. sections marked with `stableSection` (text that changes rarely, such as a business
- *    profile) go next, in their own system message with a second breakpoint, so editing
- *    them re-writes only that part of the cache;
- * 3. the other sections (today's date and hour) go last, with none.
- *
- * The chat agent adds a third on the conversation tail (agents/chat.ts). Anthropic allows
- * four per request and caches nothing shorter than the model's minimum (4096 tokens for
- * Claude Haiku 4.5 and Opus 4.5, 1024 for Sonnet 4.5). A cache write costs 1.25x the
- * input price and a read 0.1x, so one read pays for the write.
- *
- * Subagents get the same messages through `withTurnContext` (a subagent definition takes
- * no processors, but its instructions can be dynamic).
+ * With `PROMPT_CACHE`, `promptCacheProcessors` adds Mastra's `AnthropicCacheProcessor`
+ * last: it places Anthropic's `cache_control` marks on the prompt the other processors
+ * built (after the system messages, on the conversation tail, around Observational
+ * Memory's context), at most four. Other providers are left alone. A cache write costs
+ * 1.25x the input price and a read 0.1x, so one read pays for the write.
  */
 import type { AgentControllerSubagent } from '@mastra/core/agent-controller';
-import type { CoreMessage, CoreSystemMessage } from '@mastra/core/llm';
-import type { ProcessInputStepArgs, Processor } from '@mastra/core/processors';
+import type { CoreSystemMessage } from '@mastra/core/llm';
+import {
+  AnthropicCacheProcessor,
+  type ProcessInputArgs,
+  type ProcessInputStepArgs,
+  type Processor,
+} from '@mastra/core/processors';
 import type { RequestContext } from '@mastra/core/request-context';
+import { TimeSignalProvider } from '@mastra/core/signals';
 import { env } from '../../lib/env';
 import { isTimeZone, TIME_ZONE_KEY } from './time-zone';
 
@@ -55,30 +51,63 @@ export function resolveTimeZone(requestContext?: Pick<RequestContext, 'get'>): s
   return isTimeZone(env.DEFAULT_TIMEZONE) ? env.DEFAULT_TIMEZONE : 'UTC';
 }
 
+/**
+ * The chat agent's clock: one `<current-time>` line in UTC plus one in the zone on the
+ * user's latest message. Hourly, so a long tool loop adds at most one short update an
+ * hour. One instance serves every thread.
+ */
+export function timeSignals(): TimeSignalProvider {
+  return new TimeSignalProvider({
+    timeZones: ['UTC'],
+    interval: 'hour',
+    messageTimeZones: { max: 1 },
+  });
+}
+
+/** What the chat agent's instructions say about the clock `timeSignals` keeps. */
+export const CURRENT_TIME_INSTRUCTIONS = [
+  "The latest <current-time> (or <current-time-update>) tells you the date and time. Its UTC line is for reference; when another zone is listed, it is the user's zone, so use it.",
+  'Resolve relative dates ("today", "tomorrow", "Friday", "next week") from that date, in that zone. A weekday on its own means its next date. Write dates as YYYY-MM-DD.',
+].join('\n');
+
+/** True for a message a person wrote (a user message, or a user signal). */
+function isUserMessage(message: ProcessInputArgs['messages'][number]): boolean {
+  if (message.role === 'user') return true;
+  const signal = (message.content?.metadata as { signal?: { type?: unknown } } | undefined)?.signal;
+  return (
+    (message.role as string) === 'signal' &&
+    (signal?.type === 'user' || signal?.type === 'user-message')
+  );
+}
+
+/**
+ * Puts the turn's zone on the user's newest message as `metadata.timeZone`, where
+ * `TimeSignalProvider` reads it (Mastra's built-in message route takes no `attributes`).
+ * The edit is in place, so it is saved with the message and later turns see it too.
+ * A message that already names a zone keeps it.
+ */
+export class UserTimeZoneProcessor implements Processor<'user-time-zone'> {
+  readonly id = 'user-time-zone' as const;
+
+  processInput({ messages, messageList, requestContext }: ProcessInputArgs) {
+    const message = [...messages].reverse().find(isUserMessage);
+    if (message) {
+      const metadata = (message.content.metadata ?? {}) as Record<string, unknown>;
+      if (typeof metadata.timeZone !== 'string' || !metadata.timeZone) {
+        message.content.metadata = { ...metadata, timeZone: resolveTimeZone(requestContext) };
+      }
+    }
+    return messageList;
+  }
+}
+
 /** What a section gets: the turn's request context and the moment the step runs. */
 export type TurnContextArgs = { requestContext?: Pick<RequestContext, 'get'>; now: Date };
 
-/**
- * One part of the turn context. Return nothing to leave it out for this turn. A `stable`
- * one (see `stableSection`) goes before the others, behind its own cache breakpoint.
- */
-export type TurnContextSection = ((
+/** One part of the turn context. Return nothing to leave it out for this turn. */
+export type TurnContextSection = (
   args: TurnContextArgs,
-) => string | undefined | Promise<string | undefined>) & { readonly stable?: boolean };
-
-/**
- * A section whose text changes rarely (a business profile, a voice guide), so it is
- * cached apart from the date. Its text must stay byte-for-byte the same until it really
- * changes, or every turn re-writes the cache.
- */
-export function stableSection(section: TurnContextSection): TurnContextSection {
-  return Object.assign((args: TurnContextArgs) => section(args), { stable: true });
-}
-
-/** Anthropic's cache breakpoint, as AI SDK provider options. Other providers ignore it. */
-export const CACHE_BREAKPOINT = {
-  anthropic: { cacheControl: { type: 'ephemeral' } },
-} as const;
+) => string | undefined | Promise<string | undefined>;
 
 /** Calendar parts of `date` in `timeZone`. */
 function partsIn(date: Date, timeZone: string) {
@@ -89,7 +118,6 @@ function partsIn(date: Date, timeZone: string) {
     day: '2-digit',
     weekday: 'long',
     hour: '2-digit',
-    minute: '2-digit',
     hourCycle: 'h23',
     timeZoneName: 'longOffset',
   }).formatToParts(date);
@@ -104,8 +132,8 @@ function partsIn(date: Date, timeZone: string) {
 }
 
 /**
- * Today's date, weekday and time in the user's zone, plus the dates of the next seven
- * days by weekday, so "Friday" or "next Tuesday" is a lookup, not arithmetic.
+ * Today's date, weekday and hour in the user's zone, plus the dates of the next seven
+ * days by weekday. For agents without Memory (subagents), where `timeSignals` can't run.
  */
 export const todaySection: TurnContextSection = ({ requestContext, now }) => {
   const timeZone = resolveTimeZone(requestContext);
@@ -117,9 +145,7 @@ export const todaySection: TurnContextSection = ({ requestContext, now }) => {
     const weekday = d.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
     return `${weekday} ${d.toISOString().slice(0, 10)}`;
   });
-  // The hour, not the minute: this text sits ahead of the conversation, and a change to it
-  // makes Anthropic write the whole conversation into its cache again. A clock that moved
-  // every minute did that on nearly every turn.
+  // The hour, not the minute, so the text changes (and the cache after it) once an hour.
   const hh = (h: number) => `${String(h % 24).padStart(2, '0')}:00`;
   return [
     `Current date and time: ${today.weekday} ${today.iso}, between ${hh(today.hour)} and ${hh(today.hour + 1)} (${timeZone}, ${today.offset}).`,
@@ -129,13 +155,15 @@ export const todaySection: TurnContextSection = ({ requestContext, now }) => {
 };
 
 /**
- * The sections every turn carries, in order. Append a project's own here (each returns
- * its text, or nothing to skip a turn); wrap one that changes rarely in `stableSection`.
+ * A project's own per-turn context, in order, for the chat agent and every subagent.
+ * Empty by default: append a section here (each returns its text, or nothing to skip a
+ * turn). Keep its text byte-for-byte the same until it really changes, so the prompt
+ * cache after it holds.
  */
-export const turnContextSections: TurnContextSection[] = [todaySection];
+export const turnContextSections: TurnContextSection[] = [];
 
 /** The non-empty texts of these sections, joined, or undefined when there are none. */
-async function joinSections(
+export async function joinSections(
   sections: readonly TurnContextSection[],
   args: TurnContextArgs,
 ): Promise<string | undefined> {
@@ -144,68 +172,9 @@ async function joinSections(
   return body || undefined;
 }
 
-/** The turn context in two parts: the stable sections, and the others. */
-export async function turnContextParts(
-  sections: readonly TurnContextSection[],
-  args: TurnContextArgs,
-): Promise<{ stable?: string; volatile?: string }> {
-  const [stable, volatile] = await Promise.all([
-    joinSections(
-      sections.filter((s) => s.stable),
-      args,
-    ),
-    joinSections(
-      sections.filter((s) => !s.stable),
-      args,
-    ),
-  ]);
-  return { stable, volatile };
-}
-
-/** `message` with Anthropic's cache breakpoint added to its provider options. */
-function withBreakpoint<M extends CoreMessage>(message: M): M {
-  const options = message.providerOptions;
-  return {
-    ...message,
-    providerOptions: {
-      ...options,
-      anthropic: { ...options?.anthropic, ...CACHE_BREAKPOINT.anthropic },
-    },
-  };
-}
-
 /**
- * `prefix` followed by the turn context. With `promptCache`, the prefix's last message
- * and the stable sections each end on a cache breakpoint and the other sections follow
- * in a message of their own; without it, the turn context is one message.
- */
-async function withTurnContextMessages<M extends CoreMessage>(
-  prefix: readonly M[],
-  sections: readonly TurnContextSection[],
-  args: TurnContextArgs,
-  promptCache: boolean,
-): Promise<(M | CoreSystemMessage)[]> {
-  const { stable, volatile } = await turnContextParts(sections, args);
-  // A later step in the same run is handed the system messages this one returned, so drop
-  // the turn context added before. Without this, each step added another date message, the
-  // previous one became "the last message" and got a breakpoint too, and by the fourth step
-  // Anthropic refused the call (it allows four breakpoints).
-  const own = prefix.filter((message) => !isTurnContext(message));
-  if (!promptCache) {
-    const content = [stable, volatile].filter(Boolean).join('\n\n');
-    return content ? [...own, turnContextMessage(content)] : [...own];
-  }
-  const last = own.length - 1;
-  return [
-    ...own.map((message, i) => (i === last ? withBreakpoint(message) : message)),
-    ...(stable ? [withBreakpoint(turnContextMessage(stable))] : []),
-    ...(volatile ? [turnContextMessage(volatile)] : []),
-  ];
-}
-
-/**
- * Marks the messages this file adds, in their provider options, so a later step can find
- * and replace them. Model providers read only their own key there, so none of them sees it.
+ * Marks the message this file adds, in its provider options, so a later step can find
+ * and replace it. Model providers read only their own key there, so none of them sees it.
  */
 const TURN_CONTEXT_KEY = 'turnContext';
 
@@ -213,69 +182,66 @@ function turnContextMessage(content: string): CoreSystemMessage {
   return { role: 'system', content, providerOptions: { [TURN_CONTEXT_KEY]: { added: true } } };
 }
 
-function isTurnContext(message: CoreMessage): boolean {
-  return message.role === 'system' && !!message.providerOptions?.[TURN_CONTEXT_KEY];
+function isTurnContext(message: { role: string; providerOptions?: object }): boolean {
+  return (
+    message.role === 'system' &&
+    !!(message.providerOptions as Record<string, unknown> | undefined)?.[TURN_CONTEXT_KEY]
+  );
 }
 
 /**
- * Adds the turn context after the agent's own system messages, on every model step,
- * with the cache breakpoints above. Each step replaces the turn context the step before
- * it added, so nothing is duplicated.
+ * Adds the turn context after the agent's own system messages, on every model step. A
+ * later step is handed the system messages this one returned, so it replaces the turn
+ * context the step before it added instead of adding another.
  */
 export class TurnContextProcessor implements Processor<'turn-context'> {
   readonly id = 'turn-context' as const;
-  private readonly sections: readonly TurnContextSection[];
+  private readonly sections: () => readonly TurnContextSection[];
   private readonly now: () => Date;
-  private readonly promptCache: boolean;
 
   constructor({
-    sections = turnContextSections,
+    sections = () => turnContextSections,
     now = () => new Date(),
-    promptCache = env.PROMPT_CACHE,
   }: {
-    sections?: readonly TurnContextSection[];
+    /** The sections, read on every step (default: `turnContextSections`). */
+    sections?: () => readonly TurnContextSection[];
     now?: () => Date;
-    /** Add Anthropic cache breakpoints (default: PROMPT_CACHE). */
-    promptCache?: boolean;
   } = {}) {
     this.sections = sections;
     this.now = now;
-    this.promptCache = promptCache;
   }
 
   async processInputStep({ systemMessages, requestContext }: ProcessInputStepArgs) {
-    return {
-      systemMessages: await withTurnContextMessages(
-        systemMessages,
-        this.sections,
-        { requestContext, now: this.now() },
-        this.promptCache,
-      ),
-    };
+    const own = systemMessages.filter((message) => !isTurnContext(message));
+    const content = await joinSections(this.sections(), { requestContext, now: this.now() });
+    return { systemMessages: content ? [...own, turnContextMessage(content)] : own };
   }
 }
 
 /**
- * A subagent definition whose instructions carry the same turn context, after its own
- * instructions, with the same cache breakpoints. Subagents run with a copy of the
- * parent's request context, so they see the user's time zone. Forked subagents run as
- * the parent agent and get the processor.
+ * Mastra's Anthropic prompt-cache marks, to run LAST among an agent's input processors,
+ * or nothing when prompt caching is off. Five-minute marks, as Anthropic's default.
+ */
+export function promptCacheProcessors(on: boolean = env.PROMPT_CACHE): AnthropicCacheProcessor[] {
+  return on ? [new AnthropicCacheProcessor({ ttl: '5m' })] : [];
+}
+
+/**
+ * A subagent definition with today's date and the project's sections after its own
+ * instructions, and the cache marks. Subagents run with a copy of the parent's request
+ * context, so they see the user's zone. A forked subagent runs as the chat agent, with
+ * its processors, and ignores these.
  */
 export function withTurnContext(
   definition: AgentControllerSubagent,
-  sections: readonly TurnContextSection[] = turnContextSections,
   { promptCache = env.PROMPT_CACHE }: { promptCache?: boolean } = {},
 ): AgentControllerSubagent {
-  const { instructions } = definition;
-  if (typeof instructions !== 'string') return definition;
   return {
     ...definition,
-    instructions: async ({ requestContext }) =>
-      withTurnContextMessages(
-        [{ role: 'system' as const, content: instructions }],
-        sections,
-        { requestContext, now: new Date() },
-        promptCache,
-      ),
+    inputProcessors: [
+      ...(definition.inputProcessors ?? []),
+      new TurnContextProcessor({ sections: () => [todaySection, ...turnContextSections] }),
+      ...promptCacheProcessors(promptCache),
+    ],
   };
 }

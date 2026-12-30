@@ -27,6 +27,11 @@ export type ChatSwitcherProps = ChatOptions & {
   workbenchTabs?: readonly WorkbenchTab[];
   /** Called when the agent finishes a tool call (e.g. refresh the host page after a write). */
   onToolEnd?: (tool: AgentControllerToolEnd) => void;
+  /**
+   * Start with the conversation rail collapsed (from md up; below md the list is always
+   * a sheet that starts closed). The floating toggle brings it back. Default `false`.
+   */
+  defaultSidebarCollapsed?: boolean;
 };
 
 /**
@@ -43,9 +48,10 @@ export function ChatSwitcher({
   className,
   workbenchTabs = WORKBENCH_TABS,
   onToolEnd,
+  defaultSidebarCollapsed = false,
   ...options
 }: ChatSwitcherProps = {}) {
-  const [leftCollapsed, setLeftCollapsed] = useState(false);
+  const [leftCollapsed, setLeftCollapsed] = useState(defaultSidebarCollapsed);
   // Workbench starts CLOSED so the default view is a clean chat, not an IDE.
   const [rightCollapsed, setRightCollapsed] = useState(true);
   // Phones: the conversations list opens over the chat as a sheet, closed by default.

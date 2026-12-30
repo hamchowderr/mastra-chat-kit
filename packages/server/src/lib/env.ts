@@ -77,6 +77,18 @@ const envSchema = z
     // browser each have a switch. WORKSPACE_BROWSER=false turns the browser off whatever
     // BROWSER_PROVIDER says.
     WORKSPACE_SANDBOX: boolish.default(true),
+    // Where the shell runs (lib/workspace.ts). `local`: LocalSandbox, on this server, in
+    // WORKSPACE_ROOT. `vercel`: a Vercel Sandbox MicroVM (@mastra/vercel), for a deployed
+    // server that should not run the agent's commands on itself. It authenticates with
+    // VERCEL_OIDC_TOKEN (set for you on Vercel), or VERCEL_TOKEN + VERCEL_TEAM_ID +
+    // VERCEL_PROJECT_ID together. The `viewer` browser needs `local`.
+    WORKSPACE_SANDBOX_PROVIDER: z.enum(['local', 'vercel']).default('local'),
+    VERCEL_OIDC_TOKEN: z.string().optional(),
+    VERCEL_TOKEN: z.string().optional(),
+    VERCEL_TEAM_ID: z.string().optional(),
+    VERCEL_PROJECT_ID: z.string().optional(),
+    // How long a Vercel Sandbox lives without a command before Vercel stops it.
+    VERCEL_SANDBOX_TIMEOUT_MS: z.coerce.number().int().min(60_000).default(600_000),
     WORKSPACE_BROWSER: boolish.default(true),
     // Which browser (lib/features.ts resolveBrowser). `viewer`: the local Chrome above,
     // which the agent drives with the browser CLI through the sandbox. `firecrawl`: hosted
@@ -108,9 +120,8 @@ const envSchema = z
       .string()
       .default('./knowledge')
       .transform((p) => packageRelative(p)),
-    // Anthropic prompt caching (lib/turn-context.ts): cache breakpoints after the tools and
-    // instructions, after the stable turn-context sections, and on the conversation tail.
-    // Other providers ignore the markers.
+    // Anthropic prompt caching: Mastra's AnthropicCacheProcessor marks the system prompt
+    // and the conversation tail (lib/turn-context.ts). Other providers are left alone.
     PROMPT_CACHE: boolish.default(true),
     // Work threads (lib/work-threads.ts): the chat agent's start_thread tool, which hands a
     // piece of work to a thread of its own that reports back to the chat.
@@ -135,7 +146,7 @@ const envSchema = z
     FIRECRAWL_BROWSER_TTL: z.coerce.number().int().min(30).max(3600).default(600),
     FIRECRAWL_BROWSER_IDLE_TTL: z.coerce.number().int().min(10).max(3600).default(300),
     // The time zone for a turn whose browser sent none (a scheduled run, an old client):
-    // an IANA name such as `America/New_York`. The agent reads today's date in it
+    // an IANA name such as `America/New_York`. The agent's clock shows the time in it
     // (src/mastra/lib/turn-context.ts). An unknown name falls back to UTC.
     DEFAULT_TIMEZONE: z.string().default('UTC'),
 

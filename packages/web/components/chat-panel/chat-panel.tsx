@@ -95,7 +95,7 @@ export function ChatPanel({
   approvalViews,
 }: ChatPanelProps) {
   const controller = useAgentControllerChat({ onToolEnd });
-  const { transcript, status, sendMessage, answerQuestion, pendingSuspension } = controller;
+  const { transcript, status, sendMessage, answerQuestion, pendingSuspension, stop } = controller;
   const { threads } = useThreads({ refreshSignal: controller.refreshSignal });
   // Archived chats stay out of the menu, as they do in the full shell's sidebar.
   const recent = threads.filter((t) => !t.archived);
@@ -238,6 +238,7 @@ export function ChatPanel({
         <div className="shrink-0 p-3 pt-1">
           <Composer
             onSend={handleSend}
+            onStop={stop}
             status={busy ? 'streaming' : status === 'error' ? 'error' : 'ready'}
             models={false}
             webSearch={false}

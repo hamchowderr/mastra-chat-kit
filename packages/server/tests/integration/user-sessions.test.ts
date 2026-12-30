@@ -43,3 +43,20 @@ describe('a Session per user (AIMock)', () => {
     expect(bobIds).not.toContain(aliceThread);
   });
 });
+
+describe('every Session the controller creates', () => {
+  // Mastra's built-in POST /sessions calls createSession directly, never getChatSession,
+  // so the grants must come from the controller itself (onSessionCreated).
+  it('runs the auto-allowed tools without asking, and still asks for the rest', async () => {
+    const controller = createChatAgentController({ browser: null });
+    await controller.init();
+    const session = await controller.createSession({ resourceId: `grants-${randomUUID()}` });
+    try {
+      expect(session.resolveToolApproval('task_write')).toBe('allow');
+      expect(session.resolveToolApproval('ask_user')).toBe('allow');
+      expect(session.resolveToolApproval('mastra_workspace_execute_command')).not.toBe('allow');
+    } finally {
+      await controller.destroy();
+    }
+  });
+});

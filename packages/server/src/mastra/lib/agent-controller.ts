@@ -76,15 +76,15 @@ export const CHAT_RESOURCE_ID = 'chat-kit-user';
  * Knowledge's read tools while Knowledge is on.
  */
 export function chatSubagents(f: ChatFeatures): AgentControllerSubagent[] {
-  // Each gets today's date after its own instructions, and the same cache breakpoints, as
-  // the chat agent does.
+  // Each gets today's date after its own instructions (subagents have no Memory, so no
+  // time signal), and the same cache marks as the chat agent.
   return [
     ...(f.subagents.code ? [codeSubagent] : []),
     ...(f.subagents.research ? [researchSubagentFor(f)] : []),
     ...(f.subagents.writer ? [writerSubagent] : []),
     ...(f.subagents.review ? [reviewerSubagent] : []),
     ...(f.subagents.data ? [dataSubagent] : []),
-  ].map((subagent) => withTurnContext(subagent, undefined, { promptCache: f.promptCache }));
+  ].map((subagent) => withTurnContext(subagent, { promptCache: f.promptCache }));
 }
 
 /**
@@ -149,12 +149,9 @@ export function createChatAgentController(opts?: {
     ? createWorkThreads({
         getController: async (): Promise<AgentController> => controller,
         storage,
-        // A thread's Session runs the same tools unasked as the user's (getChatSession).
-        openSession: async (c, input) => {
-          const session = await openWorkSession(c, input);
-          for (const tool of AUTO_ALLOWED_TOOLS) session.grantTool(tool);
-          return session;
-        },
+        // The controller's onSessionCreated (below) grants a thread's Session the same
+        // tools unasked as the user's.
+        openSession: openWorkSession,
       })
     : undefined;
   const controller: AgentController = new AgentController({
@@ -275,6 +272,16 @@ export function createChatAgentController(opts?: {
     workspace,
   });
   // Each run's hosted browser sessions close when the run ends.
+  // Every Session runs the read-only and bookkeeping tools without an approval card
+  // (tool-categories.ts), however it was created: Mastra's built-in POST /sessions,
+  // getChatSession, or a work thread. Blocking, so the grants are in place before the
+  // session's first run.
+  controller.onSessionCreated(
+    (session) => {
+      for (const tool of AUTO_ALLOWED_TOOLS) session.grantTool(tool);
+    },
+    { blocking: true },
+  );
   if (firecrawlBrowser) firecrawlBrowserLib?.closeSessionsAtRunEnd(controller, firecrawlBrowser);
   if (workThreads) {
     workThreadsOf.set(controller, workThreads);
@@ -391,10 +398,6 @@ export { AUTO_ALLOWED_TOOLS };
 export async function getChatSession(resourceId: string = CHAT_RESOURCE_ID): Promise<Session> {
   const controller = await getChatAgentController();
   const existing = await controller.getSession(resourceId);
-  const session = existing ?? (await controller.createSession({ id: resourceId, resourceId }));
-  // In-memory + idempotent, so re-granting each call is free.
-  for (const tool of AUTO_ALLOWED_TOOLS) {
-    session.grantTool(tool);
-  }
-  return session;
+  // The controller's onSessionCreated listener grants AUTO_ALLOWED_TOOLS.
+  return existing ?? (await controller.createSession({ id: resourceId, resourceId }));
 }

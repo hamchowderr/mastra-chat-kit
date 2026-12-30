@@ -42,6 +42,19 @@ describe('ChatSwitcher — defaults', () => {
 });
 
 describe('ChatSwitcher — host options', () => {
+  it('can start with the conversation rail collapsed, and the toggle brings it back', () => {
+    renderShell({ defaultSidebarCollapsed: true });
+    const show = screen.getByLabelText('Show conversations');
+    expect(show.className).not.toContain('md:hidden');
+    fireEvent.click(show);
+    expect(screen.getByLabelText('Show conversations').className).toContain('md:hidden');
+  });
+
+  it('starts with the rail open by default', () => {
+    renderShell();
+    expect(screen.getByLabelText('Show conversations').className).toContain('md:hidden');
+  });
+
   it('sizes to the host layout with className', () => {
     const { container } = renderShell({ className: 'h-full' });
     const root = container.firstElementChild as HTMLElement;

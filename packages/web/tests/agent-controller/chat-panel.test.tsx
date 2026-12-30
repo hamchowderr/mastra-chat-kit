@@ -76,18 +76,16 @@ describe('ChatPanel', () => {
     expect(screen.getByRole('button', { name: 'Submit' })).toBeInTheDocument();
   });
 
-  it('sends a suggestion through the shared stream route', async () => {
+  it('sends a suggestion through the shared session', async () => {
+    const api = fakeController();
     render(
       <TooltipProvider>
         <ChatPanel suggestions={[{ label: 'Due this week', prompt: 'What is due?' }]} />
       </TooltipProvider>,
     );
     fireEvent.click(screen.getByText('Due this week'));
-    await waitFor(() =>
-      expect(calls.some((c) => c.url === '/api/agent-controller/stream')).toBe(true),
-    );
-    const stream = calls.find((c) => c.url === '/api/agent-controller/stream');
-    expect(JSON.parse(stream?.body ?? '{}').text).toBe('What is due?');
+    await waitFor(() => expect(api.sent('me/messages')).toHaveLength(1));
+    expect(api.sent('me/messages')[0].body?.message).toBe('What is due?');
   });
 
   it('reads the conversation history from the shared threads route', async () => {
@@ -135,11 +133,11 @@ describe('ChatPanel — the parts that keep a run moving', () => {
     expect(await screen.findByText('Get weather?')).toBeInTheDocument();
     expect(screen.getByText('Always allow read tools')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
-    await waitFor(() => expect(api.sent('/api/agent-controller/approve')).toHaveLength(1));
+    await waitFor(() => expect(api.sent('me/tool-approval')).toHaveLength(1));
     // The decision names its gate: core answers only the toolCallId it is given.
-    expect(api.sent('/api/agent-controller/approve')[0].body).toEqual({
-      decision: 'approve',
+    expect(api.sent('me/tool-approval')[0].body).toMatchObject({
       toolCallId: 'c1',
+      approved: true,
     });
   });
 
@@ -154,18 +152,16 @@ describe('ChatPanel — the parts that keep a run moving', () => {
           category: null,
         },
       ],
-      approve: () =>
-        Response.json(
-          { error: 'approval not accepted: stale_tool_call', reason: 'stale_tool_call' },
-          { status: 409 },
-        ),
+      approve: () => Response.json({ ok: false, reason: 'stale_tool_call' }),
     });
     renderPanel();
     fireEvent.click(screen.getByText('Weather'));
     expect(await screen.findByText('Get weather?')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
     await waitFor(() => expect(screen.queryByText('Get weather?')).not.toBeInTheDocument());
-    expect(await screen.findByText(/approval not accepted: stale_tool_call/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/That approval is no longer waiting for an answer/),
+    ).toBeInTheDocument();
   });
 
   it('shows a card per parallel gate and answers each by its own toolCallId', async () => {
@@ -187,9 +183,9 @@ describe('ChatPanel — the parts that keep a run moving', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(screen.queryByText('Get weather?')).not.toBeInTheDocument());
 
-    expect(api.sent('/api/agent-controller/approve').map((c) => c.body)).toEqual([
-      { decision: 'decline', toolCallId: 'c2' },
-      { decision: 'approve', toolCallId: 'c1' },
+    expect(api.sent('me/tool-approval').map((c) => c.body)).toMatchObject([
+      { toolCallId: 'c2', approved: false },
+      { toolCallId: 'c1', approved: true },
     ]);
   });
 
@@ -201,12 +197,7 @@ describe('ChatPanel — the parts that keep a run moving', () => {
       ],
       // Core takes the first answer; the gate is gone for any second one.
       approve: () => {
-        if (answered) {
-          return Response.json(
-            { error: 'approval not accepted: not_pending', reason: 'not_pending' },
-            { status: 409 },
-          );
-        }
+        if (answered) return Response.json({ ok: false, reason: 'not_pending' });
         answered = true;
         return Response.json({ ok: true });
       },
@@ -217,8 +208,8 @@ describe('ChatPanel — the parts that keep a run moving', () => {
     fireEvent.click(approve);
     fireEvent.click(approve);
     await waitFor(() => expect(screen.queryByText('Get weather?')).not.toBeInTheDocument());
-    expect(api.sent('/api/agent-controller/approve')).toHaveLength(1);
-    expect(screen.queryByText(/not_pending/)).not.toBeInTheDocument();
+    expect(api.sent('me/tool-approval')).toHaveLength(1);
+    expect(screen.queryByText(/no longer waiting/)).not.toBeInTheDocument();
   });
 
   it('an app link in a reply calls onNavigate (a phone sheet closes); a site link opens a tab', async () => {
@@ -297,43 +288,31 @@ describe('ChatPanel — the parts that keep a run moving', () => {
     fireEvent.click(screen.getByText('Weather'));
     expect(await screen.findByText('Which city?')).toBeInTheDocument();
     fireEvent.click(screen.getByText('Lyon'));
-    await waitFor(() => expect(api.sent('/api/agent-controller/answer')).toHaveLength(1));
-    expect(api.sent('/api/agent-controller/answer')[0].body).toEqual({
-      answer: 'Lyon',
+    await waitFor(() => expect(api.sent('me/tool-suspension')).toHaveLength(1));
+    expect(api.sent('me/tool-suspension')[0].body).toEqual({
       toolCallId: 'q1',
-      timeZone: expect.any(String),
+      resumeData: 'Lyon',
+      requestContext: { timeZone: expect.any(String) },
     });
   });
 
   it("shows the server's reason when it refuses a message", async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url: string) =>
-        url === '/api/agent-controller/stream'
-          ? Response.json({ error: 'url must be a base64 data: URL' }, { status: 400 })
-          : Response.json({ threads: [] }),
-      ),
-    );
+    fakeController({
+      send: () => Response.json({ error: 'data must be base64' }, { status: 400 }),
+    });
     renderPanel();
     fireEvent.click(screen.getByText('Weather'));
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'AgentController error: url must be a base64 data: URL',
+      'AgentController error: data must be base64',
     );
   });
 
   it('shows a failed turn as an error', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url: string) =>
-        url === '/api/agent-controller/stream'
-          ? new Response('nope', { status: 502 })
-          : Response.json({ threads: [] }),
-      ),
-    );
+    fakeController({ send: () => new Response('nope', { status: 502 }) });
     renderPanel();
     fireEvent.click(screen.getByText('Weather'));
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'AgentController error: controller stream failed: 502',
+      'AgentController error: request failed: 502',
     );
   });
 });

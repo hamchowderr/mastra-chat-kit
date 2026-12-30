@@ -1,6 +1,17 @@
 'use client';
 
+import type { AgentControllerSubscription } from '@mastra/client-js';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  type AgentControllerSession,
+  controllerSession,
+  failureReason,
+  notTakenReason,
+  SELF_SESSION,
+  toMessageFile,
+  turnContext,
+  workSession,
+} from './controller-session';
 import {
   type AgentControllerGoal,
   type AgentControllerSchedule,
@@ -15,77 +26,19 @@ export type AgentControllerStatus = 'ready' | 'streaming' | 'error';
 
 type ControllerEvent = { type: string; [k: string]: unknown };
 
-/**
- * Why the server refused a request: its own `{ error }` message when it sent one (a 400
- * says what was wrong with the message, a 413 that it was too large), otherwise the
- * status. A proxy's HTML error page is not shown.
- */
-async function refusalReason(res: Response): Promise<string> {
-  const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
-  if (typeof body?.error === 'string' && body.error) return body.error;
-  return `controller stream failed: ${res.status}`;
-}
-
-/**
- * Read a `data:`-framed SSE response of AgentControllerEvents to the end, handing
- * each parsed event to `onEvent`. Shared by a new message (/stream) and an ask_user
- * answer (/answer), which both stream a run back the same way.
- */
-async function readEventStream(res: Response, onEvent: (event: ControllerEvent) => void) {
-  if (!res.ok || !res.body) {
-    throw new Error(await refusalReason(res));
-  }
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-  let chunk = await reader.read();
-  while (!chunk.done) {
-    buffer += decoder.decode(chunk.value, { stream: true });
-    const frames = buffer.split('\n\n');
-    buffer = frames.pop() ?? '';
-    for (const frame of frames) {
-      const dataLine = frame.split('\n').find((l) => l.startsWith('data:'));
-      const json = dataLine?.slice(5).trim();
-      if (!json) {
-        continue;
-      }
-      let event: ControllerEvent;
-      try {
-        event = JSON.parse(json);
-      } catch {
-        continue; // A malformed frame is skipped, not fatal.
-      }
-      onEvent(event);
-    }
-    chunk = await reader.read();
-  }
-}
-
-/**
- * Starts tracking a new turn in `running`. A turn it replaces is left to finish on its own
- * (its stream is not cut: that would abort the run the new turn may be resuming), and only
- * the turn tracked now updates the chat.
- */
-function startRun(running: { current: AbortController | null }): AbortController {
-  const run = new AbortController();
-  running.current = run;
-  return run;
-}
-
 /** A tool call the agent finished: which tool, and whether it reported an error. */
 export type AgentControllerToolEnd = { toolName: string; toolCallId: string; isError: boolean };
 
 export type UseAgentControllerChatOptions = {
-  /** The stream route. Default `/api/agent-controller/stream`. */
-  endpoint?: string;
   /**
    * Called each time a tool call finishes, in a new turn or a resumed one. A host uses it
    * to react to what the agent changed, e.g. refresh its own page after a write.
    */
   onToolEnd?: (tool: AgentControllerToolEnd) => void;
   /**
-   * Host fields sent with every turn and every answer, read at send time (the connectors
-   * turned off for this chat, say). The kit's own fields win over them.
+   * Host fields read at send time and carried in every turn's and answer's request
+   * context. The server accepts `webSearch`, `timeZone` and `connectorsOff`; the kit's
+   * own values win over them.
    */
   extra?: (() => Record<string, unknown> | undefined) | undefined;
 };
@@ -103,17 +56,35 @@ export function browserTimeZone(): string | undefined {
 }
 
 /**
- * The Agent Controller transport, mirroring `useChat`'s shape (`{ messages,
- * sendMessage, status }`) but speaking the AgentController SSE protocol instead of the
- * AI SDK UIMessage stream. POSTs `{ text, threadId }` to the proxy, parses the
- * `data:`-framed SSE, and folds each AgentControllerEvent into a transcript.
+ * The user's own Session, created once per page (get-or-create on the server, so a
+ * reload resumes it). The goal and memory panels read it before any turn.
  */
-export function useAgentControllerChat(options: string | UseAgentControllerChatOptions = {}) {
-  const {
-    endpoint = '/api/agent-controller/stream',
-    onToolEnd,
-    extra,
-  } = typeof options === 'string' ? { endpoint: options } : options;
+let ownSession: Promise<unknown> | null = null;
+function startOwnSession(): Promise<unknown> {
+  const started =
+    ownSession ??
+    controllerSession(SELF_SESSION)
+      .create()
+      .catch((err: unknown) => {
+        ownSession = null;
+        throw err;
+      });
+  ownSession = started;
+  return started;
+}
+
+/**
+ * The Agent Controller transport, mirroring `useChat`'s shape (`{ messages,
+ * sendMessage, status }`), over Mastra's built-in AgentController routes and
+ * @mastra/client-js (./controller-session).
+ *
+ * A view listens to its Session only while a turn it started (or a thread it opened)
+ * is running: `subscribe()` before the message goes, `unsubscribe()` when the run ends.
+ * Two views on one page (ProjectChat's main chat and its thread pane) then never fold
+ * each other's events.
+ */
+export function useAgentControllerChat(options: UseAgentControllerChatOptions = {}) {
+  const { onToolEnd, extra } = options;
   // The latest callbacks, so a host passing inline functions doesn't restart anything.
   const onToolEndRef = useRef(onToolEnd);
   onToolEndRef.current = onToolEnd;
@@ -122,49 +93,77 @@ export function useAgentControllerChat(options: string | UseAgentControllerChatO
   // tool_end carries only the call id; tool_start names the tool.
   const toolNames = useRef(new Map<string, string>());
   const [transcript, setTranscript] = useState<AgentControllerTranscript>(emptyTranscript);
+  const transcriptRef = useRef(transcript);
+  transcriptRef.current = transcript;
+  // True while a send is on its way (large attachments can take a while), so a second
+  // click or Enter can't post the same message twice.
+  const sendingRef = useRef(false);
   const [status, setStatus] = useState<AgentControllerStatus>('ready');
   // Recurring schedules the agent has set up (fetched, not folded from events —
   // schedule CRUD goes through the start/stop_schedule tools, so the panel refetches
   // when a run settles). Read-only in the UI.
   const [schedules, setSchedules] = useState<AgentControllerSchedule[]>([]);
+  // The conversation shown, and whether it is a work thread (its own Session).
   const threadRef = useRef<string | null>(null);
+  const workRef = useRef(false);
+  // The thread the user's Session is bound to, as far as this view knows.
+  const boundRef = useRef<string | null>(null);
   // Counts openThread calls (and resets), so a slow open never lands over a newer one.
   const openSeq = useRef(0);
   // Bumps whenever a turn completes so the conversation sidebar refetches (a new
   // thread appears / an existing one re-sorts to the top).
   const [refreshSignal, setRefreshSignal] = useState(0);
-  // The turn streaming now, so Stop can cut it: closing the stream aborts the run upstream.
-  const running = useRef<AbortController | null>(null);
+  // The live event subscription, while a run this view follows is going.
+  const subscription = useRef<{ key: string; sub: AgentControllerSubscription } | null>(null);
+
+  /** The Session this view drives now. */
+  const sessionKey = useCallback(
+    () => (workRef.current && threadRef.current ? workSession(threadRef.current) : SELF_SESSION),
+    [],
+  );
+
+  // The host's fields, then the kit's own over them (the zone is always the browser's).
+  const turnFields = useCallback(
+    () => turnContext({ ...extraRef.current?.(), timeZone: browserTimeZone() }),
+    [],
+  );
+
+  const unsubscribe = useCallback(() => {
+    subscription.current?.sub.unsubscribe();
+    subscription.current = null;
+  }, []);
+
+  // A view going away stops listening.
+  useEffect(() => unsubscribe, [unsubscribe]);
 
   // Load any objective already set on the session's active thread (durable across a
   // reload within the server's lifetime). Live updates then arrive as `goal_evaluation`
-  // over the SSE and fold onto this via the reducer.
+  // events and fold onto this via the reducer.
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch('/api/agent-controller/goal', { cache: 'no-store' });
-        const data = (await res.json()) as {
-          objective?: {
-            objective?: string;
-            maxRuns?: number;
-            runsUsed?: number;
-            status?: AgentControllerGoal['status'];
-          } | null;
-        };
-        if (cancelled || !data.objective?.objective) return;
-        const o = data.objective;
+        await startOwnSession();
+        const goal = (await controllerSession(SELF_SESSION).getGoal()) as
+          | {
+              objective?: string;
+              maxRuns?: number;
+              runsUsed?: number;
+              status?: AgentControllerGoal['status'];
+            }
+          | undefined;
+        if (cancelled || !goal?.objective) return;
         setTranscript((s) => ({
           ...s,
           goal: s.goal ?? {
-            objective: o.objective as string,
-            maxRuns: o.maxRuns,
-            iteration: o.runsUsed,
-            status: o.status,
+            objective: goal.objective as string,
+            maxRuns: goal.maxRuns,
+            iteration: goal.runsUsed,
+            status: goal.status,
           },
         }));
       } catch {
-        // No goal surfaced if the server is unreachable — the card just stays hidden.
+        // No session yet, or the server is unreachable: the goal card stays hidden.
       }
     })();
     return () => {
@@ -178,15 +177,20 @@ export function useAgentControllerChat(options: string | UseAgentControllerChatO
   // state — the live token windows still fill in from `om_status` on the next run.
   const refreshMemory = useCallback(async () => {
     try {
-      const res = await fetch('/api/agent-controller/om', { cache: 'no-store' });
-      const data = (await res.json()) as { observations?: string | null };
-      if (!data.observations) return;
+      await startOwnSession();
+      const record = (await controllerSession(SELF_SESSION).getOMRecord()) as
+        | { activeObservations?: string | null }
+        | undefined;
+      // Resource scope wraps each fact in a `<thread id="…">` attribution: show plain text.
+      const observations =
+        record?.activeObservations?.replace(/<\/?thread[^>]*>/g, '').trim() || null;
+      if (!observations) return;
       setTranscript((s) => ({
         ...s,
         memory: {
           status: s.memory?.status ?? null,
           activity: s.memory?.activity ?? [],
-          observations: s.memory?.observations ?? data.observations ?? null,
+          observations: s.memory?.observations ?? observations,
         },
       }));
     } catch {
@@ -216,20 +220,111 @@ export function useAgentControllerChat(options: string | UseAgentControllerChatO
     refreshSchedules();
   }, []);
 
-  /** Fold one event into the transcript, and tell the host when a tool call finishes. */
-  const onEvent = useCallback((event: ControllerEvent) => {
-    const id = typeof event.toolCallId === 'string' ? event.toolCallId : '';
-    if (event.type === 'tool_start' && id && typeof event.toolName === 'string') {
-      toolNames.current.set(id, event.toolName);
+  /**
+   * An approval card's tool category ("Always allow") and the host's preview, which the
+   * built-in stream doesn't carry. Folded in as a second `tool_approval_required`, which
+   * replaces the card in place; a card already answered is left alone.
+   */
+  const decorateApproval = useCallback(async (event: ControllerEvent) => {
+    try {
+      const res = await fetch('/api/agent-controller/approval-info', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ toolName: event.toolName, args: event.args }),
+      });
+      if (!res.ok) return;
+      const info = (await res.json()) as { category?: string | null; preview?: unknown };
+      setTranscript((s) =>
+        s.pendingApprovals.some((a) => a.toolCallId === event.toolCallId)
+          ? reduceAgentControllerEvent(s, { ...event, ...info } as ControllerEvent)
+          : s,
+      );
+    } catch {
+      // The card shows the arguments alone.
     }
-    if (event.type === 'tool_end' && id) {
-      const toolName =
-        (typeof event.toolName === 'string' && event.toolName) || toolNames.current.get(id) || '';
-      toolNames.current.delete(id);
-      onToolEndRef.current?.({ toolName, toolCallId: id, isError: event.isError === true });
-    }
-    setTranscript((s) => reduceAgentControllerEvent(s, event));
   }, []);
+
+  /** A run this view followed is over: settle the chat and refresh what it may have changed. */
+  const settle = useCallback(() => {
+    unsubscribe();
+    setStatus('ready');
+    setTranscript((s) => reduceAgentControllerEvent(s, { type: '__done__' }));
+    // A completed turn may have created a new thread (or bumped an existing one) — nudge
+    // the sidebar to refetch. The turn may also have created or paused a schedule.
+    setRefreshSignal((n) => n + 1);
+    refreshSchedules();
+  }, [unsubscribe, refreshSchedules]);
+
+  /** Fold one event into the transcript, and tell the host when a tool call finishes. */
+  const onEvent = useCallback(
+    (event: ControllerEvent) => {
+      const id = typeof event.toolCallId === 'string' ? event.toolCallId : '';
+      if (event.type === 'tool_start' && id && typeof event.toolName === 'string') {
+        toolNames.current.set(id, event.toolName);
+      }
+      if (event.type === 'tool_end' && id) {
+        const toolName =
+          (typeof event.toolName === 'string' && event.toolName) || toolNames.current.get(id) || '';
+        toolNames.current.delete(id);
+        onToolEndRef.current?.({ toolName, toolCallId: id, isError: event.isError === true });
+      }
+      setTranscript((s) => reduceAgentControllerEvent(s, event));
+      if (event.type === 'tool_approval_required') void decorateApproval(event);
+      if (event.type === 'error') {
+        const message = (event.error as { message?: unknown } | undefined)?.message ?? event.error;
+        setTranscript((s) => ({ ...s, error: typeof message === 'string' ? message : 'error' }));
+      }
+      // The run ended, or parked on a question (which ends it too).
+      if (event.type === 'agent_end') settle();
+    },
+    [decorateApproval, settle],
+  );
+
+  /**
+   * Listen to the Session `key` until the run ends. Resolves once the stream is open, so a
+   * message sent after it can't race its own first events.
+   */
+  const listen = useCallback(
+    async (key: string, session: AgentControllerSession) => {
+      if (subscription.current?.key === key) return;
+      unsubscribe();
+      const sub = await session.subscribe({
+        displayState: false,
+        reconnect: true,
+        onEvent: (event: unknown) => onEvent(event as ControllerEvent),
+        onError: (err: unknown) => {
+          if (subscription.current?.sub !== sub) return;
+          subscription.current = null;
+          setTranscript((s) => ({ ...s, error: failureReason(err) }));
+          setStatus('error');
+        },
+      });
+      subscription.current = { key, sub };
+    },
+    [onEvent, unsubscribe],
+  );
+
+  /**
+   * The Session for the conversation shown, created (the user's own) or reopened (a work
+   * thread's, which the server opens through /threads/:id/pending) as needed.
+   */
+  const openSession = useCallback(async (): Promise<AgentControllerSession> => {
+    const key = sessionKey();
+    const session = controllerSession(key);
+    if (key === SELF_SESSION) {
+      const created = await session.create();
+      boundRef.current = created.threadId ?? null;
+    } else if (threadRef.current) {
+      // A work thread's Session is released while idle; this reopens it.
+      await fetch(
+        `/api/agent-controller/threads/${encodeURIComponent(threadRef.current)}/pending`,
+        {
+          cache: 'no-store',
+        },
+      );
+    }
+    return session;
+  }, [sessionKey]);
 
   /**
    * Send a message. Resolves once the server has answered: `true` when it accepted the
@@ -242,98 +337,89 @@ export function useAgentControllerChat(options: string | UseAgentControllerChatO
       opts?: {
         model?: string;
         webSearch?: boolean;
-        /** Controller mode for this turn ('plan' | 'chat'); the server switches if it differs. */
+        /** Controller mode for this turn ('plan' | 'chat'); switched when it differs. */
         mode?: string;
         files?: Array<{ url: string; mediaType: string; filename?: string }>;
-        /** Host fields for the server (see ProjectChat's `turnExtra`); the kit's own win. */
+        /** Host fields for this turn's request context (see `extra`); the kit's own win. */
         extra?: Record<string, unknown>;
       },
     ): Promise<boolean> => {
       if (!text.trim() && !opts?.files?.length) {
         return false;
       }
+      if (sendingRef.current) return false;
+      sendingRef.current = true;
+      // A question card the user left unanswered: Mastra parks its run until it is
+      // answered or aborted, and a new message doesn't release it, so abort it first
+      // (that settles it as declined) and drop the card.
+      const unanswered = transcriptRef.current.pendingSuspension;
       // NOTE: no optimistic user message — the AgentController echoes the user turn as its
       // own `message_start`/`message_end` (role=user) at the start of the run. Adding
       // our own would render the user's message twice (different ids → both kept).
       setTranscript((s) => ({ ...s, error: null, done: false }));
       setStatus('streaming');
-      const run = startRun(running);
-
-      const fail = (err: unknown) => {
-        // Stopped, or replaced by a newer turn: that one owns the chat now.
-        if (running.current !== run) return;
-        setTranscript((s) => ({
-          ...s,
-          error: err instanceof Error ? err.message : String(err),
-        }));
-        setStatus('error');
-      };
-
-      let res: Response;
       try {
-        res = await fetch(endpoint, {
-          method: 'POST',
-          signal: run.signal,
-          headers: { 'content-type': 'application/json' },
-          // The composer's model / web-search / attachment selections ride along so
-          // the controller honors them: the run switches model via `session.model.switch`,
-          // web search flows through the request context, and files pass to sendMessage.
-          body: JSON.stringify({
-            ...extraRef.current?.(),
-            ...opts?.extra,
-            text,
-            threadId: threadRef.current,
-            model: opts?.model,
-            webSearch: opts?.webSearch,
-            mode: opts?.mode,
-            files: opts?.files,
-            timeZone: browserTimeZone(),
-          }),
-        });
-      } catch (err) {
-        // Stopped before the server answered: nothing was refused, so the text isn't handed back.
-        if (run.signal.aborted) return true;
-        fail(err);
-        return false;
-      }
-      // Refused (a bad message, too large, signed out …): say why, and tell the caller,
-      // so the composer can keep what was typed and attached.
-      if (!res.ok) {
-        fail(new Error(await refusalReason(res)));
-        return false;
-      }
-
-      // Accepted. The turn streams on; the caller does not wait for it to finish.
-      void readEventStream(res, (event) => {
-        if (event.type === '__thread__' && typeof event.threadId === 'string') {
-          threadRef.current = event.threadId;
+        const session = await openSession();
+        const key = sessionKey();
+        if (key === SELF_SESSION) {
+          // Continue the conversation shown, or start a new one.
+          if (!threadRef.current) {
+            threadRef.current = (await session.createThread()).id;
+          } else if (boundRef.current !== threadRef.current) {
+            await session.switchThread(threadRef.current);
+          }
+          boundRef.current = threadRef.current;
+          // A work thread keeps the mode it was started in (server lib/work-threads.ts).
+          if (opts?.mode) await session.switchMode(opts.mode).catch(() => undefined);
         }
-        onEvent(event);
-      }).then(() => {
-        if (running.current !== run) return;
-        setStatus('ready');
-        // A completed turn may have created a new thread (or bumped an existing
-        // one) — nudge the sidebar to refetch.
-        setRefreshSignal((n) => n + 1);
-        // The turn may also have created or paused a schedule — refresh the panel.
-        refreshSchedules();
-      }, fail);
-      return true;
+        setTranscript((s) =>
+          reduceAgentControllerEvent(s, { type: '__thread__', threadId: threadRef.current }),
+        );
+        // An id the server doesn't list is refused there and the turn runs on the current model.
+        if (opts?.model) await session.switchModel(opts.model).catch(() => undefined);
+        if (unanswered) {
+          await session.abort().catch(() => undefined);
+          setTranscript((s) => ({ ...s, pendingSuspension: null }));
+        }
+        await listen(key, session);
+        await session.sendMessage(
+          {
+            content: text,
+            ...(opts?.files?.length ? { files: opts.files.map(toMessageFile) } : {}),
+          },
+          {
+            requestContext: turnContext({
+              ...extraRef.current?.(),
+              ...opts?.extra,
+              timeZone: browserTimeZone(),
+              ...(opts?.webSearch !== undefined ? { webSearch: opts.webSearch } : {}),
+            }),
+          },
+        );
+        return true;
+      } catch (err) {
+        // Refused (a bad message, too large, signed out …): say why, and tell the caller,
+        // so the composer can keep what was typed and attached.
+        unsubscribe();
+        setTranscript((s) => ({ ...s, error: failureReason(err) }));
+        setStatus('error');
+        return false;
+      } finally {
+        sendingRef.current = false;
+      }
     },
-    [endpoint, refreshSchedules, onEvent],
+    [listen, openSession, unsubscribe, sessionKey],
   );
 
   /**
-   * Resolve a parked tool-approval gate. The continuation events arrive on the
-   * still-open SSE from the original sendMessage, so this just fires the decision.
+   * Resolve a parked tool-approval gate. The run continues on the subscription that
+   * delivered the gate, so this just sends the decision.
    *
    * The gate is named by its `toolCallId` (the first pending approval's unless one is
-   * given; core parks one gate per tool call), because the server answers only the gate
-   * it names: an unnamed or stale answer resolves nothing. Resolves `true` when the server
-   * took the decision and `false` when there was nothing to answer or it refused, with the
-   * reason in `transcript.error`. Either way an answered gate's card goes: a taken one is
-   * done, and one the server no longer holds (409) can't be reached by any answer. A 409
-   * for a gate this client already answered (a double click) is not an error.
+   * given). Resolves `true` when the server took the decision and `false` when there was
+   * nothing to answer or it refused, with the reason in `transcript.error`. Either way an
+   * answered gate's card goes. A refusal for a gate this client already answered (a
+   * double click) is not an error.
    */
   const answeredApprovals = useRef(new Set<string>());
   const pendingApprovalId = transcript.pendingApproval?.toolCallId;
@@ -349,48 +435,38 @@ export function useAgentControllerChat(options: string | UseAgentControllerChatO
           ...approvalsState(s.pendingApprovals.filter((a) => a.toolCallId !== toolCallId)),
           ...(error !== undefined ? { error } : {}),
         }));
-      let res: Response;
       try {
-        res = await fetch('/api/agent-controller/approve', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          // The thread names which Session holds the gate (a work thread has its own).
-          body: JSON.stringify({
-            decision,
-            toolCallId,
-            ...(threadRef.current ? { threadId: threadRef.current } : {}),
-          }),
-        });
+        const session = controllerSession(sessionKey());
+        // An approval found on reload (a work thread's) is followed from here on.
+        await listen(sessionKey(), session);
+        const ack = (await session.approveTool(toolCallId, decision !== 'decline', {
+          ...(decision === 'always_allow_category' ? { alwaysAllowCategory: true } : {}),
+          requestContext: turnFields(),
+        })) as { ok: boolean; reason?: string };
+        if (ack.ok) {
+          answeredApprovals.current.add(toolCallId);
+          dropCard();
+          return true;
+        }
+        if (answeredApprovals.current.has(toolCallId)) dropCard();
+        else dropCard(notTakenReason(ack.reason));
+        return false;
       } catch (err) {
-        setTranscript((s) => ({ ...s, error: err instanceof Error ? err.message : String(err) }));
+        setTranscript((s) => ({ ...s, error: failureReason(err) }));
         return false;
       }
-      if (res.ok) {
-        answeredApprovals.current.add(toolCallId);
-        dropCard();
-        return true;
-      }
-      const reason = await refusalReason(res);
-      if (res.status !== 409) {
-        setTranscript((s) => ({ ...s, error: reason }));
-      } else if (answeredApprovals.current.has(toolCallId)) {
-        dropCard();
-      } else {
-        dropCard(reason);
-      }
-      return false;
     },
-    [pendingApprovalId],
+    [pendingApprovalId, listen, sessionKey, turnFields],
   );
 
   /**
-   * Resume a parked suspension and stream the resumed run. A suspending tool ENDS the
-   * run, so the original /stream response has already closed; the resumed run streams
-   * back on this /answer response instead (mastra-chat-kit-ymk). The pending prompt is
-   * cleared optimistically so it closes at once.
+   * Resume a parked suspension. A suspending tool ENDS the run, so the view stopped
+   * listening; it listens again before the answer goes and follows the resumed run.
+   * The pending prompt is cleared optimistically so it closes at once.
    */
   const resume = useCallback(
-    async (body: Record<string, unknown>) => {
+    async (toolCallId: string | undefined, resumeData: unknown) => {
+      if (!toolCallId) return;
       setTranscript((s) => ({
         ...s,
         pendingSuspension: null,
@@ -399,35 +475,20 @@ export function useAgentControllerChat(options: string | UseAgentControllerChatO
         done: false,
       }));
       setStatus('streaming');
-      const run = startRun(running);
       try {
-        const res = await fetch('/api/agent-controller/answer', {
-          method: 'POST',
-          signal: run.signal,
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            // A resumed run carries the host's fields too, so an answer can't undo them.
-            ...extraRef.current?.(),
-            ...body,
-            ...(threadRef.current ? { threadId: threadRef.current } : {}),
-            timeZone: browserTimeZone(),
-          }),
-        });
-        await readEventStream(res, onEvent);
-        if (running.current !== run) return;
-        setStatus('ready');
-        setRefreshSignal((n) => n + 1);
-        refreshSchedules();
+        const session = controllerSession(sessionKey());
+        await listen(sessionKey(), session);
+        const ack = (await session.respondToToolSuspension(toolCallId, resumeData, {
+          requestContext: turnFields(),
+        })) as { ok: boolean; reason?: string };
+        if (!ack.ok) throw new Error(notTakenReason(ack.reason ?? 'no_pending_suspension'));
       } catch (err) {
-        if (running.current !== run) return;
-        setTranscript((s) => ({
-          ...s,
-          error: err instanceof Error ? err.message : String(err),
-        }));
+        unsubscribe();
+        setTranscript((s) => ({ ...s, error: failureReason(err) }));
         setStatus('error');
       }
     },
-    [refreshSchedules, onEvent],
+    [listen, unsubscribe, turnFields, sessionKey],
   );
 
   /**
@@ -436,7 +497,7 @@ export function useAgentControllerChat(options: string | UseAgentControllerChatO
    */
   const answerQuestion = useCallback(
     (answer: string | string[], toolCallId?: string) =>
-      resume({ answer, ...(toolCallId ? { toolCallId } : {}) }),
+      resume(toolCallId ?? transcriptRef.current.pendingSuspension?.toolCallId, answer),
     [resume],
   );
 
@@ -447,11 +508,11 @@ export function useAgentControllerChat(options: string | UseAgentControllerChatO
    */
   const respondToPlan = useCallback(
     (action: 'approved' | 'rejected', feedback?: string) =>
-      resume({
-        plan: { action, ...(feedback ? { feedback } : {}) },
-        ...(transcript.pendingPlan ? { toolCallId: transcript.pendingPlan.toolCallId } : {}),
+      resume(transcriptRef.current.pendingPlan?.toolCallId, {
+        action,
+        ...(feedback ? { feedback } : {}),
       }),
-    [resume, transcript.pendingPlan],
+    [resume],
   );
 
   /** Clear the workbench Terminal scrollback (the shell buffer is cumulative). */
@@ -461,13 +522,12 @@ export function useAgentControllerChat(options: string | UseAgentControllerChatO
 
   /**
    * Load a past conversation into the view. Fetches its messages (text-only
-   * restore) and seeds a fresh transcript; follow-up turns continue this thread
-   * (threadRef) so the server switches to it and memory carries context.
+   * restore) and seeds a fresh transcript; follow-up turns continue this thread.
    *
    * A work thread (one the agent started with `start_thread`) can be running or parked
    * on an approval or a question while nobody watches it: what it waits on comes from
-   * `/threads/:id/pending` and folds in as the live events would. Resolves to whether its
-   * run is still going, so a skin can poll until it stops.
+   * `/threads/:id/pending` and folds in as the live events would, and a running one is
+   * followed live. Resolves to whether its run is still going.
    */
   const openThread = useCallback(
     async (threadId: string): Promise<{ running: boolean; stale: boolean }> => {
@@ -475,14 +535,21 @@ export function useAgentControllerChat(options: string | UseAgentControllerChatO
       // Only the latest open applies: an earlier one that resolves late is dropped.
       const seq = ++openSeq.current;
       const stale = () => seq !== openSeq.current;
+      unsubscribe();
       let running = false;
       try {
         const [res, pending] = await Promise.all([
           fetch(`/api/agent-controller/threads/${id}/messages`, { cache: 'no-store' }),
           fetch(`/api/agent-controller/threads/${id}/pending`, { cache: 'no-store' }).then(
             async (r) =>
-              r.ok ? ((await r.json()) as { running?: boolean; events?: ControllerEvent[] }) : {},
-            () => ({}) as { running?: boolean; events?: ControllerEvent[] },
+              r.ok
+                ? ((await r.json()) as {
+                    work?: boolean;
+                    running?: boolean;
+                    events?: ControllerEvent[];
+                  })
+                : {},
+            () => ({}) as { work?: boolean; running?: boolean; events?: ControllerEvent[] },
           ),
         ]);
         const data = (await res.json()) as {
@@ -495,7 +562,8 @@ export function useAgentControllerChat(options: string | UseAgentControllerChatO
         if (stale()) return { running: false, stale: true };
         running = pending.running === true;
         threadRef.current = threadId;
-        setStatus('ready');
+        workRef.current = pending.work === true;
+        setStatus(running ? 'streaming' : 'ready');
         setTranscript(
           reduceAgentControllerEvents(
             {
@@ -506,54 +574,55 @@ export function useAgentControllerChat(options: string | UseAgentControllerChatO
             pending.events ?? [],
           ),
         );
+        // A run going now streams in live from here.
+        if (running) {
+          const key = sessionKey();
+          await listen(key, controllerSession(key)).catch(() => setStatus('ready'));
+        }
       } catch {
         if (stale()) return { running: false, stale: true };
         threadRef.current = threadId;
+        workRef.current = false;
         setTranscript({ ...emptyTranscript(), threadId });
       }
       // Re-hydrate the learned OM facts (resource-scoped) onto the fresh transcript.
       refreshMemory();
       return { running, stale: false };
     },
-    [refreshMemory],
+    [refreshMemory, listen, unsubscribe, sessionKey],
   );
 
-  /** Clear the transcript and start a brand-new conversation (server mints a thread). */
+  /** Clear the transcript and start a brand-new conversation (the next send makes a thread). */
   const reset = useCallback(() => {
     openSeq.current++;
+    unsubscribe();
     threadRef.current = null;
+    workRef.current = false;
     setStatus('ready');
     setTranscript(emptyTranscript());
     // OM facts are resource-scoped, so they still apply in a brand-new chat.
     refreshMemory();
-  }, [refreshMemory]);
+  }, [refreshMemory, unsubscribe]);
 
   /**
-   * Stops the turn streaming now. The server is told to abort the run (its `/abort` route, as a
-   * host's proxy may not pass a closed stream on), and the stream is closed; what the run had
-   * already said and done stays. The chat settles as at a turn's normal end: approval cards and
-   * running tools go. A no-op when nothing is streaming here.
+   * Stops the turn streaming now: the server aborts the run, and the view stops
+   * listening; what the run had already said and done stays. The chat settles as at a
+   * turn's normal end: approval cards and running tools go. A no-op when nothing is
+   * streaming here.
    */
   const stop = useCallback(() => {
-    const run = running.current;
-    if (!run) return;
-    running.current = null;
-    void fetch('/api/agent-controller/abort', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(threadRef.current ? { threadId: threadRef.current } : {}),
-    }).catch(() => undefined);
-    run.abort();
-    setStatus('ready');
-    setTranscript((s) => reduceAgentControllerEvent(s, { type: '__done__' }));
-    setRefreshSignal((n) => n + 1);
-  }, []);
+    if (!subscription.current) return;
+    void controllerSession(sessionKey())
+      .abort()
+      .catch(() => undefined);
+    settle();
+  }, [settle, sessionKey]);
 
   /** Clear the active thread's objective (the agent stops goal-driven looping). */
   const clearGoal = useCallback(async () => {
     setTranscript((s) => ({ ...s, goal: null }));
     try {
-      await fetch('/api/agent-controller/goal', { method: 'DELETE' });
+      await controllerSession(SELF_SESSION).clearGoal();
     } catch {
       // The optimistic clear stands even if the server call fails.
     }

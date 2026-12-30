@@ -304,7 +304,8 @@ export const createControllerRoutes = (deps: ChatServerDeps) => [
       const threadId = c.req.param('id');
       const target = await sessionForThread(deps, resourceIdOf(c), threadId);
       if (!target) return c.json({ error: 'not found' }, 404);
-      if (!target.work) return c.json({ running: false, events: [] });
+      // `work` tells the browser which Session to drive: `me::work:<threadId>` or `me`.
+      if (!target.work) return c.json({ work: false, running: false, events: [] });
       const state = target.session.displayState.get();
       const decorate = approvalDecorator(deps, deps.getAgentController, resourceIdOf(c));
       const events: unknown[] = [];
@@ -328,7 +329,30 @@ export const createControllerRoutes = (deps: ChatServerDeps) => [
           suspendPayload: s.suspendPayload,
         });
       }
-      return c.json({ running: state.isRunning, events });
+      return c.json({ work: true, running: state.isRunning, events });
+    },
+  }),
+
+  // What an approval card shows beyond the event Mastra's built-in stream sends: the
+  // tool's category (for "Always allow") and the host's preview (approvalDecorator).
+  // Body: { toolName, args }. Answers { category, preview? }.
+  registerApiRoute('/agent-controller/approval-info', {
+    method: 'POST',
+    handler: async (c) => {
+      const body = (await c.req.json().catch(() => null)) as {
+        toolName?: unknown;
+        args?: unknown;
+      } | null;
+      if (typeof body?.toolName !== 'string' || !body.toolName) {
+        return c.json({ error: 'toolName is required' }, 400);
+      }
+      const decorate = approvalDecorator(deps, deps.getAgentController, resourceIdOf(c));
+      const { category, preview } = await decorate({
+        type: 'tool_approval_required',
+        toolName: body.toolName,
+        args: body.args,
+      });
+      return c.json({ category: category ?? null, ...(preview !== undefined ? { preview } : {}) });
     },
   }),
 

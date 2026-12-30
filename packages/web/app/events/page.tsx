@@ -17,7 +17,7 @@ import { cn } from '@/lib/utils';
 type Filter = 'all' | 'consumed' | 'dropped';
 
 /**
- * /events — the in-product map of the Agent Controller event stream. Every one of the 50
+ * /events — the in-product map of the Agent Controller event stream. Every one of the 54
  * `AgentControllerEvent` types the controller emits over `POST /agent-controller/stream`, whether
  * this kit's reducer consumes it today, and the AI Element (or surface) it drives. Where a
  * prompt can trigger an event, it ships a copy button so you can paste it into the chat and

@@ -35,19 +35,17 @@ describe('ChatPanel — Plan', () => {
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByText('Go'));
-    await waitFor(() => expect(api.sent('/api/agent-controller/stream')).toHaveLength(1));
-    expect(api.sent('/api/agent-controller/stream')[0].body).toMatchObject({
-      text: 'Plan the launch',
-      mode: 'plan',
-    });
+    await waitFor(() => expect(api.sent('me/messages')).toHaveLength(1));
+    expect(api.sent('me/mode').map((c) => c.body)).toEqual([{ modeId: 'plan' }]);
+    expect(api.sent('me/messages')[0].body).toMatchObject({ message: 'Plan the launch' });
   });
 
   it("sends 'chat' while the toggle is off", async () => {
     const api = fakeController();
     renderPanel();
     fireEvent.click(screen.getByText('Go'));
-    await waitFor(() => expect(api.sent('/api/agent-controller/stream')).toHaveLength(1));
-    expect(api.sent('/api/agent-controller/stream')[0].body?.mode).toBe('chat');
+    await waitFor(() => expect(api.sent('me/messages')).toHaveLength(1));
+    expect(api.sent('me/mode').map((c) => c.body)).toEqual([{ modeId: 'chat' }]);
   });
 
   it('can be hidden, and then a turn names no mode', async () => {
@@ -55,8 +53,8 @@ describe('ChatPanel — Plan', () => {
     renderPanel({ plan: false });
     expect(screen.queryByRole('button', { name: /^Plan$/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByText('Go'));
-    await waitFor(() => expect(api.sent('/api/agent-controller/stream')).toHaveLength(1));
-    expect(api.sent('/api/agent-controller/stream')[0].body).not.toHaveProperty('mode');
+    await waitFor(() => expect(api.sent('me/messages')).toHaveLength(1));
+    expect(api.sent('me/mode')).toHaveLength(0);
   });
 
   it('approves the submitted plan, and the switch back to Chat turns the toggle off', async () => {
@@ -83,11 +81,11 @@ describe('ChatPanel — Plan', () => {
     expect(await screen.findByText('Launch plan')).toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: /Approve plan/ }));
 
-    await waitFor(() => expect(api.sent('/api/agent-controller/answer')).toHaveLength(1));
-    expect(api.sent('/api/agent-controller/answer')[0].body).toEqual({
-      plan: { action: 'approved' },
+    await waitFor(() => expect(api.sent('me/tool-suspension')).toHaveLength(1));
+    expect(api.sent('me/tool-suspension')[0].body).toEqual({
       toolCallId: 'p1',
-      timeZone: expect.any(String),
+      resumeData: { action: 'approved' },
+      requestContext: { timeZone: expect.any(String) },
     });
     expect(await screen.findByText(/switched to Chat mode/)).toBeInTheDocument();
     await waitFor(() => expect(toggle).toHaveAttribute('aria-pressed', 'false'));

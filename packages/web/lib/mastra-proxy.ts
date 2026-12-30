@@ -50,26 +50,31 @@ export function signServerToken(secret: string, sub: string, now = Date.now()): 
 /** The single-user id the server uses when no user is configured. */
 export const SHARED_USER = 'chat-kit-user';
 
-/**
- * The headers that identify a request to the Mastra server, or a 401 Response when a
- * user hook is configured and nobody is signed in.
- */
-export async function serverHeaders(request: Request): Promise<Headers | Response> {
-  const headers = new Headers();
+/** The user a request is for, or a 401 Response when a user hook is set and nobody is signed in. */
+export async function requestUser(request: Request): Promise<string | Response> {
   const { getUserId } = proxyConfig();
-  let user = SHARED_USER;
-  if (getUserId) {
-    const id = await getUserId(request);
-    if (!id) {
-      return Response.json({ error: 'not signed in' }, { status: 401 });
-    }
-    user = id;
-  }
+  if (!getUserId) return SHARED_USER;
+  const id = await getUserId(request);
+  return id ? id : Response.json({ error: 'not signed in' }, { status: 401 });
+}
+
+/** The headers that identify `user` to the Mastra server. */
+export function userHeaders(user: string): Headers {
+  const headers = new Headers();
   const secret = process.env.MASTRA_JWT_SECRET;
   if (secret) {
     headers.set('authorization', `Bearer ${signServerToken(secret, user)}`);
   }
   return headers;
+}
+
+/**
+ * The headers that identify a request to the Mastra server, or a 401 Response when a
+ * user hook is configured and nobody is signed in.
+ */
+export async function serverHeaders(request: Request): Promise<Headers | Response> {
+  const user = await requestUser(request);
+  return user instanceof Response ? user : userHeaders(user);
 }
 
 /**
