@@ -502,7 +502,8 @@ const PROJECT_FILES = [
 const MONITOR_FILES = [
   'components/monitor/agent-monitor.tsx',
   'components/monitor/agent-avatar.tsx',
-  'components/monitor/tool-mark.tsx',
+  'components/monitor/status-marks.tsx',
+  'components/monitor/tool-picture.tsx',
 ];
 {
   const c = classify(MONITOR_FILES);

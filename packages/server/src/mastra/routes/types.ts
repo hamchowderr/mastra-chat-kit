@@ -154,6 +154,8 @@ export type ChatServerDeps = {
     getTracker: () => Promise<Pick<AgentStatusTracker, 'list' | 'onChange'> | undefined>;
     /** The one shared user's resource id, for a request without a signed-in user. */
     defaultResourceId: string;
+    /** The system commands run on, so the monitor can show its logo. */
+    commandSystem?: 'windows' | 'macos' | 'linux';
     /** Heartbeat interval for the feed; 15 s by default. */
     heartbeatMs?: number;
   };

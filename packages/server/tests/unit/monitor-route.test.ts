@@ -100,7 +100,12 @@ describe('/agent-controller/monitor', () => {
     const route = find(
       createMonitorRoutes(
         deps({
-          monitor: { getTracker: async () => tracker, defaultResourceId: 'shared', heartbeatMs: 5 },
+          monitor: {
+            getTracker: async () => tracker,
+            defaultResourceId: 'shared',
+            heartbeatMs: 5,
+            commandSystem: 'linux',
+          },
         }),
       ),
       '/agent-controller/monitor',
@@ -111,6 +116,7 @@ describe('/agent-controller/monitor', () => {
     const reader = (res.body as ReadableStream<Uint8Array>).getReader();
     const text = await readUntil(reader, 2);
     expect(text).toContain('"heartbeatMs":5');
+    expect(text).toContain('"system":"linux"');
     expect(text).toMatch(/event: heartbeat\ndata: /);
     abort.abort();
   });

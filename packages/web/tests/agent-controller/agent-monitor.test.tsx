@@ -249,7 +249,7 @@ describe('tool marks', () => {
   it('draws built-in tools, known platforms and the wrench for anything else', () => {
     expect(toolMark('firecrawl_search')).toMatchObject({ kind: 'icon', icon: 'globe' });
     expect(toolMark('knowledge_activity')).toMatchObject({ kind: 'icon', icon: 'brain' });
-    expect(toolMark('browser_click')).toMatchObject({ kind: 'icon', icon: 'browser' });
+    expect(toolMark('browser_click')).toMatchObject({ kind: 'icon', icon: 'cursor' });
     expect(toolMark('GITHUB_CREATE_ISSUE')).toEqual({
       kind: 'logo',
       slug: 'github',
@@ -309,7 +309,7 @@ describe('<AgentMonitor>', () => {
     expect(
       within(cards[0] as HTMLElement).getByRole('img', { name: 'Waiting on you' }),
     ).toBeInTheDocument();
-    expect(screen.getByText('Searching the web')).toBeInTheDocument();
+    expect(screen.getByText('· Searching the web')).toBeInTheDocument();
 
     // Every button names its agent.
     await act(async () => {
@@ -387,9 +387,10 @@ describe('<AgentMonitor>', () => {
         ],
       });
     });
-    expect(container.querySelector('[class*="animate-[spin_8s"]')).not.toBeNull();
+    expect(container.querySelector('[data-moving] .aa-line')).not.toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Pause motion' }));
-    expect(container.querySelector('[class*="animate-[spin_8s"]')).toBeNull();
+    expect(container.querySelector('.aa-line')).not.toBeNull();
+    expect(container.querySelector('[data-moving]')).toBeNull();
     await act(async () => {
       source.emit(
         'status',

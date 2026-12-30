@@ -52,7 +52,11 @@ export const createMonitorRoutes = (deps: ChatServerDeps) => {
               write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 
             const heartbeatMs = monitor.heartbeatMs ?? DEFAULT_HEARTBEAT_MS;
-            send('snapshot', { records: tracker.list(resourceId), heartbeatMs });
+            send('snapshot', {
+              records: tracker.list(resourceId),
+              heartbeatMs,
+              system: monitor.commandSystem,
+            });
             const stopChanges = tracker.onChange((record: AgentStatusRecord) => {
               // Another user's thread never reaches this stream.
               if (record.resourceId === resourceId) send('status', record);

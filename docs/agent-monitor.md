@@ -20,10 +20,39 @@ One row per agent, ordered by what needs the user first:
 | 7 | Queued | A work thread waiting for a free slot |
 | 8–10 | Stopped, Done, Sleeping | At rest |
 
-Each agent has its own bloub shape and color (`@meowsora/bloub-react`, chosen
+Each agent has its own bloub shape and color (shapes from `@meowsora/bloub-core`, chosen
 2026-12-30), so the writer, researcher, coder, reviewer and data agents can be told
 apart without reading. The status is always on screen, never only on hover. Buttons
 appear only on rows that need the user.
+
+## How the avatar says it
+
+Eyes and one bubble at the lower right change with the status. No two statuses share a
+mark, so none depends on its color.
+
+| Status | Bubble | Eyes |
+| --- | --- | --- |
+| Queued | Clock, in the body's color | Plain, dimmed body |
+| Working | None, a line runs around the body | Plain, reading |
+| Working, using a tool | The tool's color picture or logo on white | Plain, reading |
+| Working, with a helper | A small second agent | Plain, reading |
+| Paused | Lilac, two bars | Half open |
+| Gone quiet | Orange, hourglass | Small dots |
+| Waiting on you | Yellow, question mark | Wide |
+| Done | Green, check | Happy |
+| Failed | Red, exclamation mark | Crossed |
+| Stopped | Light grey, stop square | Flat, dimmed body |
+| Sleeping | Blue, Zs | Closed, dimmed body |
+| No signal | Light grey, crossed-out signal | Plain, in an empty outline |
+
+- A command shows the Windows, Apple or Linux logo of the system it runs on, which the
+  feed's snapshot states (`system`, server `lib/workspace.ts` `commandSystem`). An unknown
+  system, an unknown tool or a logo that fails to load shows the wrench.
+- Motion is calm: the line takes 8 seconds a turn, reading eyes move every 2.6 seconds, an
+  agent that waits on you sways about once a second. Pause motion and the system's
+  reduced-motion setting stop all of it.
+- Bodies, dimmed ones included, and bubbles keep at least 3:1 with the page in both themes
+  (`tests/agent-controller/agent-avatar.test.tsx`).
 
 ## Where the status comes from
 
@@ -147,7 +176,7 @@ products got wrong.
 | --- | --- |
 | Can't tell who needs me | Needs you sorts first, with a bar, its own sway and label, the count in the header and tab title, and Approve on the row |
 | Waiting since when | Every row shows how long it has been in its status |
-| Character says nothing | The bloub reflects status (working ring, waiting sway, paused still), and the text label always sits beside it |
+| Character says nothing | Each status has its own eyes and mark, and the text label always sits beside it |
 | Status lies | Status comes from Mastra's run outcomes; truth tests cover crash, restart, cut connection and silent commands; a dropped feed says No signal |
 | Can't recognize agents | Rows with a distinct shape and color per agent |
 

@@ -5,7 +5,7 @@
 // titles and queued work threads, turned into one card per agent. UI-free: a skin draws it.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { toolMark } from './tool-marks';
+import { type CommandSystem, toolMark } from './tool-marks';
 import { type ThreadItem, useThreads, type WorkThreadStatus } from './use-threads';
 
 /** One thread's status record, as the server sends it (server lib/agent-status.ts). */
@@ -320,6 +320,7 @@ export function useAgentMonitor(options: UseAgentMonitorOptions = {}) {
   const { url = '/api/agent-controller/monitor', quietMs, quietToolMs } = options;
   const [records, setRecords] = useState<Map<string, AgentStatusRecord>>(new Map());
   const [connected, setConnected] = useState(false);
+  const [system, setSystem] = useState<CommandSystem>();
   const [now, setNow] = useState(() => Date.now());
   const [refreshSignal, setRefreshSignal] = useState(0);
   const { threads } = useThreads({ refreshSignal });
@@ -369,9 +370,11 @@ export function useAgentMonitor(options: UseAgentMonitorOptions = {}) {
         const data = JSON.parse((e as MessageEvent).data) as {
           records?: AgentStatusRecord[];
           heartbeatMs?: number;
+          system?: CommandSystem;
         };
         if (data.heartbeatMs) limit = data.heartbeatMs * MISSED_HEARTBEATS;
         heard();
+        setSystem(data.system);
         setRecords(new Map((data.records ?? []).map((r) => [r.threadId, r])));
         setConnected(true);
       });
@@ -429,5 +432,5 @@ export function useAgentMonitor(options: UseAgentMonitorOptions = {}) {
 
   const refreshThreads = useCallback(() => setRefreshSignal((n) => n + 1), []);
 
-  return { cards, connected, announcement, now, refreshThreads, refreshSignal };
+  return { cards, connected, system, announcement, now, refreshThreads, refreshSignal };
 }
