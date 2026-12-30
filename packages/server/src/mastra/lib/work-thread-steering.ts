@@ -5,11 +5,18 @@
  * for threads it has not started: `suggest_threads` offers them on a card, and the person
  * picks which to start.
  *
- * Every tool works only on threads the calling chat started (same resource, same parent),
- * and only from that chat: a thread never steers another thread.
+ * Every tool works only on threads of the calling chat's own family (same resource, same main
+ * chat). From the main chat that is every thread it started. From inside a work thread it is
+ * the other threads that main chat started, so threads can hand each other what they need:
+ * Research passes its findings straight to Writer. A thread can list, read and message its
+ * siblings, but only the main chat starts threads or suggests them. Each message between
+ * threads counts a hop in the run's request context, and once threads have passed
+ * `maxThreadHops` (default `MAX_THREAD_HOPS`) in a row, with nothing from the person or the
+ * main chat in between, they can't send another, so two can't keep each other running.
  */
 
-import type { RequestContext } from '@mastra/core/request-context';
+import type { MessageAuthor } from '@mastra/core/agent';
+import { RequestContext } from '@mastra/core/request-context';
 import type { MastraStorage } from '@mastra/core/storage';
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
@@ -28,6 +35,20 @@ export const MAX_SUGGESTIONS = 6;
 /** How many of a thread's latest messages `read_thread` returns. */
 export const READ_MESSAGES = 12;
 
+/**
+ * The request-context key counting messages passed thread to thread in a chain: a run started
+ * by another thread's message carries one more than the run that sent it. A message from the
+ * main chat or the person starts again at 0.
+ */
+export const THREAD_HOPS_KEY = 'chat-kit.threadHops';
+
+/**
+ * How many messages threads may pass to each other in a row, with no message from the
+ * person or the main chat in between, unless the host sets `maxThreadHops`. Each one starts
+ * a paid run, so without a limit two threads could keep answering each other forever.
+ */
+export const MAX_THREAD_HOPS = 10;
+
 export type SteeringDeps = {
   storage: MastraStorage;
   /** Sends a work thread a message, running it now or once the run in progress ends. */
@@ -36,6 +57,8 @@ export type SteeringDeps = {
     resourceId: string;
     text: string;
     requestContext?: RequestContext;
+    /** Who sent it, when another thread did: kept on the message (`signal.author`). */
+    author?: MessageAuthor;
   }) => Promise<{ running: boolean }>;
   /**
    * Whether a `message_thread` call waits for the user's yes, by the host's rule for the
@@ -58,6 +81,8 @@ export type SteeringDeps = {
   refusal?: Record<string, unknown> | undefined;
   /** The specialists a thread can run as (`agents` on the work threads), for suggestions. */
   agents?: ReadonlyArray<{ id: string; description: string }> | undefined;
+  /** Messages threads may pass to each other in a row (default `MAX_THREAD_HOPS`). */
+  maxThreadHops?: number | undefined;
 };
 
 type ToolContext = {
@@ -69,34 +94,52 @@ type ToolContext = {
 const neverAsks = () => false;
 
 export function createSteeringTools(deps: SteeringDeps) {
+  const maxHops = deps.maxThreadHops ?? MAX_THREAD_HOPS;
   const memory = async () => {
     const store = await deps.storage.getStore('memory');
     if (!store) throw new Error('work threads need a memory store');
     return store;
   };
 
-  /** The calling chat and its resource; refused inside a work thread. */
-  async function caller(ctx: ToolContext | undefined) {
+  /**
+   * The calling chat, its resource and its family's main chat. Inside a work thread, `self` is
+   * that thread's state; `mainOnly` refuses the call there.
+   */
+  async function caller(ctx: ToolContext | undefined, { mainOnly = false } = {}) {
     const chatId = ctx?.agent?.threadId;
     const resourceId = ctx?.agent?.resourceId;
     if (!chatId || !resourceId) throw new Error('Only a conversation can steer its threads.');
     const store = await memory();
-    if (workThreadOf(await store.getThreadById({ threadId: chatId }))) {
-      throw new Error('Only the main chat steers threads: inside a thread, do the work yourself.');
+    const self = workThreadOf(await store.getThreadById({ threadId: chatId }));
+    if (self && mainOnly) {
+      throw new Error(
+        'Only the main chat suggests threads: inside a thread, do the work yourself.',
+      );
     }
-    return { chatId, resourceId };
+    return { chatId, resourceId, self, mainChatId: self ? self.parentThreadId : chatId };
   }
 
-  /** One of the calling chat's threads, or a refusal naming the mix-up. */
+  /** One of the calling chat's family of threads, or a refusal naming the mix-up. */
   async function ownThread(ctx: ToolContext | undefined, threadId: string) {
-    const { chatId, resourceId } = await caller(ctx);
+    const { chatId, resourceId, self, mainChatId } = await caller(ctx);
+    if (threadId === chatId)
+      throw new Error('That is this thread. Use list_threads for the others.');
     const store = await memory();
     const thread = await store.getThreadById({ threadId });
     const info = workThreadOf(thread);
-    if (!thread || !info || thread.resourceId !== resourceId || info.parentThreadId !== chatId) {
-      throw new Error('This chat started no thread with that id. Use list_threads for the ids.');
+    if (
+      !thread ||
+      !info ||
+      thread.resourceId !== resourceId ||
+      info.parentThreadId !== mainChatId
+    ) {
+      throw new Error(
+        self
+          ? 'The main chat started no other thread with that id. Use list_threads for the ids.'
+          : 'This chat started no thread with that id. Use list_threads for the ids.',
+      );
     }
-    return { resourceId, info };
+    return { chatId, resourceId, info, self };
   }
 
   const screen = (text: string, info: WorkThreadInfo) =>
@@ -105,18 +148,18 @@ export function createSteeringTools(deps: SteeringDeps) {
   const listThreads = createTool({
     id: LIST_THREADS_TOOL,
     description:
-      'The threads this chat started, newest first: id, title, who does the work, status (queued, working, needs_you, done, failed, stopped), its checklist progress and latest line. Use it to answer how the work is going, or to find a thread to read or message.',
+      'The threads this chat started, newest first (inside a thread: the other threads the main chat started): id, title, who does the work, status (queued, working, needs_you, done, failed, stopped), its checklist progress and latest line. Use it to answer how the work is going, or to find a thread to read or message.',
     inputSchema: z.object({}),
     requireApproval: neverAsks,
     execute: async (_input, ctx) => {
-      const { chatId, resourceId } = await caller(ctx as ToolContext);
+      const { chatId, resourceId, mainChatId } = await caller(ctx as ToolContext);
       const store = await memory();
       const { threads } = await store.listThreads({ perPage: false, filter: { resourceId } });
       const own = threads
         .map((thread) => ({ thread, info: workThreadOf(thread) }))
         .filter(
           (t): t is { thread: (typeof threads)[number]; info: WorkThreadInfo } =>
-            t.info?.parentThreadId === chatId,
+            t.info?.parentThreadId === mainChatId && t.thread.id !== chatId,
         )
         .sort((a, b) => +new Date(b.thread.updatedAt) - +new Date(a.thread.updatedAt));
       return {
@@ -139,7 +182,7 @@ export function createSteeringTools(deps: SteeringDeps) {
 
   const readThread = createTool({
     id: READ_THREAD_TOOL,
-    description: `What one of this chat's threads has done so far: its status, its checklist and its latest ${READ_MESSAGES} messages, each trimmed. Read it before answering a question about a thread's work, or before messaging it.`,
+    description: `What one of this chat's threads (inside a thread: one of the others) has done so far: its status, its checklist and its latest ${READ_MESSAGES} messages, each trimmed. Read it before answering a question about a thread's work, or before messaging it.`,
     inputSchema: z.object({ threadId: z.string().min(1).max(64) }),
     requireApproval: neverAsks,
     execute: async ({ threadId }, ctx) => {
@@ -161,8 +204,7 @@ export function createSteeringTools(deps: SteeringDeps) {
 
   const messageThread = createTool({
     id: MESSAGE_THREAD_TOOL,
-    description:
-      "Send one of this chat's threads a message: a change of plan, an answer it needs, or something to use. An idle thread starts working on it; a working one takes it up as soon as it finishes what it is doing. It reports back here when it finishes. Not for a thread that is queued (it has not started) or waiting for the person (they answer in the thread).",
+    description: `Send one of this chat's threads a message: a change of plan, an answer it needs, or something to use. An idle thread starts working on it; a working one takes it up as soon as it finishes what it is doing. It reports to the main chat when it finishes. Not for a thread that is queued (it has not started) or waiting for the person (they answer in the thread). Inside a thread, use it to hand another thread something it needs (your findings, a file's path) or to ask it a question; its answer goes to the main chat, so read_thread it later rather than waiting. Threads may pass at most ${maxHops} messages to each other in a row: after that, finish your own work and let the main chat decide.`,
     inputSchema: z.object({
       threadId: z.string().min(1).max(64),
       message: z
@@ -178,7 +220,14 @@ export function createSteeringTools(deps: SteeringDeps) {
         }
       : {}),
     execute: async ({ threadId, message }, ctx) => {
-      const { resourceId, info } = await ownThread(ctx as ToolContext, threadId);
+      const { chatId, resourceId, info, self } = await ownThread(ctx as ToolContext, threadId);
+      const from = (ctx as ToolContext | undefined)?.requestContext;
+      const hops = self ? Number(from?.get(THREAD_HOPS_KEY) ?? 0) || 0 : 0;
+      if (self && hops >= maxHops) {
+        throw new Error(
+          `Threads have passed ${hops} messages to each other in a row, the most this project allows (maxThreadHops). Finish your own work and say in your reply that you could not message the other thread; the main chat sees both threads and decides what comes next.`,
+        );
+      }
       if (info.status === 'queued') {
         throw new Error('That thread has not started yet. It starts when another one finishes.');
       }
@@ -187,12 +236,18 @@ export function createSteeringTools(deps: SteeringDeps) {
           'That thread is waiting for the person. Tell them; they answer it in the thread.',
         );
       }
-      const requestContext = (ctx as ToolContext | undefined)?.requestContext;
+      // The receiving run counts one hop more than this one; the main chat starts a chain.
+      const requestContext: RequestContext = new RequestContext();
+      for (const [key, value] of from?.entries() ?? []) requestContext.set(key, value);
+      requestContext.set(THREAD_HOPS_KEY, self ? hops + 1 : 0);
       const { running } = await deps.message({
         threadId,
         resourceId,
-        text: `From the main chat: ${message}`,
-        ...(requestContext ? { requestContext } : {}),
+        text: self
+          ? `From the "${self.title}" thread: ${message}`
+          : `From the main chat: ${message}`,
+        requestContext,
+        ...(self ? { author: { id: `thread:${chatId}`, name: self.title } } : {}),
       });
       return { threadId, title: info.title, delivered: running ? 'after_current_work' : 'now' };
     },
@@ -232,7 +287,7 @@ export function createSteeringTools(deps: SteeringDeps) {
     }),
     requireApproval: neverAsks,
     execute: async ({ threads }, ctx) => {
-      await caller(ctx as ToolContext);
+      await caller(ctx as ToolContext, { mainOnly: true });
       // Refused as a result, not thrown, so the host's fields stay in the chat's history beside
       // the briefs the call carried, for the host's rules to find in later runs.
       if (deps.untrusted?.((ctx as ToolContext | undefined)?.requestContext)) {

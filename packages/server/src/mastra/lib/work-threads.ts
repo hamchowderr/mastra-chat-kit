@@ -21,7 +21,7 @@
  * a restart a thread that was working is marked `stopped` the next time it is opened.
  */
 
-import type { Agent } from '@mastra/core/agent';
+import type { Agent, MessageAuthor } from '@mastra/core/agent';
 import type { AgentController, AgentControllerEvent, Session } from '@mastra/core/agent-controller';
 import { RequestContext } from '@mastra/core/request-context';
 import type { MastraStorage } from '@mastra/core/storage';
@@ -140,6 +140,11 @@ export type WorkThreadsConfig = {
    * are marked stopped, like threads that were working.
    */
   maxWorking?: number;
+  /**
+   * How many messages threads may pass to each other in a row before they must stop and
+   * leave it to the main chat (work-thread-steering.ts). Default `MAX_THREAD_HOPS` (10).
+   */
+  maxThreadHops?: number;
   /**
    * Asked before a queued thread starts, since nobody's request is behind that start: why the
    * resource may not run its agent now (a host's billing check, say), or null when it may. A
@@ -547,16 +552,19 @@ export function createWorkThreads(config: WorkThreadsConfig) {
     tracked: Tracked,
     content: string,
     requestContext: RequestContext,
+    author?: MessageAuthor,
   ) {
     tracked.pending.push(requestContext);
-    void tracked.session.queueMessage({ content, requestContext }).catch(async (err: unknown) => {
-      // A run that started and failed was reported at its end; only one that never started
-      // is reported here.
-      const waiting = tracked.pending.indexOf(requestContext);
-      if (waiting < 0) return;
-      tracked.pending.splice(waiting, 1);
-      await failed(threadId, resourceId, err);
-    });
+    void tracked.session
+      .queueMessage({ content, requestContext, ...(author ? { author } : {}) })
+      .catch(async (err: unknown) => {
+        // A run that started and failed was reported at its end; only one that never started
+        // is reported here.
+        const waiting = tracked.pending.indexOf(requestContext);
+        if (waiting < 0) return;
+        tracked.pending.splice(waiting, 1);
+        await failed(threadId, resourceId, err);
+      });
   }
 
   /** Marks a thread failed, reports it to the main chat and frees its slot. */
@@ -792,7 +800,7 @@ export function createWorkThreads(config: WorkThreadsConfig) {
   }
 
   /**
-   * Sends a work thread a message from the main chat, as `message_thread` does: an idle
+   * Sends a work thread a message from the main chat or another thread, as `message_thread` does: an idle
    * thread runs on it now, a running one once the run in progress ends (the Session's
    * queue), each a run of its own with the caller's request context. That run is reported
    * back like the first one. The caller checks the thread is one of its own.
@@ -802,11 +810,14 @@ export function createWorkThreads(config: WorkThreadsConfig) {
     resourceId,
     text,
     requestContext,
+    author,
   }: {
     threadId: string;
     resourceId: string;
     text: string;
     requestContext?: RequestContext;
+    /** Another thread that sent it, kept on the message as its author. */
+    author?: MessageAuthor;
   }): Promise<{ running: boolean }> {
     const session = await sessionForThread(threadId, resourceId);
     const tracked = await live.get(threadId);
@@ -816,7 +827,7 @@ export function createWorkThreads(config: WorkThreadsConfig) {
     if (!info) throw new Error('That thread could not be opened.');
     // A run is going, or one the kit queued has yet to start: this one waits for it.
     const running = session.displayState.get().isRunning || tracked.pending.length > 0;
-    send(threadId, resourceId, tracked, text, contextFor(requestContext, info));
+    send(threadId, resourceId, tracked, text, contextFor(requestContext, info), author);
     return { running };
   }
 
@@ -843,7 +854,7 @@ export function createWorkThreads(config: WorkThreadsConfig) {
   const tool = createTool({
     id: START_THREAD_TOOL,
     description:
-      "Start a separate thread for one piece of work, so it runs on its own while this chat stays free for the user. Hand off every task that takes more than a couple of tool calls: a change to many records, a cleanup, research across several sources, anything the user will want to follow up on. Answer a quick question, or make one small change, yourself. Give the thread a short title and a brief with everything it needs, in the user's words where possible: the thread does not see this chat. Then tell the user in a sentence what the thread will do, and do not do the work here as well. The thread reports back here when it finishes or needs the user. To check on a thread or change its plan later, use list_threads, read_thread and message_thread rather than starting another. Only the main chat starts threads: inside a thread, do the work yourself.",
+      "Start a separate thread for one piece of work, so it runs on its own while this chat stays free for the user. Hand off every task that takes more than a couple of tool calls: a change to many records, a cleanup, research across several sources, anything the user will want to follow up on. Answer a quick question, or make one small change, yourself. Give the thread a short title and a brief with everything it needs, in the user's words where possible: the thread does not see this chat. Then tell the user in a sentence what the thread will do, and do not do the work here as well. The thread reports back here when it finishes or needs the user. To check on a thread or change its plan later, use list_threads, read_thread and message_thread rather than starting another. Only the main chat starts threads: inside a thread, do the work yourself, or use message_thread to hand another thread what it needs.",
     inputSchema: z.object({
       title: z.string().min(1).max(80).describe('A few words naming the work.'),
       brief: z
@@ -892,6 +903,7 @@ export function createWorkThreads(config: WorkThreadsConfig) {
     untrusted: config.startsUntrusted,
     refusal: config.refusedSuggestion,
     agents: config.agents,
+    maxThreadHops: config.maxThreadHops,
   });
 
   return {
