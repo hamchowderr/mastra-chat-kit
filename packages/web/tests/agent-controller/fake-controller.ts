@@ -34,6 +34,7 @@ export function fakeController({
   files = {},
   messages = {},
   approve = () => Response.json({ ok: true }),
+  suspension,
   pending = {},
   send,
 }: {
@@ -50,6 +51,8 @@ export function fakeController({
   messages?: Record<string, Array<{ id: string; role: string; parts: unknown[] }>>;
   /** What one /approve call answers. Default `{ ok: true }` (the gate took the decision). */
   approve?: () => Response;
+  /** What one answer to a question answers instead of taking it (a refusal, say). */
+  suspension?: () => Response;
   /** What a work thread waits on, by thread id, for `/threads/:id/pending`. */
   pending?: Record<string, { work?: boolean; running: boolean; events: Event[] }>;
 } = {}) {
@@ -98,6 +101,7 @@ export function fakeController({
           return Response.json({ ok: true });
         }
         if (sub === 'tool-suspension') {
+          if (suspension) return suspension();
           play(session, answer);
           return Response.json({ ok: true });
         }

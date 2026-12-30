@@ -108,3 +108,32 @@ describe('an unanswered question', () => {
     await waitFor(() => expect(screen.queryByText('Which city?')).toBeNull());
   });
 });
+
+describe('a refused answer', () => {
+  it('keeps the question open with the reason, so it can be answered again', async () => {
+    const api = fakeController({
+      stream: [
+        {
+          type: 'tool_suspended',
+          toolCallId: 'q1',
+          toolName: 'ask_user',
+          suspendPayload: { question: 'Which city?' },
+        },
+        { type: 'agent_end' },
+      ],
+      suspension: () => Response.json({ error: 'Your trial has ended.' }, { status: 402 }),
+    });
+    const { result } = renderHook(() => useAgentControllerChat());
+    await act(async () => {
+      await result.current.sendMessage('Weather please');
+    });
+    await waitFor(() => expect(result.current.transcript.pendingSuspension?.toolCallId).toBe('q1'));
+
+    await act(async () => {
+      await result.current.answerQuestion('Oslo');
+    });
+    expect(api.sent('me/tool-suspension')).toHaveLength(1);
+    expect(result.current.transcript.pendingSuspension?.toolCallId).toBe('q1');
+    expect(result.current.transcript.error).toBe('Your trial has ended.');
+  });
+});

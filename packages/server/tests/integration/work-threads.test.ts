@@ -319,6 +319,63 @@ describe('work threads (AIMock)', () => {
     await waitFor(async () => (await mainTexts()).some((t) => t.includes('is done')));
   });
 
+  it('holds a queued thread while the host says it may not start, then starts it', async () => {
+    const resourceId = unique('u-work-maystart');
+    const { mainThreadId, threads, mainTexts, controller, storage, memory } =
+      await setup(resourceId);
+    const now = new Date();
+    const busyId = unique('w-busy');
+    const busy = { parentThreadId: mainThreadId, title: 'Busy', status: 'working' };
+    await memory.saveThread({
+      thread: {
+        id: busyId,
+        resourceId,
+        title: 'Busy',
+        createdAt: now,
+        updatedAt: now,
+        metadata: { [WORK_THREAD_KEY]: busy },
+      },
+    });
+    let refusal: string | null = 'Your trial has ended.';
+    const asked: string[] = [];
+    const workThreads = createWorkThreads({
+      getController: async () => controller,
+      storage,
+      agent: chatAgent,
+      maxWorking: 1,
+      mayStart: async (id) => {
+        asked.push(id);
+        return refusal;
+      },
+      mayStartRetryMs: 60_000,
+    });
+    const started = await workThreads.start({
+      resourceId,
+      parentThreadId: mainThreadId,
+      title: 'Spring newsletter plan',
+      brief: 'Plan the spring newsletter: three sections and a subject line.',
+    });
+    const queued = async () =>
+      workThreadOf((await threads()).find((t) => t.id === started.threadId));
+    await memory.updateThreadMetadata({
+      id: busyId,
+      update: () => ({ [WORK_THREAD_KEY]: { ...busy, status: 'done' } }),
+    });
+
+    // A slot is free, but the host refuses: it stays queued, saying why.
+    await workThreads.drain(resourceId);
+    expect(asked).toEqual([resourceId]);
+    expect(await queued()).toMatchObject({ status: 'queued', latest: 'Your trial has ended.' });
+    expect(await controller.getSession(workSessionId(resourceId, started.threadId))).toBe(
+      undefined,
+    );
+
+    refusal = null;
+    await workThreads.drain(resourceId);
+    await waitFor(async () => (await queued())?.status === 'done');
+    await waitFor(async () => (await mainTexts()).some((t) => t.includes('is done')));
+  });
+
   it("lets the main chat list, read and message the threads it started, and no other's", async () => {
     const resourceId = unique('u-work-steer');
     const { mainThreadId, threads, mainTexts, controller, storage, memory } =

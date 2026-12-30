@@ -344,18 +344,21 @@ export function useAgentControllerChat(options: UseAgentControllerChatOptions = 
   /**
    * Resume a parked suspension. A suspending tool ENDS the run, so the view stopped
    * listening; it listens again before the answer goes and follows the resumed run.
-   * The pending prompt is cleared optimistically so it closes at once.
+   * The pending prompt is cleared optimistically so it closes at once, and put back when
+   * the server refuses the answer (a 402 once a trial ended, say): the run is still parked,
+   * so the card must stay answerable without a reload.
    */
   const resume = useCallback(
     async (toolCallId: string | undefined, resumeData: unknown) => {
       if (!toolCallId) return;
-      setTranscript((s) => ({
-        ...s,
+      let parked: Pick<AgentControllerTranscript, 'pendingSuspension' | 'pendingPlan'> = {
         pendingSuspension: null,
         pendingPlan: null,
-        error: null,
-        done: false,
-      }));
+      };
+      setTranscript((s) => {
+        parked = { pendingSuspension: s.pendingSuspension, pendingPlan: s.pendingPlan };
+        return { ...s, pendingSuspension: null, pendingPlan: null, error: null, done: false };
+      });
       setStatus('streaming');
       try {
         const session = controllerSession(sessionKey());
@@ -363,10 +366,25 @@ export function useAgentControllerChat(options: UseAgentControllerChatOptions = 
         const ack = (await session.respondToToolSuspension(toolCallId, resumeData, {
           requestContext: turnFields(),
         })) as { ok: boolean; reason?: string };
-        if (!ack.ok) throw new Error(notTakenReason(ack.reason ?? 'no_pending_suspension'));
+        if (!ack.ok) {
+          // Nothing is parked any more (answered elsewhere, or the run ended): no card.
+          unsubscribe();
+          setTranscript((s) => ({
+            ...s,
+            error: notTakenReason(ack.reason ?? 'no_pending_suspension'),
+          }));
+          setStatus('error');
+        }
       } catch (err) {
+        // Refused (signed out, out of credit …): the question is still waiting, so its
+        // card comes back with the reason.
         unsubscribe();
-        setTranscript((s) => ({ ...s, error: failureReason(err) }));
+        setTranscript((s) => ({
+          ...s,
+          pendingSuspension: s.pendingSuspension ?? parked.pendingSuspension,
+          pendingPlan: s.pendingPlan ?? parked.pendingPlan,
+          error: failureReason(err),
+        }));
         setStatus('error');
       }
     },
