@@ -113,9 +113,8 @@ describe('plan mode in the full workspace (AIMock)', () => {
     for (const hidden of hiddenInPlan) {
       expect(planTurn).not.toContain(hidden);
     }
-    // The step after the write_file approval is a RESUMED run. The controller does not
-    // pass the mode's allowlist to a resume, so lib/tool-scope.ts re-applies it from the
-    // request context's mode: that step is still limited to Plan mode's tools.
+    // The step after the write_file approval is a RESUMED run. Mastra keeps the mode's
+    // allowlist on a resume (mastra-ai/mastra#27864, #27911): it is still Plan mode's tools.
     const resumedPlanStep = offered[1];
     expect(resumedPlanStep).toEqual(expect.arrayContaining(['submit_plan']));
     for (const name of resumedPlanStep ?? []) expect(PLAN_MODE_TOOLS).toContain(name);

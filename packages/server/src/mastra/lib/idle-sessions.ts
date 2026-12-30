@@ -12,7 +12,7 @@ import type { AgentController } from '@mastra/core/agent-controller';
 // releases them on its own, shorter timer.
 //
 // Checked against @mastra/core 1.91: AgentController.onSessionCreated / onSessionDeleted
-// / deleteSession (reference-agent-controller-agent-controller-class.md), Session.subscribe
+// / deleteSession / registerInterval (reference-agent-controller-agent-controller-class.md), Session.subscribe
 // and Session.displayState (reference-agent-controller-session.md).
 
 type Session = Parameters<Parameters<AgentController['onSessionCreated']>[0]>[0];
@@ -82,19 +82,23 @@ export function releaseIdleSessions(controller: AgentController, options: IdleSe
     return released;
   }
 
-  const timer = setInterval(
-    () => void sweep().catch(() => undefined),
-    options.sweepMs ?? Math.min(60_000, Math.max(1_000, options.idleMs / 4)),
-  );
-  // Never keeps the process alive (Node); a plain number elsewhere.
-  (timer as { unref?: () => void }).unref?.();
+  // The controller's own interval: started by init(), stopped by stopIntervals() or destroy().
+  const intervalId = 'release-idle-sessions';
+  controller.registerInterval({
+    id: intervalId,
+    immediate: false,
+    intervalMs: options.sweepMs ?? Math.min(60_000, Math.max(1_000, options.idleMs / 4)),
+    handler: async () => {
+      await sweep().catch(() => undefined);
+    },
+  });
 
   return {
     sweep,
     /** How many Sessions are being watched (tests). */
     size: () => tracked.size,
     stop() {
-      clearInterval(timer);
+      controller.removeInterval({ id: intervalId });
       stopCreated();
       stopDeleted();
       for (const entry of tracked.values()) entry.unsubscribe();

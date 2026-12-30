@@ -362,7 +362,7 @@ export function createChatAgent(f: ChatFeatures = defaultFeatures): Agent {
     },
     memory: createDefaultMemory(),
     scorers: liveScorers,
-    // toolScopeProcessor: what a forked subagent run and a resumed Plan run are offered
+    // toolScopeProcessor: what a forked subagent run is offered
     // (lib/tool-scope.ts). UserTimeZoneProcessor: puts the browser's zone on the user's
     // message, where the time signal below reads it. TurnContextProcessor: a project's own
     // per-turn context. promptCacheProcessors: Mastra's AnthropicCacheProcessor with
