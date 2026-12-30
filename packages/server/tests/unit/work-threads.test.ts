@@ -129,6 +129,26 @@ describe('toUIMessage', () => {
     ]);
   });
 
+  it("restores a work thread's report (a notification) as the agent's message", () => {
+    const report = (source: string) =>
+      toUIMessage({
+        id: 'n1',
+        role: 'signal',
+        content: {
+          format: 2,
+          parts: [{ type: 'text', text: '[Plan](#thread=t1) is done.' }],
+          metadata: { signal: { type: 'notification', attributes: { source, kind: 'done' } } },
+        },
+      });
+    expect(report('work-thread')).toEqual({
+      id: 'n1',
+      role: 'assistant',
+      parts: [{ type: 'text', text: '[Plan](#thread=t1) is done.' }],
+    });
+    // Another source's notification is not the agent's words.
+    expect(report('github').role).toBe('user');
+  });
+
   it('restores no card for a refused or unfinished suggest_threads call', () => {
     const call = (toolInvocation: Record<string, unknown>) =>
       toUIMessage({
@@ -157,9 +177,10 @@ describe('toUIMessage', () => {
 describe('start_thread approval', () => {
   const storage = {} as Parameters<typeof createWorkThreads>[0]['storage'];
   const getController = () => Promise.reject(new Error('unused'));
+  const agent = {} as Parameters<typeof createWorkThreads>[0]['agent'];
 
   it('leaves approval to the controller unless the host decides it', () => {
-    const { tool } = createWorkThreads({ getController, storage });
+    const { tool } = createWorkThreads({ getController, storage, agent });
     expect(typeof tool.requireApproval).not.toBe('function');
   });
 
@@ -167,6 +188,7 @@ describe('start_thread approval', () => {
     const { tool } = createWorkThreads({
       getController,
       storage,
+      agent,
       requireApproval: (rc) => (rc as Map<string, unknown>).get('tainted') === true,
     });
     const ask = tool.requireApproval as (input: unknown, ctx: unknown) => boolean;
@@ -178,6 +200,7 @@ describe('start_thread approval', () => {
     const { steering } = createWorkThreads({
       getController,
       storage,
+      agent,
       requireApproval: (rc) => (rc as Map<string, unknown>).get('tainted') === true,
     });
     const ask = steering.message_thread.requireApproval as (i: unknown, c: unknown) => boolean;
@@ -193,15 +216,17 @@ describe('start_thread approval', () => {
 describe('start_thread agents', () => {
   const storage = {} as Parameters<typeof createWorkThreads>[0]['storage'];
   const getController = () => Promise.reject(new Error('unused'));
+  const agent = {} as Parameters<typeof createWorkThreads>[0]['agent'];
   const parses = (tool: { inputSchema?: unknown }, input: unknown) =>
     (tool.inputSchema as z.ZodType).safeParse(input).success;
 
   it("offers the host's agents by id, and none without them", () => {
-    const plain = createWorkThreads({ getController, storage }).tool;
+    const plain = createWorkThreads({ getController, storage, agent }).tool;
     expect(parses(plain, { title: 'T', brief: 'B', agent: 'x' })).toBe(true);
     const { tool } = createWorkThreads({
       getController,
       storage,
+      agent,
       agents: [
         { id: 'site', name: 'Site builder', description: 'Builds sites.', modeId: 'site' },
         { id: 'email', name: 'Email marketer', description: 'Writes emails.', modeId: 'email' },
@@ -214,7 +239,7 @@ describe('start_thread agents', () => {
 
   it('suggests threads with the same agents, at most six at once, each its own title', () => {
     const one = { title: 'T', why: 'W', brief: 'B' };
-    const plain = createWorkThreads({ getController, storage }).steering.suggest_threads;
+    const plain = createWorkThreads({ getController, storage, agent }).steering.suggest_threads;
     expect(parses(plain, { threads: [one] })).toBe(true);
     expect(parses(plain, { threads: [] })).toBe(false);
     const many = Array.from({ length: 7 }, (_, n) => ({ ...one, title: `T${n}` }));
@@ -225,6 +250,7 @@ describe('start_thread agents', () => {
     const { steering } = createWorkThreads({
       getController,
       storage,
+      agent,
       agents: [{ id: 'site', name: 'Site builder', description: 'Builds sites.', modeId: 'site' }],
     });
     expect(parses(steering.suggest_threads, { threads: [{ ...one, agent: 'site' }] })).toBe(true);

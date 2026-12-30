@@ -310,6 +310,10 @@ export function createChatAgent(f: ChatFeatures = defaultFeatures): Agent {
         ? baseInstructions + searchInstructions
         : baseInstructions,
     model: env.CHAT_MODEL,
+    // Work-thread reports arrive through the notification inbox (lib/work-threads.ts
+    // report). Deliver them at once instead of batching them into summaries, so the
+    // report is in the chat (or the running turn) as soon as the thread ends.
+    notifications: { deliveryPolicy: { sources: { 'work-thread': 'deliver' } } },
     // Native goal mechanism (flagship controller demo). Configuring `goal` auto-registers
     // the goal signal provider + the in-loop goal step: an objective set via
     // `agent.setObjective({ threadId })` is judged after each turn by this judge model,

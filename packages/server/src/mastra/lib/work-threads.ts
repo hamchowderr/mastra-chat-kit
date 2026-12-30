@@ -21,6 +21,7 @@
  * a restart a thread that was working is marked `stopped` the next time it is opened.
  */
 
+import type { Agent } from '@mastra/core/agent';
 import type { AgentController, AgentControllerEvent, Session } from '@mastra/core/agent-controller';
 import { RequestContext } from '@mastra/core/request-context';
 import type { MastraStorage } from '@mastra/core/storage';
@@ -63,10 +64,24 @@ export type ThreadAgent = {
   modeId: string;
 };
 
+/** The notification source work-thread reports are sent as. */
+export const REPORT_SOURCE = 'work-thread';
+
+/** Names a run's end once: its last message's id (a run that said nothing gets a new id). */
+function runKey(runMessages: unknown[]): string {
+  const last = runMessages.at(-1) as { id?: unknown } | undefined;
+  return typeof last?.id === 'string' ? last.id : globalThis.crypto.randomUUID();
+}
+
 export type WorkThreadsConfig = {
   getController: () => Promise<AgentController>;
-  /** The controller's own store: threads' metadata and the reports are written to it. */
+  /** The controller's own store: threads' metadata is written to it. */
   storage: MastraStorage;
+  /**
+   * The main chat's agent. Reports reach the main chat through its notification inbox
+   * (`sendNotificationSignal`), so they need the agent whose Memory holds that chat.
+   */
+  agent: Pick<Agent, 'sendNotificationSignal'>;
   /**
    * Opens the Session a work thread runs on. The default opens one per thread, id
    * `<resourceId>::work:<threadId>`. A host that keeps its own session ids passes its own; it must
@@ -98,7 +113,7 @@ export type WorkThreadsConfig = {
    */
   refusedSuggestion?: Record<string, unknown>;
   /**
-   * Screens a report's text before it is saved into the main chat, where the agent reads
+   * Screens a report's text before it is sent to the main chat, where the agent reads
    * it as its own words (a host withholding what reads like instructions, say).
    */
   screenReport?: (text: string, thread: WorkThreadInfo) => string;
@@ -302,11 +317,21 @@ export function createWorkThreads(config: WorkThreadsConfig) {
     return save(threadId, latest === undefined ? { status } : { status, latest });
   }
 
-  /** Saves a report into the main chat's thread, as the agent's own message. */
+  /**
+   * Reports to the main chat through Mastra's notification inbox (source `work-thread`,
+   * kind = the status). The record is stored once per event (`idempotencyKey`, from what
+   * ended the run), so a report repeated after a restart or a retry is not delivered
+   * twice. While the main chat is running, the agent receives it in that run; while it is
+   * idle, it is saved into the chat without starting a run (`ifIdle: persist`), and the
+   * agent reads it on the next turn. The chat agent's delivery policy delivers this source
+   * at once rather than batching it (agents/chat.ts).
+   */
   async function report(
     threadId: string,
     status: 'done' | 'needs_you' | 'failed',
-    detail?: string,
+    detail: string | undefined,
+    /** What ended the run (its last message, the gated call), naming the event once. */
+    eventKey: string,
     /** The reported run's messages, as the Session showed them. */
     runMessages: unknown[] = [],
   ) {
@@ -318,23 +343,22 @@ export function createWorkThreads(config: WorkThreadsConfig) {
     const kept = words ? detail : undefined;
     const said = kept && config.screenReport ? config.screenReport(kept, info) : kept;
     const text = reportText(info.title || 'A thread', threadId, status, said);
-    await store.saveMessages({
-      messages: [
-        {
-          id: globalThis.crypto.randomUUID(),
-          role: 'assistant',
-          threadId: info.parentThreadId,
-          resourceId: thread.resourceId,
-          createdAt: new Date(),
-          content: {
-            format: 2,
-            parts: [{ type: 'text', text }],
-            content: text,
-            metadata: { [WORK_THREAD_KEY]: { threadId, status } },
-          },
-        },
-      ],
-    });
+    const sent = await config.agent.sendNotificationSignal(
+      {
+        source: REPORT_SOURCE,
+        kind: status,
+        priority: status === 'done' ? 'medium' : 'high',
+        summary: text,
+        payload: { threadId, title: info.title, status },
+        idempotencyKey: `${REPORT_SOURCE}:${threadId}:${status}:${eventKey}`,
+      },
+      {
+        resourceId: thread.resourceId,
+        threadId: info.parentThreadId,
+        ifIdle: { behavior: 'persist' },
+      },
+    );
+    await sent.persisted;
   }
 
   /**
@@ -438,7 +462,9 @@ export function createWorkThreads(config: WorkThreadsConfig) {
           later(async () => {
             await setStatus(threadId, 'needs_you', `Waiting for your OK to run ${event.toolName}`);
             if (tracked.background) {
-              await report(threadId, 'needs_you', tracked.waitingOn, [...tracked.runMessages]);
+              await report(threadId, 'needs_you', tracked.waitingOn, event.toolCallId, [
+                ...tracked.runMessages,
+              ]);
             }
             await drain(resourceId);
           });
@@ -461,7 +487,7 @@ export function createWorkThreads(config: WorkThreadsConfig) {
             tracked.background = false;
             later(async () => {
               await setStatus(threadId, 'needs_you', waitingLine(waitingOn));
-              if (background) await report(threadId, 'needs_you', waitingOn, seen);
+              if (background) await report(threadId, 'needs_you', waitingOn, runKey(seen), seen);
               await drain(resourceId);
             });
           } else if (reason === 'error') {
@@ -470,7 +496,7 @@ export function createWorkThreads(config: WorkThreadsConfig) {
             tracked.background = false;
             later(async () => {
               await setStatus(threadId, 'failed', 'Stopped with an error');
-              if (background) await report(threadId, 'failed', undefined, seen);
+              if (background) await report(threadId, 'failed', undefined, runKey(seen), seen);
               await drain(resourceId);
             });
           } else {
@@ -483,7 +509,8 @@ export function createWorkThreads(config: WorkThreadsConfig) {
             later(async () => {
               if (reason === 'aborted') await setStatus(threadId, 'stopped', 'Stopped');
               else await setStatus(threadId, 'done', reply ? line(reply) : 'Done');
-              if (background && reason !== 'aborted') await report(threadId, 'done', reply, seen);
+              if (background && reason !== 'aborted')
+                await report(threadId, 'done', reply, runKey(seen), seen);
               await drain(resourceId);
             });
           }
@@ -524,7 +551,7 @@ export function createWorkThreads(config: WorkThreadsConfig) {
   async function failed(threadId: string, resourceId: string, err: unknown) {
     await setStatus(threadId, 'failed', 'Stopped with an error').catch(() => undefined);
     const why = err instanceof Error ? err.message : String(err);
-    await report(threadId, 'failed', why).catch(() => undefined);
+    await report(threadId, 'failed', why, globalThis.crypto.randomUUID()).catch(() => undefined);
     // Not awaited: this can run inside a start or queue decision.
     void drain(resourceId).catch(() => undefined);
   }

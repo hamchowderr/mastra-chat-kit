@@ -1,11 +1,12 @@
 import type { AgentController } from '@mastra/core/agent-controller';
-import { InMemoryStore } from '@mastra/core/storage';
 import { afterEach, describe, expect, it } from 'vitest';
+import { chatAgent } from '../../src/mastra/agents/chat';
 import {
   AUTO_ALLOWED_TOOLS,
   createChatAgentController,
   getWorkThreads,
 } from '../../src/mastra/lib/agent-controller';
+import { getSharedStore } from '../../src/mastra/lib/memory';
 import { WORK_THREAD_KEY, workThreadOf } from '../../src/mastra/lib/work-thread-info';
 import {
   LIST_THREADS_TOOL,
@@ -13,13 +14,39 @@ import {
   READ_THREAD_TOOL,
   SUGGEST_THREADS_TOOL,
 } from '../../src/mastra/lib/work-thread-steering';
-import { createWorkThreads, workSessionId } from '../../src/mastra/lib/work-threads';
+import { createWorkThreads, REPORT_SOURCE, workSessionId } from '../../src/mastra/lib/work-threads';
 
 /**
  * Work threads end to end through AIMock (fixtures/chat.json, "WORK THREADS"): the main
  * chat's agent calls start_thread, the thread runs the brief on a Session of its own, and
- * its outcome lands in the main chat as a saved message, with no model call for it.
+ * its outcome lands in the main chat as a notification (Mastra's inbox, persisted into the
+ * idle chat), with no model call for it.
+ *
+ * The controller runs on the shared libSQL store, as it does live: a report is stored by
+ * the chat agent's Memory, so the chat must be in the same store. Resource ids are made
+ * unique per run because that store outlives the run.
  */
+
+const unique = (name: string) => `${name}-${globalThis.crypto.randomUUID().slice(0, 8)}`;
+
+/** A stored message's text: a saved reply's text parts, or a signal's. */
+function textOf(m: { content: { parts?: unknown[] } }): string {
+  return (m.content.parts ?? [])
+    .map((p) => ((p as { type?: string }).type === 'text' ? (p as { text: string }).text : ''))
+    .join('');
+}
+
+/** Whether a stored message is a work-thread report (a notification from REPORT_SOURCE). */
+function isReport(m: { role: string; content: { metadata?: unknown } }): boolean {
+  const signal = (
+    m.content.metadata as { signal?: { type?: string; attributes?: { source?: unknown } } }
+  )?.signal;
+  return (
+    m.role === 'signal' &&
+    signal?.type === 'notification' &&
+    signal.attributes?.source === REPORT_SOURCE
+  );
+}
 
 async function waitFor(check: () => Promise<boolean>, timeoutMs = 15_000) {
   const start = Date.now();
@@ -36,7 +63,7 @@ afterEach(async () => {
 });
 
 async function setup(resourceId: string) {
-  const storage = new InMemoryStore();
+  const storage = getSharedStore();
   controller = createChatAgentController({ storage, resourceId, browser: null });
   await controller.init();
   const session = await controller.createSession({ resourceId });
@@ -48,20 +75,17 @@ async function setup(resourceId: string) {
   const mainThreadId = session.thread.requireId();
   const threads = async () =>
     (await memory.listThreads({ filter: { resourceId } })).threads.filter((t) => workThreadOf(t));
+  // The main chat's replies and the reports it received.
   const mainTexts = async () =>
     (await memory.listMessages({ threadId: mainThreadId })).messages
-      .filter((m) => m.role === 'assistant')
-      .map((m) =>
-        (m.content.parts ?? [])
-          .map((p) => (p.type === 'text' ? (p as { text: string }).text : ''))
-          .join(''),
-      );
+      .filter((m) => m.role === 'assistant' || isReport(m))
+      .map(textOf);
   return { session, mainThreadId, threads, mainTexts, controller, storage, memory };
 }
 
 describe('work threads (AIMock)', () => {
   it('starts a thread that runs on its own and reports back when done', async () => {
-    const { session, mainThreadId, threads, mainTexts } = await setup('u-work-done');
+    const { session, mainThreadId, threads, mainTexts } = await setup(unique('u-work-done'));
 
     const ends: unknown[] = [];
     const unsubscribe = session.subscribe((e) => {
@@ -91,7 +115,8 @@ describe('work threads (AIMock)', () => {
   });
 
   it('reports a thread that stops for an approval, then finishes once approved', async () => {
-    const { session, threads, mainTexts, controller } = await setup('u-work-approve');
+    const resourceId = unique('u-work-approve');
+    const { session, threads, mainTexts, controller } = await setup(resourceId);
 
     await session.sendMessage({ content: 'Start a thread to check the weather in Oslo.' });
     await waitFor(async () => workThreadOf((await threads())[0])?.status === 'needs_you');
@@ -104,7 +129,7 @@ describe('work threads (AIMock)', () => {
     // The gate is answered on the thread's own Session, as /approve does with a threadId.
     const [work] = await threads();
     const workThreads = getWorkThreads(controller);
-    const workSession = await workThreads?.sessionForThread(work?.id ?? '', 'u-work-approve');
+    const workSession = await workThreads?.sessionForThread(work?.id ?? '', resourceId);
     expect(workSession).toBeDefined();
     expect(workSession).not.toBe(session);
     const [gate] = [...(workSession?.displayState.get().pendingApprovals.values() ?? [])];
@@ -121,18 +146,20 @@ describe('work threads (AIMock)', () => {
   });
 
   it('gives no session for a thread that is not a work thread of that user', async () => {
-    const { mainThreadId, controller } = await setup('u-work-scope');
+    const resourceId = unique('u-work-scope');
+    const { mainThreadId, controller } = await setup(resourceId);
     const workThreads = getWorkThreads(controller);
-    expect(await workThreads?.sessionForThread(mainThreadId, 'u-work-scope')).toBeUndefined();
-    expect(await workThreads?.sessionForThread('no-such-thread', 'u-work-scope')).toBeUndefined();
+    expect(await workThreads?.sessionForThread(mainThreadId, resourceId)).toBeUndefined();
+    expect(await workThreads?.sessionForThread('no-such-thread', resourceId)).toBeUndefined();
   });
 
   it("keeps the host's untrusted mark, screens the report, and lets an idle thread go", async () => {
-    const resourceId = 'u-work-host';
+    const resourceId = unique('u-work-host');
     const { mainThreadId, threads, mainTexts, controller, storage } = await setup(resourceId);
     const workThreads = createWorkThreads({
       getController: async () => controller,
       storage,
+      agent: chatAgent,
       startsUntrusted: () => true,
       screenReport: (text, thread) => (thread.untrusted ? `[screened] ${text}` : text),
       idleMs: 20,
@@ -159,11 +186,12 @@ describe('work threads (AIMock)', () => {
   });
 
   it("runs a thread as the agent it was given, in that agent's mode", async () => {
-    const resourceId = 'u-work-agent';
+    const resourceId = unique('u-work-agent');
     const { mainThreadId, threads, controller, storage } = await setup(resourceId);
     const workThreads = createWorkThreads({
       getController: async () => controller,
       storage,
+      agent: chatAgent,
       agents: [
         { id: 'helper', name: 'Helper', description: 'Does general work.', modeId: 'chat' },
         { id: 'planner', name: 'Planner', description: 'Plans before acting.', modeId: 'plan' },
@@ -187,7 +215,7 @@ describe('work threads (AIMock)', () => {
   });
 
   it('opens a thread from before agents in the first agent offered', async () => {
-    const resourceId = 'u-work-legacy';
+    const resourceId = unique('u-work-legacy');
     const { mainThreadId, controller, storage, memory } = await setup(resourceId);
     const now = new Date();
     await memory.saveThread({
@@ -205,6 +233,7 @@ describe('work threads (AIMock)', () => {
     const workThreads = createWorkThreads({
       getController: async () => controller,
       storage,
+      agent: chatAgent,
       agents: [{ id: 'planner', name: 'Planner', description: 'Plans.', modeId: 'plan' }],
     });
     const session = await workThreads.sessionForThread('legacy', resourceId);
@@ -212,7 +241,7 @@ describe('work threads (AIMock)', () => {
   });
 
   it('marks threads an earlier process left working or waiting as stopped', async () => {
-    const resourceId = 'u-work-recover';
+    const resourceId = unique('u-work-recover');
     const { mainThreadId, threads, controller, storage, memory } = await setup(resourceId);
     const now = new Date();
     for (const [id, status] of [
@@ -231,7 +260,11 @@ describe('work threads (AIMock)', () => {
         },
       });
     }
-    await createWorkThreads({ getController: async () => controller, storage }).recover();
+    await createWorkThreads({
+      getController: async () => controller,
+      storage,
+      agent: chatAgent,
+    }).recover();
     const statuses = Object.fromEntries(
       (await threads()).map((t) => [t.id, workThreadOf(t)?.status]),
     );
@@ -239,7 +272,7 @@ describe('work threads (AIMock)', () => {
   });
 
   it('queues a thread past the limit and starts it when a slot frees', async () => {
-    const resourceId = 'u-work-queue';
+    const resourceId = unique('u-work-queue');
     const { mainThreadId, threads, mainTexts, controller, storage, memory } =
       await setup(resourceId);
     const now = new Date();
@@ -257,6 +290,7 @@ describe('work threads (AIMock)', () => {
     const workThreads = createWorkThreads({
       getController: async () => controller,
       storage,
+      agent: chatAgent,
       maxWorking: 1,
     });
     const started = await workThreads.start({
@@ -286,10 +320,14 @@ describe('work threads (AIMock)', () => {
   });
 
   it("lets the main chat list, read and message the threads it started, and no other's", async () => {
-    const resourceId = 'u-work-steer';
+    const resourceId = unique('u-work-steer');
     const { mainThreadId, threads, mainTexts, controller, storage, memory } =
       await setup(resourceId);
-    const workThreads = createWorkThreads({ getController: async () => controller, storage });
+    const workThreads = createWorkThreads({
+      getController: async () => controller,
+      storage,
+      agent: chatAgent,
+    });
     const { threadId } = await workThreads.start({
       resourceId,
       parentThreadId: mainThreadId,
@@ -360,12 +398,13 @@ describe('work threads (AIMock)', () => {
   });
 
   it('refuses suggestions from a run that read untrusted content, with the host mark', async () => {
-    const resourceId = 'u-work-suggest-untrusted';
+    const resourceId = unique('u-work-suggest-untrusted');
     const { mainThreadId, controller, storage } = await setup(resourceId);
     const { RequestContext } = await import('@mastra/core/request-context');
     const workThreads = createWorkThreads({
       getController: async () => controller,
       storage,
+      agent: chatAgent,
       startsUntrusted: (rc) => (rc as InstanceType<typeof RequestContext>)?.get('tainted') === true,
       refusedSuggestion: { dropArgs: 'host-mark' },
     });
@@ -387,12 +426,13 @@ describe('work threads (AIMock)', () => {
   });
 
   it("runs a message sent mid-run as a run of its own, with the host's context, and reports both", async () => {
-    const resourceId = 'u-work-mid-run';
+    const resourceId = unique('u-work-mid-run');
     const { mainThreadId, controller, storage, memory } = await setup(resourceId);
     const contexts: Array<{ untrusted: boolean; marked: unknown }> = [];
     const workThreads = createWorkThreads({
       getController: async () => controller,
       storage,
+      agent: chatAgent,
       runContext: (context, thread) => {
         context.set('host.untrusted', thread.untrusted === true);
         contexts.push({ untrusted: thread.untrusted === true, marked: context.get('caller') });
@@ -418,11 +458,9 @@ describe('work threads (AIMock)', () => {
     expect(sent.running).toBe(true);
 
     const reports = async () =>
-      (await memory.listMessages({ threadId: mainThreadId })).messages.filter(
-        (m) => (m.content.metadata as Record<string, unknown> | undefined)?.[WORK_THREAD_KEY],
-      );
+      (await memory.listMessages({ threadId: mainThreadId })).messages.filter(isReport);
     await waitFor(async () => (await reports()).length === 2);
-    const texts = (await reports()).map((m) => m.content.content ?? '');
+    const texts = (await reports()).map(textOf);
     expect(texts[0]).toContain('Subject: Spring is here.');
     // Each report is judged by its own run: the second carries no words.
     expect(texts[1]).toMatch(/is done\.$/);

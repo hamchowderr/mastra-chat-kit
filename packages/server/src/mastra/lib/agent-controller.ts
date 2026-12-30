@@ -150,6 +150,7 @@ export function createChatAgentController(opts?: {
     ? createWorkThreads({
         getController: async (): Promise<AgentController> => controller,
         storage,
+        agent,
         // The controller's onSessionCreated (below) grants a thread's Session the same
         // tools unasked as the user's.
         openSession: openWorkSession,

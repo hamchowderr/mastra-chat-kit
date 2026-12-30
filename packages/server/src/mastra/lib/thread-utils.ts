@@ -39,6 +39,21 @@ export function messageText(m: any): string {
   return '';
 }
 
+/**
+ * Whether a stored message is a work thread's report: a notification signal from the
+ * `work-thread` source (lib/work-threads.ts REPORT_SOURCE, named here so this file does
+ * not import that one).
+ */
+// biome-ignore lint/suspicious/noExplicitAny: MastraDBMessage
+export function isWorkThreadReport(m: any): boolean {
+  const signal = m?.content?.metadata?.signal;
+  return (
+    m?.role === 'signal' &&
+    signal?.type === 'notification' &&
+    signal?.attributes?.source === 'work-thread'
+  );
+}
+
 /** Thread display title: explicit title → first user message snippet → "New chat". */
 // biome-ignore lint/suspicious/noExplicitAny: StorageThreadType
 export function threadTitle(thread: any, firstUserMessage?: string): string {
@@ -79,7 +94,8 @@ export function toUIMessage(m: any): {
 } {
   return {
     id: String(m?.id ?? `${m?.threadId ?? 't'}-${m?.createdAt ?? Math.random()}`),
-    role: m?.role === 'assistant' ? 'assistant' : 'user',
+    // A work thread's report is a notification to the chat's agent; it reads as the agent's.
+    role: m?.role === 'assistant' || isWorkThreadReport(m) ? 'assistant' : 'user',
     parts: [{ type: 'text', text: messageText(m) }, ...threadParts(m)],
   };
 }
