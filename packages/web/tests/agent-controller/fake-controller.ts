@@ -43,9 +43,9 @@ export function fakeController({
   send,
 }: {
   /** What one message POST answers instead of taking it (a refusal, say). */
-  send?: () => Response;
-  /** The events one /stream call plays back. */
-  stream?: Event[];
+  send?: () => Response | Promise<Response>;
+  /** The events one message plays back, or per message (counted from 0). */
+  stream?: Event[] | ((n: number) => Event[]);
   /** The events one /answer call (a resumed run) plays back. */
   answer?: Event[];
   threads?: Thread[];
@@ -73,6 +73,7 @@ export function fakeController({
       }
     }, 0);
   let threadSeq = 0;
+  let messageSeq = 0;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
@@ -98,7 +99,7 @@ export function fakeController({
         }
         if (sub === 'messages') {
           if (send) return send();
-          play(session, stream);
+          play(session, typeof stream === 'function' ? stream(messageSeq++) : stream);
           return Response.json({ ok: true });
         }
         if (sub === 'tool-suspension') {

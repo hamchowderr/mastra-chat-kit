@@ -139,7 +139,7 @@ export function AgentControllerChat({
     title: 'What’s on your mind today?',
     description: 'Ask a question, run some code, or browse the web.',
   };
-  const { transcript, status, sendMessage, answerQuestion } = controller;
+  const { transcript, status, sendMessage, answerQuestion, stop } = controller;
   // Goals are agent-driven — the agent calls its own `setGoal` tool for a standing
   // objective, so there's no goal control; `clearGoal` backs the goal card's dismiss.
   const { goal, clearGoal } = controller;
@@ -182,6 +182,7 @@ export function AgentControllerChat({
   const composer = (
     <Composer
       onSend={handleSend}
+      onStop={stop}
       toolsExtra={<PlanModeToggle on={plan.on} onToggle={plan.toggle} />}
       status={status === 'streaming' ? 'streaming' : status === 'error' ? 'error' : 'ready'}
       className="m-0 [&_[data-slot=input-group]]:border-border [&_[data-slot=input-group]]:bg-card [&_[data-slot=input-group]]:shadow-[var(--shadow-float)]"

@@ -37,7 +37,7 @@ export function MinimalChat({
   approvalViews?: ApprovalViews;
 }) {
   const controller = useAgentControllerChat();
-  const { transcript, status, sendMessage, answerQuestion, pendingSuspension } = controller;
+  const { transcript, status, sendMessage, answerQuestion, pendingSuspension, stop } = controller;
   const [input, setInput] = useState('');
 
   const busy = status === 'streaming';
@@ -109,10 +109,12 @@ export function MinimalChat({
           aria-label="Message"
           className="h-10 flex-1 rounded-lg border border-border bg-background px-3 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-ring"
         />
+        {/* While an answer streams the button is Stop: it aborts the run. */}
         <button
-          type="submit"
-          disabled={busy || !input.trim()}
-          aria-label={busy ? 'Working' : 'Send'}
+          type={busy ? 'button' : 'submit'}
+          onClick={busy ? stop : undefined}
+          disabled={!busy && !input.trim()}
+          aria-label={busy ? 'Stop' : 'Send'}
           className="flex size-10 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-[scale,opacity] enabled:active:scale-95 disabled:opacity-40"
         >
           {busy ? <SquareIcon className="size-4" /> : <SendIcon className="size-4" />}

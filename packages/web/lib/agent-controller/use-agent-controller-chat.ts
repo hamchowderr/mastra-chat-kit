@@ -95,6 +95,9 @@ export function useAgentControllerChat(options: UseAgentControllerChatOptions = 
   const [transcript, setTranscript] = useState<AgentControllerTranscript>(emptyTranscript);
   const transcriptRef = useRef(transcript);
   transcriptRef.current = transcript;
+  // True while a send is on its way (large attachments can take a while), so a second
+  // click or Enter can't post the same message twice.
+  const sendingRef = useRef(false);
   const [status, setStatus] = useState<AgentControllerStatus>('ready');
   // Recurring schedules the agent has set up (fetched, not folded from events —
   // schedule CRUD goes through the start/stop_schedule tools, so the panel refetches
@@ -344,6 +347,12 @@ export function useAgentControllerChat(options: UseAgentControllerChatOptions = 
       if (!text.trim() && !opts?.files?.length) {
         return false;
       }
+      if (sendingRef.current) return false;
+      sendingRef.current = true;
+      // A question card the user left unanswered: Mastra parks its run until it is
+      // answered or aborted, and a new message doesn't release it, so abort it first
+      // (that settles it as declined) and drop the card.
+      const unanswered = transcriptRef.current.pendingSuspension;
       // NOTE: no optimistic user message — the AgentController echoes the user turn as its
       // own `message_start`/`message_end` (role=user) at the start of the run. Adding
       // our own would render the user's message twice (different ids → both kept).
@@ -368,6 +377,10 @@ export function useAgentControllerChat(options: UseAgentControllerChatOptions = 
         );
         // An id the server doesn't list is refused there and the turn runs on the current model.
         if (opts?.model) await session.switchModel(opts.model).catch(() => undefined);
+        if (unanswered) {
+          await session.abort().catch(() => undefined);
+          setTranscript((s) => ({ ...s, pendingSuspension: null }));
+        }
         await listen(key, session);
         await session.sendMessage(
           {
@@ -391,6 +404,8 @@ export function useAgentControllerChat(options: UseAgentControllerChatOptions = 
         setTranscript((s) => ({ ...s, error: failureReason(err) }));
         setStatus('error');
         return false;
+      } finally {
+        sendingRef.current = false;
       }
     },
     [listen, openSession, unsubscribe, sessionKey],
