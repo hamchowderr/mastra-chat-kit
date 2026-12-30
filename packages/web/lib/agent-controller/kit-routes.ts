@@ -36,7 +36,13 @@ export async function fetchApprovalInfo(
 }
 
 /** What a work thread waits on (`/threads/:id/pending`); empty for an ordinary thread. */
-export type ThreadPending = { work?: boolean; running?: boolean; events?: ControllerEvent[] };
+export type ThreadPending = {
+  work?: boolean;
+  running?: boolean;
+  events?: ControllerEvent[];
+  /** The controller mode the thread runs in (a specialist's, for a chat with one). */
+  modeId?: string;
+};
 
 /** A stored conversation's messages and what it waits on, fetched together. */
 export async function loadThread(threadId: string) {

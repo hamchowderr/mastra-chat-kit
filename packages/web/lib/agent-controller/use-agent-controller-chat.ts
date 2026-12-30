@@ -244,6 +244,7 @@ export function useAgentControllerChat(options: UseAgentControllerChatOptions = 
       try {
         const session = await openSession();
         const key = sessionKey();
+        let switched: string | undefined;
         if (key === SELF_SESSION) {
           // Continue the conversation shown, or start a new one.
           if (!threadRef.current) {
@@ -253,11 +254,22 @@ export function useAgentControllerChat(options: UseAgentControllerChatOptions = 
           }
           boundRef.current = threadRef.current;
           // A work thread keeps the mode it was started in (server lib/work-threads.ts).
-          if (opts?.mode) await session.switchMode(opts.mode).catch(() => undefined);
+          if (opts?.mode) {
+            switched = await session
+              .switchMode(opts.mode)
+              .then(() => opts.mode)
+              .catch(() => undefined);
+          }
         }
         setTranscript((s) =>
           reduceAgentControllerEvent(s, { type: '__thread__', threadId: threadRef.current }),
         );
+        // The session's own mode_changed can come before the stream is open: the transcript
+        // records the switch itself, so a chat with a specialist knows who it is with.
+        if (switched) {
+          const modeId = switched;
+          setTranscript((s) => reduceAgentControllerEvent(s, { type: 'mode_changed', modeId }));
+        }
         // An id the server doesn't list is refused there and the turn runs on the current model.
         if (opts?.model) await session.switchModel(opts.model).catch(() => undefined);
         if (unanswered) {
@@ -451,6 +463,7 @@ export function useAgentControllerChat(options: UseAgentControllerChatOptions = 
             {
               ...emptyTranscript(),
               threadId,
+              activeMode: pending.modeId ?? null,
               messages: uiMessagesToAgentController(data.messages ?? []),
             },
             pending.events ?? [],

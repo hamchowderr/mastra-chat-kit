@@ -1,6 +1,7 @@
 'use client';
 
 import { BotIcon, UserIcon } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import {
   Conversation,
   ConversationContent,
@@ -22,6 +23,7 @@ import type { ApprovalViews } from '@/components/chat/approval-view';
 import { ChatMarkdown } from '@/components/chat/chat-markdown';
 import { Composer, type ComposerSubmit, type ModelOption } from '@/components/chat/composer';
 import { PlanModeToggle, usePlanMode } from '@/components/chat/plan-mode';
+import { TalkTo } from '@/components/chat/talk-to';
 import {
   AskUserPrompt,
   GeneratedImage,
@@ -45,6 +47,7 @@ import {
   type PendingPlan,
   type SubagentRun,
 } from '@/lib/agent-controller/events';
+import { talkingTo, useSpecialists } from '@/lib/agent-controller/specialists';
 import type { UseAgentControllerChat } from '@/lib/agent-controller/use-agent-controller-chat';
 import { cn } from '@/lib/utils';
 
@@ -148,6 +151,15 @@ export function AgentControllerChat({
   // switches the session back to Chat — `mode_changed` — so the toggle follows it off.
   const { pendingPlan, activeMode, respondToPlan } = controller;
   const plan = usePlanMode(activeMode);
+  // Talk to a specialist directly (Grok-style): picked on a new chat, then kept by the
+  // thread's own mode, which Mastra restores when the chat is opened again.
+  const specialists = useSpecialists();
+  const [picked, setPicked] = useState<string | undefined>();
+  const started = controller.transcript.messages.length > 0;
+  useEffect(() => {
+    if (!started) setPicked(undefined);
+  }, [started]);
+  const partner = talkingTo(specialists, started, activeMode, picked);
   const planView: PlanView = { pendingPlan, activeMode, respondToPlan };
   const {
     messages,
@@ -169,7 +181,8 @@ export function AgentControllerChat({
     sendMessage(text, {
       model,
       webSearch,
-      mode: plan.mode,
+      // A specialist's chat stays in its mode; the main chat sends Chat or Plan.
+      mode: partner ? partner.modeId : plan.mode,
       files: files?.map((f) => ({ url: f.url, mediaType: f.mediaType, filename: f.filename })),
     });
 
@@ -183,7 +196,7 @@ export function AgentControllerChat({
     <Composer
       onSend={handleSend}
       onStop={stop}
-      toolsExtra={<PlanModeToggle on={plan.on} onToggle={plan.toggle} />}
+      toolsExtra={partner ? null : <PlanModeToggle on={plan.on} onToggle={plan.toggle} />}
       status={status === 'streaming' ? 'streaming' : status === 'error' ? 'error' : 'ready'}
       className="m-0 [&_[data-slot=input-group]]:border-border [&_[data-slot=input-group]]:bg-card [&_[data-slot=input-group]]:shadow-[var(--shadow-float)]"
       footerExtra={contextSlot}
@@ -219,13 +232,20 @@ export function AgentControllerChat({
         <div className="flex flex-1 flex-col items-center justify-center gap-6 px-4">
           <div className="animate-fade-up space-y-2 text-center">
             <h1 className="text-balance font-semibold text-3xl tracking-tight sm:text-4xl">
-              {greeting.title}
+              {partner ? `Talk to ${partner.name}` : greeting.title}
             </h1>
-            {greeting.description && (
-              <p className="text-base text-muted-foreground">{greeting.description}</p>
+            {partner ? (
+              <p className="text-base text-muted-foreground">
+                This chat goes straight to {partner.name}, without the main chat in between.
+              </p>
+            ) : (
+              greeting.description && (
+                <p className="text-base text-muted-foreground">{greeting.description}</p>
+              )
             )}
           </div>
-          {starterPills}
+          <TalkTo specialists={specialists} value={picked} onChange={setPicked} />
+          {partner ? null : starterPills}
           <div className="w-full max-w-3xl">{composer}</div>
           {goal && (
             <div className="w-full max-w-3xl">

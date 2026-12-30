@@ -42,6 +42,25 @@ test('streams a text answer to a greeting', async ({ page }) => {
   await expect(convo(page).getByText(/how can i help/i)).toBeVisible();
 });
 
+test('talks to a specialist directly, and the chat stays with it', async ({ page }) => {
+  // The server's specialists show as a "Talk to" choice on a new chat.
+  await page.getByRole('button', { name: 'Writer', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Talk to Writer' })).toBeVisible();
+  // The Plan toggle belongs to the main chat only.
+  await expect(page.getByRole('button', { name: /plan/i })).toHaveCount(0);
+  await send(page, 'Hello');
+  await expect(convo(page).getByText(/how can i help/i)).toBeVisible();
+  await expect(page.getByRole('button', { name: /plan/i })).toHaveCount(0);
+  // The chat is listed with who it is with, and opening it again keeps it with Writer.
+  const listed = page.getByRole('button', { name: /Writer$/ }).first();
+  await expect(listed).toBeVisible();
+  await page.getByRole('button', { name: 'New chat' }).click();
+  await expect(page.getByRole('button', { name: 'Plan' })).toBeVisible();
+  await listed.click();
+  await expect(convo(page).getByText(/how can i help/i)).toBeVisible();
+  await expect(page.getByRole('button', { name: /plan/i })).toHaveCount(0);
+});
+
 /**
  * The controller gates every tool behind approval, so a tool turn parks on a
  * Confirmation card until someone decides. Assert the card, approve, and let the

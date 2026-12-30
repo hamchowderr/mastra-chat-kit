@@ -245,6 +245,8 @@ const ENGINE_FILES = [
   // Unread marks, counts, per-thread cost and hidden-tab alerts (opening a thread marks it read).
   'lib/agent-controller/monitor-extras.ts',
   'lib/agent-controller/tool-marks.ts',
+  // The specialists a person can talk to directly (modes named as-<id> on the server).
+  'lib/agent-controller/specialists.ts',
 ];
 {
   const c = classify(ENGINE_FILES);
@@ -409,6 +411,7 @@ const TOOL_VIEW_FILES = [
 const CHAT_FILES = [
   'components/chat/chat-switcher.tsx',
   'components/chat/agent-controller-chat.tsx',
+  'components/chat/talk-to.tsx',
   // AgentController mode's own shell. chat-switcher.tsx imports agent-controller-sidebar and
   // workbench-panel directly, and workbench-panel pulls the four panels — so
   // omitting them shipped a chat-switcher that could not compile (bd b5y).

@@ -175,6 +175,11 @@
           "path": "lib/agent-controller/tool-marks.ts",
           "type": "registry:lib",
           "target": "lib/agent-controller/tool-marks.ts"
+        },
+        {
+          "path": "lib/agent-controller/specialists.ts",
+          "type": "registry:lib",
+          "target": "lib/agent-controller/specialists.ts"
         }
       ]
     },
@@ -499,6 +504,11 @@
           "path": "components/chat/agent-controller-chat.tsx",
           "type": "registry:component",
           "target": "components/chat/agent-controller-chat.tsx"
+        },
+        {
+          "path": "components/chat/talk-to.tsx",
+          "type": "registry:component",
+          "target": "components/chat/talk-to.tsx"
         },
         {
           "path": "components/chat/agent-controller-sidebar.tsx",
