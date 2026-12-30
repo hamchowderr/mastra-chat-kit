@@ -120,6 +120,9 @@ const envSchema = z
       .string()
       .default('./knowledge')
       .transform((p) => packageRelative(p)),
+    // Sample pages for looking at the knowledge map (lib/knowledge-test-data.ts), in a scope
+    // no agent holds. On adds them at boot, off removes them.
+    KNOWLEDGE_TEST_DATA: boolish.default(false),
     // Anthropic prompt caching: Mastra's AnthropicCacheProcessor marks the system prompt
     // and the conversation tail (lib/turn-context.ts). Other providers are left alone.
     PROMPT_CACHE: boolish.default(true),

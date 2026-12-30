@@ -31,7 +31,12 @@ import {
   WORKSPACE_ROOT,
 } from './lib/agent-controller';
 import { createServerAuth } from './lib/auth';
-import { chatKnowledge, KNOWLEDGE_SCOPE, syncChatKnowledge } from './lib/chat-knowledge';
+import {
+  applyTestData,
+  chatKnowledge,
+  KNOWLEDGE_SCOPE,
+  syncChatKnowledge,
+} from './lib/chat-knowledge';
 import { doltConfigured, ensureDatabase } from './lib/dolt';
 import { features } from './lib/features';
 import { getImage } from './lib/image-store';
@@ -235,5 +240,12 @@ if (features.knowledge) {
         mastra.getLogger().info('Knowledge synced', { dir: env.KNOWLEDGE_DIR, ...counts });
     },
     (error: unknown) => mastra.getLogger().error('Knowledge sync failed', { error }),
+  );
+  await applyTestData().then(
+    (counts) => {
+      if (counts.added || counts.removed)
+        mastra.getLogger().info('Knowledge test data changed', counts);
+    },
+    (error: unknown) => mastra.getLogger().error('Knowledge test data failed', { error }),
   );
 }

@@ -12,6 +12,7 @@
 import { fastembed } from '@mastra/fastembed';
 import { env } from '../../lib/env';
 import { createChatKnowledge, folderSource, syncNotes } from './knowledge';
+import { addTestData, removeTestData } from './knowledge-test-data';
 import { getSharedStore, getSharedVector } from './memory';
 
 /** The org scope every chat run holds, where the synced pages live. */
@@ -26,4 +27,11 @@ export const chatKnowledge = createChatKnowledge({
 /** Mirror KNOWLEDGE_DIR into the org scope. index.ts runs it at boot. */
 export function syncChatKnowledge() {
   return syncNotes(chatKnowledge, KNOWLEDGE_SCOPE, folderSource(env.KNOWLEDGE_DIR));
+}
+
+/** Add or remove the map's test pages, as KNOWLEDGE_TEST_DATA says. index.ts runs it at boot. */
+export async function applyTestData(on = env.KNOWLEDGE_TEST_DATA) {
+  return on
+    ? { added: await addTestData(chatKnowledge) }
+    : { removed: await removeTestData(chatKnowledge) };
 }
