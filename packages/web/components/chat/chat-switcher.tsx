@@ -95,6 +95,7 @@ export function ChatSwitcher({
       collapsed={collapsed}
       onToggleCollapse={onToggleCollapse}
       fill={fill}
+      agentsHref="/monitor"
     />
   );
   const workbenchOpen = !rightCollapsed && workbenchTabs.length > 0;
