@@ -27,6 +27,9 @@ importers:
       '@ai-sdk/openai':
         specifier: ^4.0.20
         version: 4.0.20(zod@4.4.3)
+      '@chat-adapter/slack':
+        specifier: 4.44.0
+        version: 4.44.0(ai@7.0.37(zod@4.4.3))(zod@4.4.3)
       '@libsql/client':
         specifier: 0.18.0
         version: 0.18.0
@@ -859,12 +862,16 @@ packages:
     resolution: {integrity: sha512-xVvVzpSRXbEPu5Zzh3x46qwMchvcKlzM1+Psjtb3IUVsowP0nPpx8Gfjn27spfUIQsGwJUebjDXGxcdL3ExE+g==}
     engines: {node: '>=20'}
 
+  '@chat-adapter/shared@4.44.0':
+    resolution: {integrity: sha512-g6MmtkFLVE3Fn19Ly8e+3bZTAw5Kzh/2oP3qKRaVW0IPwVLDa2GRq/Q5fpGS+Xmzn2oqzpaHJrRuQRdWjLboqg==}
+    engines: {node: '>=20'}
+
   '@chat-adapter/shared@4.49.0':
     resolution: {integrity: sha512-Y4gkgNyup9elR4vu4ALzOgKmUR9G3l7FfF4lnF+xiTdW8+z78lS/UhtOcoAFsl5lT1wHVnyPwBoAlK153ON6Hg==}
     engines: {node: '>=20'}
 
-  '@chat-adapter/slack@4.49.0':
-    resolution: {integrity: sha512-/Fe2RK4GpjaUdZ1d1eA/BBRPAKOQulcXYnfW+AOYH+FJQ7fQjJcf+nfbqrTmowp3u7vFEcz3sXStlUGIXWi+/g==}
+  '@chat-adapter/slack@4.44.0':
+    resolution: {integrity: sha512-pY8QKy/cKjBX/m+h/j7zSSNfXYEiDTqu0wyjDMPyTg0T7WsDRZZZzdZD9I49cP9rZsr3k+5mb4zbyQMBmGRn+A==}
     engines: {node: '>=20'}
 
   '@chat-adapter/teams@4.49.0':
@@ -4034,9 +4041,6 @@ packages:
     resolution: {integrity: sha512-FHfa+lmNjQZfJz1q8wKqIDwC6DExcHt/pkjNQb09a3NPjCKg2rhu5qb2S4r76ASyFNNtuFooJpZe37OgudVGtQ==}
     engines: {node: '>=4'}
 
-  axios@1.20.0:
-    resolution: {integrity: sha512-r8aOh8j9cGKpgQAqpzrUHnSIc6a59Y3Xf/cv8sy1DrHCkZHzQGEuoq1tARk6qSyDdtQGSDgpb9kFlruzPvrgwg==}
-
   axios@1.22.0:
     resolution: {integrity: sha512-lVasoE0YvI6ep7jo1dAsukB7lV6VO7uqQZv03ylIc4g7Y2Vamnl0Fim+EBPgp24gUPgqbDXRAMvynAW4KK119g==}
 
@@ -5137,15 +5141,6 @@ packages:
   flru@1.0.2:
     resolution: {integrity: sha512-kWyh8ADvHBFz6ua5xYOPnUroZTT/bwWfrCeL0Wj1dzG4/YOmOcfJ99W8dOVyyynJN35rZ9aCOtHChqQovV7yog==}
     engines: {node: '>=6'}
-
-  follow-redirects@1.16.1:
-    resolution: {integrity: sha512-FNvFGzoMLWmE6Yj9spb/zjd7yiNCHiAW9/Tg9CXrQ8wuu32HtlJOwWO11OJafl5FfY3DxTdQ0vj42zU1kvv5jg==}
-    engines: {node: '>=4.0'}
-    peerDependencies:
-      debug: '*'
-    peerDependenciesMeta:
-      debug:
-        optional: true
 
   follow-redirects@1.16.3:
     resolution: {integrity: sha512-toOSoqN6d51Wjf1aOFJYcoVv1aND9rj/CwjLU0Vz40oDuSpWDayCeKe4JpL5NL0WdFvoOOCI3BRo69HahjbR1A==}
@@ -6913,10 +6908,6 @@ packages:
 
   proxy-from-env@1.1.0:
     resolution: {integrity: sha512-D+zkORCbA9f1tdWRK0RaCR3GPv50cMxcrz4X8k5LTSUD1Dkw47mKJEZQNunItRTkWwgtaUSo1RVFRIG9ZXiFYg==}
-
-  proxy-from-env@2.1.0:
-    resolution: {integrity: sha512-cJ+oHTW1VAEa8cJslgmUZrc+sjRKgAKl3Zyse6+PV38hZe/V6Z14TbCuXcan9F9ghlz4QrFr2c92TNF82UkYHA==}
-    engines: {node: '>=10'}
 
   psl@1.15.0:
     resolution: {integrity: sha512-JZd3gMVBAVQkSs6HdNZo9Sdo0LNcQeMNP3CozBJb3JYC/QUYZTnKxP+f8oWRX4rHP5EurWxqAHTSwUCjlNKa1w==}
@@ -8832,6 +8823,15 @@ snapshots:
       - workflow
       - zod
 
+  '@chat-adapter/shared@4.44.0(ai@7.0.37(zod@4.4.3))(zod@4.4.3)':
+    dependencies:
+      chat: 4.44.0(ai@7.0.37(zod@4.4.3))(zod@4.4.3)
+    transitivePeerDependencies:
+      - ai
+      - supports-color
+      - workflow
+      - zod
+
   '@chat-adapter/shared@4.49.0(@opentelemetry/api@1.9.1)(ai@7.0.37(zod@4.4.3))(zod@4.4.3)':
     dependencies:
       chat: 4.49.0(@opentelemetry/api@1.9.1)(ai@7.0.37(zod@4.4.3))(zod@4.4.3)
@@ -8842,14 +8842,13 @@ snapshots:
       - workflow
       - zod
 
-  '@chat-adapter/slack@4.49.0(@opentelemetry/api@1.9.1)(ai@7.0.37(zod@4.4.3))(zod@4.4.3)':
+  '@chat-adapter/slack@4.44.0(ai@7.0.37(zod@4.4.3))(zod@4.4.3)':
     dependencies:
-      '@chat-adapter/shared': 4.49.0(@opentelemetry/api@1.9.1)(ai@7.0.37(zod@4.4.3))(zod@4.4.3)
+      '@chat-adapter/shared': 4.44.0(ai@7.0.37(zod@4.4.3))(zod@4.4.3)
       '@slack/socket-mode': 2.0.7
       '@slack/web-api': 7.19.0
-      chat: 4.49.0(@opentelemetry/api@1.9.1)(ai@7.0.37(zod@4.4.3))(zod@4.4.3)
+      chat: 4.44.0(ai@7.0.37(zod@4.4.3))(zod@4.4.3)
     transitivePeerDependencies:
-      - '@opentelemetry/api'
       - ai
       - bufferutil
       - debug
@@ -9592,7 +9591,7 @@ snapshots:
       '@mastra/core': 1.91.0(@bufbuild/protobuf@2.17.0)(@opentelemetry/api@1.9.1)(ai@7.0.37(zod@4.4.3))(express@5.3.0)(rxjs@7.8.2)(zod@4.4.3)
       '@mastra/discord': 1.3.5(@mastra/core@1.91.0(@bufbuild/protobuf@2.17.0)(@opentelemetry/api@1.9.1)(ai@7.0.37(zod@4.4.3))(express@5.3.0)(rxjs@7.8.2)(zod@4.4.3))(@opentelemetry/api@1.9.1)(ai@7.0.37(zod@4.4.3))(zod@4.4.3)
       '@mastra/mcp': 2.13.2(@mastra/core@1.91.0(@bufbuild/protobuf@2.17.0)(@opentelemetry/api@1.9.1)(ai@7.0.37(zod@4.4.3))(express@5.3.0)(rxjs@7.8.2)(zod@4.4.3))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(tsx@4.22.4)(zod@4.4.3)
-      '@mastra/slack': 1.13.0(@mastra/core@1.91.0(@bufbuild/protobuf@2.17.0)(@opentelemetry/api@1.9.1)(ai@7.0.37(zod@4.4.3))(express@5.3.0)(rxjs@7.8.2)(zod@4.4.3))(@opentelemetry/api@1.9.1)(ai@7.0.37(zod@4.4.3))(zod@4.4.3)
+      '@mastra/slack': 1.13.0(@mastra/core@1.91.0(@bufbuild/protobuf@2.17.0)(@opentelemetry/api@1.9.1)(ai@7.0.37(zod@4.4.3))(express@5.3.0)(rxjs@7.8.2)(zod@4.4.3))(ai@7.0.37(zod@4.4.3))(zod@4.4.3)
       '@mastra/teams': 0.1.7(@mastra/core@1.91.0(@bufbuild/protobuf@2.17.0)(@opentelemetry/api@1.9.1)(ai@7.0.37(zod@4.4.3))(express@5.3.0)(rxjs@7.8.2)(zod@4.4.3))(@opentelemetry/api@1.9.1)(ai@7.0.37(zod@4.4.3))(zod@4.4.3)
       '@mastra/telegram': 0.2.6(@mastra/core@1.91.0(@bufbuild/protobuf@2.17.0)(@opentelemetry/api@1.9.1)(ai@7.0.37(zod@4.4.3))(express@5.3.0)(rxjs@7.8.2)(zod@4.4.3))(@opentelemetry/api@1.9.1)(ai@7.0.37(zod@4.4.3))(zod@4.4.3)
       zod: 4.4.3
@@ -9909,12 +9908,11 @@ snapshots:
     optionalDependencies:
       '@mastra/mcp': 2.13.2(@mastra/core@1.91.0(@bufbuild/protobuf@2.17.0)(@opentelemetry/api@1.9.1)(ai@7.0.37(zod@4.4.3))(express@5.3.0)(rxjs@7.8.2)(zod@4.4.3))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(tsx@4.22.4)(zod@4.4.3)
 
-  '@mastra/slack@1.13.0(@mastra/core@1.91.0(@bufbuild/protobuf@2.17.0)(@opentelemetry/api@1.9.1)(ai@7.0.37(zod@4.4.3))(express@5.3.0)(rxjs@7.8.2)(zod@4.4.3))(@opentelemetry/api@1.9.1)(ai@7.0.37(zod@4.4.3))(zod@4.4.3)':
+  '@mastra/slack@1.13.0(@mastra/core@1.91.0(@bufbuild/protobuf@2.17.0)(@opentelemetry/api@1.9.1)(ai@7.0.37(zod@4.4.3))(express@5.3.0)(rxjs@7.8.2)(zod@4.4.3))(ai@7.0.37(zod@4.4.3))(zod@4.4.3)':
     dependencies:
-      '@chat-adapter/slack': 4.49.0(@opentelemetry/api@1.9.1)(ai@7.0.37(zod@4.4.3))(zod@4.4.3)
+      '@chat-adapter/slack': 4.44.0(ai@7.0.37(zod@4.4.3))(zod@4.4.3)
       '@mastra/core': 1.91.0(@bufbuild/protobuf@2.17.0)(@opentelemetry/api@1.9.1)(ai@7.0.37(zod@4.4.3))(express@5.3.0)(rxjs@7.8.2)(zod@4.4.3)
     transitivePeerDependencies:
-      - '@opentelemetry/api'
       - ai
       - bufferutil
       - debug
@@ -11410,7 +11408,7 @@ snapshots:
       '@slack/types': 2.22.0
       '@types/node': 25.9.4
       '@types/retry': 0.12.0
-      axios: 1.20.0
+      axios: 1.23.0
       eventemitter3: 5.0.4
       form-data: 4.0.6
       is-electron: 2.2.2
@@ -12162,16 +12160,6 @@ snapshots:
   aws-ssl-profiles@1.1.2: {}
 
   axe-core@4.14.1: {}
-
-  axios@1.20.0:
-    dependencies:
-      follow-redirects: 1.16.1
-      form-data: 4.0.6
-      https-proxy-agent: 5.0.1
-      proxy-from-env: 2.1.0
-    transitivePeerDependencies:
-      - debug
-      - supports-color
 
   axios@1.22.0:
     dependencies:
@@ -13376,8 +13364,6 @@ snapshots:
   flatted@3.4.2: {}
 
   flru@1.0.2: {}
-
-  follow-redirects@1.16.1: {}
 
   follow-redirects@1.16.3: {}
 
@@ -15464,8 +15450,6 @@ snapshots:
       - supports-color
 
   proxy-from-env@1.1.0: {}
-
-  proxy-from-env@2.1.0: {}
 
   psl@1.15.0:
     dependencies:

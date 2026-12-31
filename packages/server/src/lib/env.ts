@@ -161,6 +161,29 @@ const envSchema = z
     // ends; these bound one left open, e.g. while a run waits on an approval.
     FIRECRAWL_BROWSER_TTL: z.coerce.number().int().min(30).max(3600).default(600),
     FIRECRAWL_BROWSER_IDLE_TTL: z.coerce.number().int().min(10).max(3600).default(300),
+    // Slack (lib/slack-channel.ts): the chat agent in direct messages and mentions. Setting
+    // both keys turns it on. Blank = off, and the Slack address doesn't exist.
+    SLACK_BOT_TOKEN: z
+      .string()
+      .optional()
+      .transform((v) => v?.trim() || undefined),
+    SLACK_SIGNING_SECRET: z
+      .string()
+      .optional()
+      .transform((v) => v?.trim() || undefined),
+    // Who may use it: Slack member IDs, separated by commas. Blank = nobody.
+    SLACK_ALLOWED_USERS: z
+      .string()
+      .default('')
+      .transform((v) =>
+        v
+          .split(',')
+          .map((id) => id.trim())
+          .filter(Boolean),
+      )
+      .pipe(
+        z.array(z.string().regex(/^[UW][A-Z0-9]+$/, 'Must be Slack member IDs, such as U012AB3CD')),
+      ),
     // The time zone for a turn whose browser sent none (a scheduled run, an old client):
     // an IANA name such as `America/New_York`. The agent's clock shows the time in it
     // (src/mastra/lib/turn-context.ts). An unknown name falls back to UTC.
@@ -204,6 +227,9 @@ const envSchema = z
     // secret, and the token's `sub` (the signed-in user) picks that user's Session,
     // so each user gets their own threads. Unset = one shared Session.
     MASTRA_JWT_SECRET: z.string().min(32, 'MASTRA_JWT_SECRET must be at least 32 chars').optional(),
+  })
+  .refine((e) => Boolean(e.SLACK_BOT_TOKEN) === Boolean(e.SLACK_SIGNING_SECRET), {
+    message: 'Set both SLACK_BOT_TOKEN and SLACK_SIGNING_SECRET, or neither.',
   })
   .refine(
     // Provider-agnostic. `CHAT_MODEL` is resolved by Mastra's model router, which derives

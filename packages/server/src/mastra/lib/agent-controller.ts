@@ -23,6 +23,7 @@ import {
   type Session,
 } from '@mastra/core/agent-controller';
 import type { MastraBrowser } from '@mastra/core/browser';
+import type { AgentControllerChannelsConfig } from '@mastra/core/channels';
 import { InMemoryStore, type MastraStorage } from '@mastra/core/storage';
 import type { Workspace } from '@mastra/core/workspace';
 import { env } from '../../lib/env';
@@ -67,6 +68,10 @@ const CHAT_MODEL_ID = env.CHAT_MODEL;
  */
 const firecrawlBrowserLib =
   defaultFeatures.browser === 'firecrawl' ? await import('./firecrawl-browser') : null;
+
+/** lib/slack-channel.ts, loaded only with Slack's keys set, so a server without them has none of it. */
+const slackChannelLib =
+  env.SLACK_BOT_TOKEN && env.SLACK_SIGNING_SECRET ? await import('./slack-channel') : null;
 
 /**
  * The resource id of the one shared Session the kit serves by default. With
@@ -143,6 +148,8 @@ export function createChatAgentController(opts?: {
   workspace?: Workspace;
   /** Where the Knowledge pages its agents open are saved (lib/page-opens.ts). Omit to save none. */
   pageOpens?: PageOpens;
+  /** Chat apps the controller answers in (lib/slack-channel.ts). Omit for none. */
+  channels?: AgentControllerChannelsConfig;
 }): AgentController {
   const f = defaultFeatures;
   const agent = chatAgent;
@@ -291,6 +298,7 @@ export function createChatAgentController(opts?: {
     // Every tool is approval-gated by the controller (HITL), so nothing runs without
     // an explicit decision. Live: the SHARED workspace (also on the chat agent).
     workspace,
+    ...(opts?.channels ? { channels: opts.channels } : {}),
   });
   // Each run's hosted browser sessions close when the run ends.
   // Every Session runs the read-only and bookkeeping tools without an approval card
@@ -382,6 +390,15 @@ export function getChatAgentControllerInstance(): AgentController {
       workspace: getChatWorkspace(),
       storage: createAgentControllerStore(),
       ...(defaultFeatures.knowledge ? { pageOpens: chatPageOpens } : {}),
+      ...(slackChannelLib && env.SLACK_BOT_TOKEN && env.SLACK_SIGNING_SECRET
+        ? {
+            channels: slackChannelLib.createSlackChannel({
+              botToken: env.SLACK_BOT_TOKEN,
+              signingSecret: env.SLACK_SIGNING_SECRET,
+              allowedUsers: env.SLACK_ALLOWED_USERS,
+            }),
+          }
+        : {}),
     });
     // Sessions left idle are released (threads and messages stay stored).
     if (env.SESSION_IDLE_MINUTES > 0) {
