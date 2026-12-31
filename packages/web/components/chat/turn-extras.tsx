@@ -184,7 +184,7 @@ export function UsageContext({
         cachedInputTokens: usage.cachedInputTokens,
       }}
     >
-      <ContextTrigger />
+      <ContextTrigger className="px-2 @lg/composer:px-3 @max-xs/composer:[&>span]:sr-only" />
       <ContextContent>
         <ContextContentHeader />
         <ContextContentBody>

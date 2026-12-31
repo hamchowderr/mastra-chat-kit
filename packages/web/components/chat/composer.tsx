@@ -290,8 +290,10 @@ export function Composer({
           disabled={disabled}
         />
       </PromptInputBody>
-      <PromptInputFooter>
-        <PromptInputTools>
+      {/* The row follows the box's own width, not the screen's: in a narrow box (a phone, a
+          side panel) its buttons drop their words, which stay for screen readers. */}
+      <PromptInputFooter className="@container/composer">
+        <PromptInputTools className="gap-0.5 @lg/composer:gap-1">
           {toolsExtra}
           <PromptInputActionMenu>
             <PromptInputActionMenuTrigger
@@ -308,10 +310,10 @@ export function Composer({
               onClick={() => setWebSearch((v) => !v)}
               tooltip={{ content: 'Search the web', shortcut: '⌘K' }}
               variant={webSearch ? 'default' : 'ghost'}
-              className="transition active:scale-[0.96]"
+              className="px-2 transition active:scale-[0.96] @lg/composer:px-3"
             >
               <GlobeIcon className="size-4" />
-              <span>Search</span>
+              <span className="sr-only @lg/composer:not-sr-only">Search</span>
             </PromptInputButton>
           )}
           {/* The Model Selector element. Paged by provider: ◀ / ▶ switch provider,
@@ -331,10 +333,10 @@ export function Composer({
                 <PromptInputButton
                   variant="ghost"
                   tooltip={{ content: 'Choose model' }}
-                  className="transition active:scale-[0.96]"
+                  className="min-w-8 shrink px-2 transition active:scale-[0.96] @lg/composer:px-3"
                 >
                   <ModelSelectorLogo provider={currentModel.provider} />
-                  <span>{currentModel.name}</span>
+                  <span className="truncate @max-2xs/composer:sr-only">{currentModel.name}</span>
                 </PromptInputButton>
               </ModelSelectorTrigger>
               <ModelSelectorContent>
@@ -386,7 +388,7 @@ export function Composer({
             </ModelSelector>
           )}
         </PromptInputTools>
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1 @lg/composer:gap-2">
           {footerExtra}
           {speech && speechSupported && (
             <SpeechInput

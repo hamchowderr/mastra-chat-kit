@@ -21,10 +21,11 @@ export function PlanModeToggle({ on, onToggle }: { on: boolean; onToggle: () => 
       tooltip={{ content: 'Plan first: the agent proposes a plan for you to approve' }}
       variant={on ? 'default' : 'ghost'}
       aria-pressed={on}
-      className="transition active:scale-[0.96]"
+      className="px-2 transition active:scale-[0.96] @lg/composer:px-3"
     >
       <ListChecksIcon className="size-4" />
-      <span>Plan</span>
+      {/* The word shows where the composer has room (its `composer` container). */}
+      <span className="sr-only @lg/composer:not-sr-only">Plan</span>
     </PromptInputButton>
   );
 }

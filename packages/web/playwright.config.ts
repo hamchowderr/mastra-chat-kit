@@ -17,7 +17,7 @@ import { defineConfig, devices } from '@playwright/test';
 // ABSOLUTE path on purpose: under `mastra dev` the server's cwd shifts between
 // module load and request time, so a relative `file:./x.db` splits reads/writes
 // across two files (empty sidebar). An absolute URL pins every op to one DB, and
-// matches the file `e2e/global-setup.ts` resets.
+// matches the file `e2e/reset-db.mjs` empties.
 const DB_FILE = process.env.E2E_DB_FILE ?? path.resolve(process.cwd(), '../server/mastra-e2e.db');
 const DB_URL = process.env.E2E_DB_URL ?? `file:${DB_FILE.replace(/\\/g, '/')}`;
 
@@ -62,9 +62,23 @@ const serverEnv: Record<string, string> = {
   ...(E2E_JWT_SECRET ? { MASTRA_JWT_SECRET: E2E_JWT_SECRET } : {}),
 };
 
+/**
+ * The phones e2e/phones.spec.ts runs on, with Playwright's own settings for each: screen,
+ * pixel density, touch and user agent. iPhones run on WebKit, the engine Safari is built
+ * on (not Safari itself); the others on Chromium.
+ */
+const PHONES = [
+  'iPhone SE',
+  'iPhone 17',
+  'iPhone 17 Pro Max',
+  'Galaxy S24',
+  'Galaxy A55',
+  'Pixel 10',
+] as const;
+const PHONE_SPEC = /phones\.spec\.ts/;
+
 export default defineConfig({
   testDir: './e2e',
-  globalSetup: './e2e/global-setup.ts',
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
@@ -75,8 +89,12 @@ export default defineConfig({
   use: {
     baseURL: WEB_URL,
     trace: 'on-first-retry',
+    screenshot: 'only-on-failure',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    { name: 'chromium', testIgnore: PHONE_SPEC, use: { ...devices['Desktop Chrome'] } },
+    ...PHONES.map((name) => ({ name, testMatch: PHONE_SPEC, use: { ...devices[name] } })),
+  ],
   webServer: [
     {
       command: 'pnpm --filter @mastra-chat-kit/server dev:mock',
@@ -85,14 +103,16 @@ export default defineConfig({
       timeout: 60_000,
     },
     {
-      // Clear a stale mastra dev lock first (see e2e/clear-stale-dev-lock.mjs).
-      command: 'node e2e/clear-stale-dev-lock.mjs && pnpm --filter @mastra-chat-kit/server dev',
+      // Clear a stale mastra dev lock and empty the e2e database first (see
+      // e2e/clear-stale-dev-lock.mjs and e2e/reset-db.mjs).
+      command:
+        'node e2e/clear-stale-dev-lock.mjs && node e2e/reset-db.mjs && pnpm --filter @mastra-chat-kit/server dev',
       url: `${SERVER_URL}/health`,
       reuseExistingServer: !process.env.CI,
       // A cold `mastra dev` bundle shares the CPU with the web server's `next build`
       // below; 120s timed out before the server came up.
       timeout: 240_000,
-      env: serverEnv,
+      env: { ...serverEnv, E2E_DB_FILE: DB_FILE },
     },
     {
       // Production build + start, NOT `next dev`: the Turbopack dev client's HMR

@@ -22,6 +22,7 @@ import { firstSpeaker } from './group';
 import { branchThread, browserTimeZone, fetchApprovalInfo, loadThread } from './kit-routes';
 import { markThreadSeen } from './monitor-extras';
 import { reduceAgentControllerEvent, reduceAgentControllerEvents } from './reduce';
+import { mergeLoaded } from './reduce-helpers';
 import { useWorkbenchPanels } from './workbench-panels';
 
 export type AgentControllerStatus = 'ready' | 'streaming' | 'error';
@@ -90,6 +91,11 @@ export function useAgentControllerChat(options: UseAgentControllerChatOptions = 
   // The live event subscription, while a run this view follows is going.
   const subscription = useRef<{ key: string; sub: AgentControllerSubscription } | null>(null);
 
+  // Counts the run starts and ends heard live, to tell a newer one from a loaded state.
+  const heardRef = useRef(0);
+  // The run followed was already going when this view opened its conversation.
+  const joinedRef = useRef(false);
+
   /** The Session this view drives now. */
   const sessionKey = useCallback(
     () => (workRef.current && threadRef.current ? workSession(threadRef.current) : SELF_SESSION),
@@ -131,6 +137,23 @@ export function useAgentControllerChat(options: UseAgentControllerChatOptions = 
     }
   }, []);
 
+  /** Read the open conversation again after a run, for what its stream didn't carry here. */
+  const reload = useCallback(() => {
+    const threadId = threadRef.current;
+    if (!threadId) return;
+    void loadThread(threadId)
+      .then(({ data, pending }) => {
+        if (threadRef.current !== threadId) return;
+        const loaded = uiMessagesToAgentController(data.messages ?? []);
+        setTranscript((s) => ({
+          ...s,
+          messages: mergeLoaded(s.messages, loaded),
+          speakers: { ...s.speakers, ...(pending.speakers ?? {}) },
+        }));
+      })
+      .catch(() => undefined);
+  }, []);
+
   /**
    * A group member's run ended. The next member may start at once on the same Session, so
    * the stream stays open; the history is read again so every reply carries the member the
@@ -140,22 +163,8 @@ export function useAgentControllerChat(options: UseAgentControllerChatOptions = 
     setStatus('ready');
     setTranscript((s) => reduceAgentControllerEvent(s, { type: '__done__' }));
     setRefreshSignal((n) => n + 1);
-    const threadId = threadRef.current;
-    if (!threadId) return;
-    void loadThread(threadId)
-      .then(({ data, pending }) => {
-        if (threadRef.current !== threadId) return;
-        const loaded = uiMessagesToAgentController(data.messages ?? []);
-        const ids = new Set(loaded.map((m) => m.id));
-        setTranscript((s) => ({
-          ...s,
-          // Keep a reply still streaming that the store doesn't have yet.
-          messages: [...loaded, ...s.messages.filter((m) => !ids.has(m.id))],
-          speakers: { ...s.speakers, ...(pending.speakers ?? {}) },
-        }));
-      })
-      .catch(() => undefined);
-  }, []);
+    reload();
+  }, [reload]);
 
   /** A run this view followed is over: settle the chat and refresh what it may have changed. */
   const settle = useCallback(() => {
@@ -187,15 +196,21 @@ export function useAgentControllerChat(options: UseAgentControllerChatOptions = 
         const message = (event.error as { message?: unknown } | undefined)?.message ?? event.error;
         setTranscript((s) => ({ ...s, error: typeof message === 'string' ? message : 'error' }));
       }
+      if (event.type === 'agent_start' || event.type === 'agent_end') heardRef.current++;
       // The run ended, or parked on a question (which ends it too).
       if (event.type === 'agent_end') {
         if (groupRef.current) settleGroupRun();
         else settle();
+        // The view joined this run midway: its first message may have begun before that.
+        if (joinedRef.current) {
+          joinedRef.current = false;
+          if (!groupRef.current) reload();
+        }
       }
       // The next member of a group starts its run.
       if (event.type === 'agent_start' && groupRef.current) setStatus('streaming');
     },
-    [decorateApproval, settle, settleGroupRun],
+    [decorateApproval, reload, settle, settleGroupRun],
   );
 
   /**
@@ -223,6 +238,40 @@ export function useAgentControllerChat(options: UseAgentControllerChatOptions = 
       subscription.current = { key, sub };
     },
     [onEvent, unsubscribe],
+  );
+
+  /**
+   * Read a conversation again once its stream is open: what was said between loading it and
+   * listening reached neither. (Listening first isn't possible: /threads/:id/pending is what
+   * opens a work thread's Session.) `known` are the messages the first load had. Resolves to
+   * whether the run is still going.
+   */
+  const catchUp = useCallback(
+    async (threadId: string, known: ReadonlySet<string>, stale: () => boolean) => {
+      const heard = heardRef.current;
+      const { data, pending } = await loadThread(threadId);
+      if (stale()) return false;
+      const loaded = uiMessagesToAgentController(data.messages ?? []);
+      const running = pending.running === true;
+      // A run that started or ended live since is newer than what was loaded.
+      const current = heardRef.current === heard;
+      setTranscript((s) => {
+        const next = {
+          ...s,
+          messages: mergeLoaded(s.messages, loaded, known),
+          speakers: { ...s.speakers, ...(pending.speakers ?? {}) },
+        };
+        return current ? reduceAgentControllerEvents(next, pending.events ?? []) : next;
+      });
+      if (!current) return statusRef.current === 'streaming';
+      joinedRef.current = running;
+      if (running) setStatus('streaming');
+      // A group's next member may still start, so its stream stays open.
+      else if (groupRef.current) setStatus('ready');
+      else settle();
+      return running;
+    },
+    [settle],
   );
 
   /**
@@ -509,7 +558,9 @@ export function useAgentControllerChat(options: UseAgentControllerChatOptions = 
         markThreadSeen(threadId);
         workRef.current = pending.work === true;
         groupRef.current = (pending.members?.length ?? 0) > 0;
+        joinedRef.current = running;
         setStatus(running ? 'streaming' : 'ready');
+        const loaded = uiMessagesToAgentController(data.messages ?? []);
         setTranscript(
           reduceAgentControllerEvents(
             {
@@ -518,7 +569,7 @@ export function useAgentControllerChat(options: UseAgentControllerChatOptions = 
               activeMode: pending.modeId ?? null,
               members: pending.members ?? [],
               speakers: pending.speakers ?? {},
-              messages: uiMessagesToAgentController(data.messages ?? []),
+              messages: loaded,
             },
             pending.events ?? [],
           ),
@@ -526,7 +577,17 @@ export function useAgentControllerChat(options: UseAgentControllerChatOptions = 
         // A run going now streams in live from here; a group's next member may start any time.
         if (running || groupRef.current) {
           const key = sessionKey();
-          await listen(key, controllerSession(key)).catch(() => setStatus('ready'));
+          const open = await listen(key, controllerSession(key)).then(
+            () => true,
+            () => false,
+          );
+          if (stale()) return { running: false, stale: true };
+          if (open) {
+            const known = new Set(loaded.map((m) => m.id));
+            // The first load stands when this one fails.
+            running = await catchUp(threadId, known, stale).catch(() => running);
+            if (stale()) return { running: false, stale: true };
+          } else setStatus('ready');
         }
       } catch {
         if (stale()) return { running: false, stale: true };
@@ -539,7 +600,7 @@ export function useAgentControllerChat(options: UseAgentControllerChatOptions = 
       refreshMemory();
       return { running, stale: false };
     },
-    [refreshMemory, listen, unsubscribe, sessionKey],
+    [refreshMemory, listen, catchUp, unsubscribe, sessionKey],
   );
 
   /** Clear the transcript and start a brand-new conversation (the next send makes a thread). */
@@ -549,6 +610,7 @@ export function useAgentControllerChat(options: UseAgentControllerChatOptions = 
     threadRef.current = null;
     workRef.current = false;
     groupRef.current = false;
+    joinedRef.current = false;
     setStatus('ready');
     setTranscript(emptyTranscript());
     // OM facts are resource-scoped, so they still apply in a brand-new chat.
