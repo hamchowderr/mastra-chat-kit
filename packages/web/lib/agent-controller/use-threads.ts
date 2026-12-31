@@ -69,6 +69,8 @@ export function useDebounced<T>(value: T, ms: number): T {
  */
 export function useThreads({ refreshSignal = 0 }: { refreshSignal?: number } = {}) {
   const [threads, setThreads] = useState<ThreadItem[]>([]);
+  /** The list was asked for and answered, or could not be had. */
+  const [loaded, setLoaded] = useState(false);
 
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounced(search.trim(), 250);
@@ -84,6 +86,7 @@ export function useThreads({ refreshSignal = 0 }: { refreshSignal?: number } = {
     } catch {
       // History is non-critical; a failed refresh just keeps the last list.
     }
+    setLoaded(true);
   }, []);
 
   // Reload on mount and whenever a turn finishes upstream.
@@ -181,6 +184,7 @@ export function useThreads({ refreshSignal = 0 }: { refreshSignal?: number } = {
 
   return {
     threads,
+    loaded,
     active,
     archived,
     search,

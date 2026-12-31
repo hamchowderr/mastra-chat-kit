@@ -1,11 +1,11 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentsPage } from '@/components/app/agents-page';
 import { AppFrame } from '@/components/app/app-frame';
 import { AgentMonitor } from '@/components/monitor/agent-monitor';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { fakeController } from './fake-controller';
-import { emit, fakeFeeds, status } from './map-harness';
+import { fakeFeeds } from './map-harness';
 
 // The Agents and Knowledge pages in the chat's own frame (bead mastra-chat-kit-m7r.18).
 
@@ -46,20 +46,6 @@ describe('AppFrame', () => {
     expect(push).toHaveBeenLastCalledWith('/');
     fireEvent.click(await screen.findByRole('button', { name: /^Grant draft/ }));
     expect(push).toHaveBeenLastCalledWith('/#thread=t1');
-  });
-});
-
-describe('AgentsPage', () => {
-  it('has a tile for every agent, also when none is working', async () => {
-    openPage('agents');
-    emit('monitor', 'snapshot', { records: [], heartbeatMs: 60_000 });
-    const tiles = within(await screen.findByRole('list', { name: 'Agents' }));
-    expect(tiles.getByRole('heading', { name: 'Chat' })).toBeInTheDocument();
-    expect(tiles.getByText('Not working now')).toBeInTheDocument();
-
-    emit('monitor', 'status', status({ status: 'running' }));
-    expect(tiles.getByText(/^Working: /)).toBeInTheDocument();
-    expect(tiles.queryByText('Not working now')).toBeNull();
   });
 });
 

@@ -28,10 +28,32 @@ no two of the first 144 agents look alike and adding one never changes another. 
 colors is measured by a test, with normal sight and with red-green color blindness. The status is always on screen, never only on hover. Buttons
 appear only on rows that need the user.
 
+## The Agents page: circles and stories
+
 In the kit, `/monitor` opens in the chat's own frame with the same sidebar, where it is called
-Agents. Above the list it has a tile for every agent, also when nothing runs, so the page is
-never empty. The installed `chat-monitor` item has neither: it brings its own title and
-fits any page.
+Agents. It is one screen that never scrolls down, with 6 agents or with 200:
+
+- **One row of faces**, one per agent, also when nothing runs. The ring says the state: yellow
+  waits on you, red failed, a turning ring works, a full ring has something you have not opened,
+  a thin gray one has nothing new. The bubble and the button's name say the same without color.
+- **The order is set when the page opens**: waiting, failed, working or new, the rest. After that
+  only an agent that starts waiting or fails moves, so nothing slips away under the pointer.
+- **One open story** under the row: one agent in its color. It has at most four parts, each with
+  its name under a line at the top, and only those with content: *Needs you* (or *Failed*), *Now*,
+  *Earlier* and *Knowledge*. Beside the words is the thing itself: what it asks, what it does, its
+  last conversations, or the topics it reads most.
+- **Approve, Decline, Stop and Resume** are on the story. After an answer a button leads to the
+  next one that waits. A conversation that ends while it is open stays until you go on.
+- **It moves on by itself** after 6 seconds, but never away from a part that needs an answer, under
+  the mouse, with the keyboard on something in it, while motion is paused, or with reduced motion.
+- **Keys**: Left and Right turn the story, and go along the row when a face has the focus (Home and
+  End go to its ends). The Tab key stops at the row once. *Find an agent* opens the first match with
+  Enter.
+- **Without a connection** the last known state stays, and the page says it may be out of date.
+
+The logic is in `lib/agent-controller/agent-stories.ts`, the page in `components/app/`. The
+installed `chat-monitor` item is the list described above: it brings its own title and fits any
+page.
 
 ## How the avatar says it
 
@@ -89,8 +111,11 @@ mark, so none depends on its color.
   `tests/agent-controller/agent-monitor.test.tsx`): a crashed run shows Failed with
   the reason; a restart never leaves a thread shown as running or waiting; a cut
   connection shows No signal and recovers; a silent command shows Working, then quiet.
+- Size (`e2e/agents-size.spec.ts`, `e2e/phones.spec.ts`): 6 to 200 agents on one screen, on
+  a computer and on six phones, with nothing cut off.
 - Load (`e2e/monitor-load.spec.ts`, opt-in with `MONITOR_LOAD=1`): 50 agents, 25
-  updates a second for 10 seconds. Measured 2026-12-30: 60 fps, p95 update delay 5 ms.
+  updates a second for 10 seconds. Measured 2026-12-31 on the Agents page: 60 fps, p95
+  update delay 2 ms; with 200 agents 59 fps and 20 ms.
 
 ## What users and research say
 

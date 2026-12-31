@@ -242,6 +242,8 @@ const ENGINE_FILES = [
   'lib/agent-controller/workbench-panels.ts',
   // The agent monitor's state (the status feed joined with the thread list) and its tool marks.
   'lib/agent-controller/use-agent-monitor.ts',
+  // Approve, decline, stop and resume from outside the conversation.
+  'lib/agent-controller/use-card-actions.ts',
   // The connection the monitor reads through: notices a silent feed and starts afresh.
   'lib/agent-controller/live-feed.ts',
   'lib/agent-controller/use-knowledge-search.ts',
