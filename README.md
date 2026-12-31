@@ -357,11 +357,24 @@ Every tier is **AIMock-backed, zero LLM spend** — real provider keys are inten
 | **unit + integration** | `pnpm --filter server test` | Agent + AgentController flows via [AIMock](https://aimock.copilotkit.dev) — a `globalSetup` boots the mock on :4010 |
 | **evals** | `pnpm --filter server eval` | `@mastra/evals` scorers (run with `USE_AIMOCK=true`) |
 | **component** | `pnpm --filter web test` | AgentController reducer, transport + chat views, element rendering (Vitest + RTL) |
-| **e2e** | `pnpm test:e2e` | Full chat flow (Playwright, AIMock-backed) |
+| **e2e** | `pnpm test:e2e` | Chat, Agents and Knowledge pages in a real browser, at computer size and on six phones (Playwright, AIMock-backed) |
 
-`pnpm test` runs the unit/integration + component tiers across both packages. CI runs lint, both test suites, a production web build, and a `.dockerignore` check on every PR — no secrets, no spend. A separate **Container** workflow builds the real server image whenever anything it's made of changes, and asserts the result carries no secrets or host files and boots to healthy.
+`pnpm test` runs the unit/integration + component tiers across both packages. CI runs lint, both test suites, the e2e tests, a production web build, and a `.dockerignore` check on every PR — no secrets, no spend. A separate **Container** workflow builds the real server image whenever anything it's made of changes, and asserts the result carries no secrets or host files and boots to healthy.
 
 > **e2e note:** the Playwright config runs the web as a **production build** (`next build && next start`), not `next dev` — Turbopack's HMR socket breaks React hydration under headless Chromium.
+
+**Phones.** `e2e/phones.spec.ts` runs on Playwright's settings for the iPhone SE, iPhone 17, iPhone 17 Pro Max, Galaxy S24, Galaxy A55 and Pixel 10: screen size, touch and user agent. On each one it sends a message, opens the side menu, starts a group, and opens the Agents and Knowledge pages, all by tap. Nothing may scroll sideways, and no buttons in the chat box may overlap.
+
+```bash
+pnpm --filter @mastra-chat-kit/web exec playwright install chromium webkit   # once
+pnpm test:e2e                                                                # everything
+pnpm --filter @mastra-chat-kit/web test:e2e --project="iPhone 17"            # one phone
+pnpm --filter @mastra-chat-kit/web test:e2e --project=chromium               # computer only
+```
+
+When a test fails in CI, its screenshot is in the run's `browser-test-failures` artifact.
+
+These are simulated phones. iPhones run on WebKit, the engine Safari is built on, not on Safari itself. The tests don't cover the on-screen keyboard, a phone's own browser bars, or real hardware.
 
 ---
 

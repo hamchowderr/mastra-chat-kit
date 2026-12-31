@@ -256,7 +256,7 @@ pnpm demo:rehearse
 ```
 
 It drives Playwright's Chromium: run `pnpm --filter @mastra-chat-kit/web exec playwright
-install chromium` once (the e2e suite needs it too), or set `CHROMIUM_PATH` to another
+install chromium` once (the e2e suite needs it and `webkit`), or set `CHROMIUM_PATH` to another
 Chromium. `packages/web/scripts/demo-rehearsal.mjs` clicks through beats 0–6 exactly as above.
 Each step waits for the text the audience should see, fails if a reply ever falls
 through to the catch-all, and saves a screenshot per beat to

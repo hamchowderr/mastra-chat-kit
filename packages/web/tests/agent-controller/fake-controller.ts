@@ -37,7 +37,10 @@ export function fakeController({
   suspension,
   pending = {},
   send,
+  onStream,
 }: {
+  /** Called as a session's stream opens; its events play on that stream. */
+  onStream?: (session: string) => Event[] | undefined;
   /** What one message POST answers instead of taking it (a refusal, say). */
   send?: () => Response | Promise<Response>;
   /** The events one message plays back, or per message (counted from 0). */
@@ -54,7 +57,16 @@ export function fakeController({
   /** What one answer to a question answers instead of taking it (a refusal, say). */
   suspension?: () => Response;
   /** What a work thread waits on, by thread id, for `/threads/:id/pending`. */
-  pending?: Record<string, { work?: boolean; running: boolean; events: Event[] }>;
+  pending?: Record<
+    string,
+    {
+      work?: boolean;
+      running: boolean;
+      events: Event[];
+      members?: Array<{ id: string; name: string; modeId: string }>;
+      speakers?: Record<string, string>;
+    }
+  >;
 } = {}) {
   const calls: { url: string; body?: Record<string, unknown> }[] = [];
   // The open event stream of each session, by session id.
@@ -86,6 +98,8 @@ export function fakeController({
           return Response.json({ controllerId: 'chat', sessionId: 'me', resourceId: 'me' });
         }
         if (sub === 'stream') {
+          const first = onStream?.(session);
+          if (first) play(session, first);
           return new Response(
             new ReadableStream<Uint8Array>({
               start(c) {
@@ -140,7 +154,8 @@ export function fakeController({
       return Response.json({});
     }),
   );
-  return { calls, sent: (url: string) => calls.filter((c) => c.url === url) };
+  /** `play` puts events on a session's open stream. */
+  return { calls, play, sent: (url: string) => calls.filter((c) => c.url === url) };
 }
 
 /** An assistant message carrying one tool call, as the controller streams it. */

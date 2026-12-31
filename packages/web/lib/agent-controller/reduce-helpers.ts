@@ -255,6 +255,24 @@ export function applyMessageDelta(
 }
 
 /**
+ * A conversation read again while its stream is open. The stored messages win, except one
+ * that began live (it isn't in `known`, the ids shown before listening): the stream has more
+ * of it than the store. A live message the store doesn't have yet is kept after them.
+ */
+export function mergeLoaded(
+  shown: AgentControllerMessage[],
+  loaded: AgentControllerMessage[],
+  known?: ReadonlySet<string>,
+): AgentControllerMessage[] {
+  const live = new Map(shown.map((m) => [m.id, m]));
+  const stored = new Set(loaded.map((m) => m.id));
+  return [
+    ...loaded.map((m) => (known && !known.has(m.id) ? (live.get(m.id) ?? m) : m)),
+    ...shown.filter((m) => !stored.has(m.id)),
+  ];
+}
+
+/**
  * Upsert a subagent run by `toolCallId`, applying `patch` (a partial merge, or a
  * function of the current run). Creates a stub `running` run if none exists yet,
  * so out-of-order events (e.g. a delta before start) never drop.
