@@ -111,6 +111,24 @@ test('sets up a group from the New group button', async ({ page }) => {
   ).toBeVisible();
 });
 
+test('shows group replies made before the page was listening', async ({ page }) => {
+  // The stream opens after both members have replied.
+  await page.route(/\/stream\?/, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    await route.continue();
+  });
+  await page.getByRole('button', { name: 'New group' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Writer', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Reviewer', exact: true }).click();
+  await dialog.getByRole('textbox').fill('@Writer @Reviewer Name the spring newsletter.');
+  await dialog.getByRole('button', { name: 'Start group' }).click();
+  const log = convo(page);
+  await expect(log.getByText('My pick is Spring Bloom.')).toHaveCount(1);
+  await expect(log.getByText("I'd keep Spring Bloom", { exact: false })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Stop' })).toHaveCount(0);
+});
+
 /**
  * The controller gates every tool behind approval, so a tool turn parks on a
  * Confirmation card until someone decides. Assert the card, approve, and let the
