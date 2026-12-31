@@ -4,8 +4,9 @@ import { type KeyboardEvent, useLayoutEffect, useMemo, useRef, useState } from '
 import { between, GLIDE, Land, Line, UnitButton } from '@/components/knowledge/map-agents';
 import { MarkButton, MarkCard } from '@/components/knowledge/map-marks';
 import type { Unit } from '@/components/knowledge/map-units';
-import { type LayoutPage, layoutMap } from '@/lib/agent-controller/knowledge-layout';
+import { type LayoutPage, layoutMap, sizeOf } from '@/lib/agent-controller/knowledge-layout';
 import { placeNames } from '@/lib/agent-controller/knowledge-names';
+import { layoutRings, ringOf } from '@/lib/agent-controller/knowledge-rings';
 import type { Mark } from '@/lib/agent-controller/knowledge-view';
 import { cn } from '@/lib/utils';
 
@@ -68,6 +69,17 @@ function sizes(marks: Mark[], small: boolean): LayoutPage[] {
   });
 }
 
+/** The pages of one agent by when it read them, the last read first. */
+const byTime = (marks: Mark[], agentId: string, now: number, small: boolean) =>
+  marks
+    .map((mark) => ({ mark, last: mark.kind === 'page' ? mark.page.opens[agentId]?.last : 0 }))
+    .sort((a, b) => (b.last ?? 0) - (a.last ?? 0))
+    .map(({ mark, last = 0 }) => ({
+      id: mark.id,
+      r: sizeOf(readsOf(mark)) * (small ? 0.72 : 1),
+      ring: ringOf(last, now),
+    }));
+
 /** A group's land goes only where it reads a good part, or every topic would have them all. */
 const landsOn = (unitId: string, mark: Mark | undefined) => {
   const reads = mark?.reads[unitId] ?? 0;
@@ -78,13 +90,15 @@ const landsOn = (unitId: string, mark: Mark | undefined) => {
  * One map with every agent (beads mastra-chat-kit-m7r.13 and .14): the agents, or groups of
  * them, stand around it. Each page is a pie of those that read it, sized by reads and nearest
  * those that read it most; each topic a ring of them, sized by its pages. Pages nobody reads
- * lie along the bottom, and a dot marks a page changed since a read.
+ * lie along the bottom, and a dot marks a page changed since a read. With `time`, one agent
+ * stands in the middle of its pages, the last read nearest (bead mastra-chat-kit-m7r.15).
  */
 export function EveryoneMap({
   units,
   marks,
   open,
   small,
+  time,
   lit,
   only,
   picked,
@@ -104,11 +118,14 @@ export function EveryoneMap({
   open: { unitId: string; markId: string }[];
   /** Drawn for a phone. */
   small: boolean;
+  /** Now, epoch ms, when the pages lie by time. */
+  time: number | undefined;
   /** The marks that stand out; missing when all do. */
   lit: ReadonlySet<string> | undefined;
-  /** The one agent or group whose shares are in color. */
-  only: string | undefined;
-  picked: string | undefined;
+  /** The agents or groups whose shares are in color. */
+  only: ReadonlySet<string> | undefined;
+  /** The one or two agents that are picked. */
+  picked: string[];
   selectedId: string | undefined;
   /** The pages linked with the selected one. */
   linked: ReadonlySet<string>;
@@ -124,21 +141,25 @@ export function EveryoneMap({
   const [nearId, setNearId] = useState<string>();
   const seats = units.map((u) => `${u.id} ${u.label} ${u.count ?? ''}`).join('\n');
   // biome-ignore lint/correctness/useExhaustiveDependencies: a status change moves nothing
-  const layout = useMemo(
-    () =>
-      layoutMap(
-        width,
-        height,
-        units.map(({ id, label, count }) => ({
-          id,
-          name: label,
-          ...(count === undefined ? {} : { count }),
-        })),
-        sizes(marks, small),
-        small,
-      ),
-    [seats, marks, width, height, small],
-  );
+  const layout = useMemo(() => {
+    const [one] = units;
+    if (time !== undefined && one) {
+      const pages = byTime(marks, one.id, time, small);
+      return layoutRings(width, height, { id: one.id, name: one.label }, pages, small);
+    }
+    return layoutMap(
+      width,
+      height,
+      units.map(({ id, label, count }) => ({
+        id,
+        name: label,
+        ...(count === undefined ? {} : { count }),
+      })),
+      sizes(marks, small),
+      small,
+    );
+  }, [seats, marks, width, height, small, time]);
+  const { rings = [] } = layout;
 
   const byId = useMemo(() => new Map(marks.map((m) => [m.id, m])), [marks]);
   const placeOf = useMemo(() => new Map(layout.pages.map((m) => [m.id, m])), [layout]);
@@ -157,7 +178,11 @@ export function EveryoneMap({
     return placeNames(
       named,
       [...layout.pages, ...layout.agents.map(({ x, y, r }) => ({ x, y, r: r + 4 }))],
-      [...layout.agents.map((a) => a.labelBox), ...(layout.shelf ? [layout.shelf.box] : [])],
+      [
+        ...layout.agents.map((a) => a.labelBox),
+        ...(layout.rings ?? []).map((ring) => ring.box),
+        ...(layout.shelf ? [layout.shelf.box] : []),
+      ],
       (box) => box.left >= 2 && box.right <= width - 2 && box.top >= 0 && box.bottom <= height,
     );
   }, [layout, byId, wanted, width, height]);
@@ -167,10 +192,11 @@ export function EveryoneMap({
   const near = nearId === selectedId ? undefined : placeOf.get(nearId ?? '');
   const nearMark = byId.get(nearId ?? '');
   const unitLit = (id: string) =>
-    only ? only === id : selectedMark ? Boolean(selectedMark.reads[id]) : true;
+    only ? only.has(id) : selectedMark ? Boolean(selectedMark.reads[id]) : true;
   const inOrder = [...layout.pages].sort((a, b) =>
     (byId.get(a.id)?.name ?? '').localeCompare(byId.get(b.id)?.name ?? ''),
   );
+  const unitStop = picked.find((id) => units.some((u) => u.id === id));
   const stop = selected?.id ?? inOrder[0]?.id;
   const seatOf = new Map(layout.agents.map((a) => [a.id, a]));
 
@@ -188,12 +214,34 @@ export function EveryoneMap({
         viewBox={`0 0 ${width} ${height}`}
         className="pointer-events-none absolute inset-0 size-full"
       >
-        {layout.agents.map((agent) => (
+        {rings.map(({ name, rx, ry, y }) => (
+          <g key={name}>
+            <ellipse
+              cx={width / 2}
+              cy={height / 2}
+              rx={rx}
+              ry={ry}
+              strokeWidth={1.5}
+              className="fill-none stroke-zinc-200 dark:stroke-zinc-700"
+            />
+            <text
+              x={width / 2}
+              y={y + 5}
+              textAnchor="middle"
+              strokeWidth={10}
+              strokeLinejoin="round"
+              className="fill-zinc-600 stroke-background text-[14px] [paint-order:stroke] dark:fill-zinc-300"
+            >
+              {name}
+            </text>
+          </g>
+        ))}
+        {(rings.length ? [] : layout.agents).map((agent) => (
           <Land
             key={agent.id}
             agent={agent}
             pages={layout.pages.filter((m) => landsOn(agent.id, byId.get(m.id)))}
-            opacity={only ? (only === agent.id ? 0.2 : 0.03) : selectedMark ? 0.04 : 0.1}
+            opacity={only ? (only.has(agent.id) ? 0.2 : 0.03) : selectedMark ? 0.04 : 0.1}
           />
         ))}
         {selected &&
@@ -224,7 +272,7 @@ export function EveryoneMap({
             return (
               agent &&
               page &&
-              (!only || only === unitId) && (
+              (!only || only.has(unitId)) && (
                 <Line
                   key={`${unitId} ${markId}`}
                   kind="open"
@@ -258,8 +306,8 @@ export function EveryoneMap({
                 place={place}
                 small={small}
                 dim={!unitLit(unit.id)}
-                pressed={picked === unit.id}
-                stop={units.some((u) => u.id === picked) ? picked === unit.id : i === 0}
+                pressed={picked.includes(unit.id)}
+                stop={unit.id === unitStop || (unitStop === undefined && i === 0)}
                 still={still}
                 onOpen={() => onUnit(unit)}
                 onPoint={(on) => onPoint(on && unit.kind !== 'next' ? unit.id : undefined)}

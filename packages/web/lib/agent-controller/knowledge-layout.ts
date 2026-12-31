@@ -28,11 +28,22 @@ export type PlacedAgent = Placed & {
   labelY: number;
   labelBox: Box;
 };
+/** One of the rings pages lie on by time. */
+export type Ring = {
+  name: string;
+  rx: number;
+  ry: number;
+  /** Where its name is written, centered. */
+  y: number;
+  box: Box;
+};
 export type MapLayout = {
   agents: PlacedAgent[];
   pages: (Placed & { id: string })[];
   /** Where "Nobody reads these" is written, when there are such pages. */
   shelf?: { x: number; y: number; text: string; box: Box };
+  /** Around the middle, when one agent's pages lie by time (knowledge-rings.ts). */
+  rings?: Ring[];
 };
 
 const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
@@ -69,7 +80,7 @@ export function seatOrder(agentIds: string[], pages: Pick<LayoutPage, 'reads'>[]
 }
 
 /** A page's size, from how often it was read. */
-const sizeOf = (reads: number) => (reads ? 8 + Math.min(17, Math.sqrt(reads) * 2.1) : 8);
+export const sizeOf = (reads: number) => (reads ? 8 + Math.min(17, Math.sqrt(reads) * 2.1) : 8);
 
 /** How far a mark at (x, y) is from a box; 0 inside it. */
 const toBox = (x: number, y: number, box: Box) =>

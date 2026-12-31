@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
+import { startOf } from '../tests/agent-controller/map-start';
 
 /**
  * The knowledge map for everyone (bead mastra-chat-kit-m7r.8): all of it by keyboard alone,
@@ -139,6 +140,59 @@ test('the map works by keyboard alone, and every mark and text stands out', asyn
   await page.getByRole('searchbox').fill('approval');
   await expect(page.locator('[data-found]').first()).toBeVisible();
   expect((await lowContrast(page)).low).toEqual([]);
+});
+
+test('an agent’s pages by time and the table have no axe violations, and stand out', async ({
+  page,
+}) => {
+  // Made up, as nobody has read a page yet when this test runs alone.
+  const pages = Array.from({ length: 24 }, (_, i) => ({
+    id: `p${i}`,
+    name: `Page ${i + 1}`,
+    topicId: `p${i % 4}`,
+    createdAt: 1,
+    updatedAt: 1,
+    updatedBy: 'agent:chat',
+    notes: 0,
+    opens: Object.fromEntries(
+      ['chat', 'code', 'research']
+        .slice(0, (i % 3) + 1)
+        .map((id) => [id, { count: i + 1, last: Date.now() - i * 24 * 3_600_000 }]),
+    ),
+  }));
+  const start = JSON.stringify({ ...startOf(pages), heartbeatMs: 60_000 });
+  await page.route('**/api/agent-controller/knowledge/feed', (route) =>
+    route.fulfill({
+      contentType: 'text/event-stream',
+      body: `event: snapshot\ndata: ${start}\n\n`,
+    }),
+  );
+  await page.goto('/knowledge');
+  await expect(page.locator('[data-mark-id]').first()).toBeVisible();
+  const both = async () => {
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expectNoViolations(page);
+      expect((await lowContrast(page)).low).toEqual([]);
+    }
+  };
+  // The first is Everyone.
+  await page.getByRole('navigation', { name: 'Agents' }).getByRole('button').nth(1).click();
+  await page.getByRole('button', { name: 'See when it read them' }).click();
+  await expect(page.getByText('Last 24 hours')).toBeVisible();
+  await both();
+
+  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  const table = page.getByRole('table');
+  await table.getByRole('rowheader').getByRole('button').first().click();
+  await expect(table.getByRole('button', { expanded: true })).toHaveCount(1);
+  // Every cell is named by a row header and a column header.
+  const columns = await table.getByRole('columnheader').count();
+  for (const row of (await table.getByRole('row').all()).slice(1)) {
+    await expect(row.getByRole('rowheader')).toHaveCount(1);
+  }
+  await expect(table.getByRole('row').nth(1).getByRole('cell')).toHaveCount(columns - 1);
+  await both();
 });
 
 test('nothing on the map moves when the system asks for reduced motion', async ({ page }) => {

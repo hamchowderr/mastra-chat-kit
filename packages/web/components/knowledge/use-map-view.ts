@@ -18,6 +18,7 @@ import {
   marksOf,
   type PageView,
   pageMark,
+  queryOf,
   REST,
   type Scope,
   viewOf,
@@ -42,6 +43,7 @@ export function useMapView({
   most,
   small,
   now,
+  table,
   selected,
   linked,
   related,
@@ -58,6 +60,8 @@ export function useMapView({
   most: (typeof LIMITS)[keyof typeof LIMITS];
   small: boolean;
   now: number;
+  /** The table is drawn, not the map. */
+  table: boolean;
   /** The open page, the pages linked with it, and those the map has not loaded. */
   selected: MapPage | undefined;
   linked: ReadonlySet<string>;
@@ -65,9 +69,12 @@ export function useMapView({
 }) {
   const totals = map?.totals;
   /** Every page fits: picking an agent dims the others, and takes nothing away. */
-  const whole = Boolean(map && !map.large && map.pages.length <= most.pages);
+  const whole = Boolean(
+    map && !map.large && map.pages.length <= most.pages && !scope.latest && !table,
+  );
   const crowd = agents.length > most.agents;
   const ids = agents.map((a) => a.id).join('\n');
+  const query = `${queryOf(scope, 0)} ${scope.group?.id ?? ''}`;
 
   const groups = useMemo(
     () =>
@@ -78,47 +85,50 @@ export function useMapView({
   );
   const group = groups?.find((g) => g.id === groupId);
 
-  const { agentId, topicId, filters } = scope;
-  const view = useMemo((): PageView | undefined => {
+  /** What was asked for. The map dims the rest, or leaves it out. */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `query` stands for `scope`
+  const asked = useMemo((): PageView | undefined => {
     if (!map || part) return part;
     const all = { pages: map.pages, links: map.links, topics: map.totals.topics };
-    const open: Scope = {
-      ...(agentId === undefined ? {} : { agentId }),
-      ...(topicId === undefined ? {} : { topicId }),
-      ...(group && agentId === undefined ? { group } : {}),
-    };
-    return viewOf(all, { ...(whole ? {} : open), ...(filters ? { filters } : {}) }, now);
-  }, [map, part, whole, agentId, topicId, group, filters, now]);
+    const { group: _, ...open } = scope;
+    return viewOf(all, scope.group && group ? { ...open, group } : open, now);
+  }, [map, part, query, group, now]);
+  const { filters } = scope;
+  const view = useMemo((): PageView | undefined => {
+    if (!map || !whole) return asked;
+    const all = { pages: map.pages, links: map.links, topics: map.totals.topics };
+    return viewOf(all, filters ? { filters } : {}, now);
+  }, [map, whole, asked, filters, now]);
 
   // What stands around a large map waits for its pages, so the two change together.
-  const around = whole ? agentId : view?.scope.agentId;
+  const { agentId, withId, latest } = asked?.scope ?? {};
   const sharing = useMemo(() => {
-    if (!crowd || !view || around === undefined) return undefined;
-    const by = whole
-      ? viewOf({ ...view, topics: [] }, { agentId: around }, now).agents
-      : view.agents;
-    return [around, ...by.map((a) => a.id).filter((id) => id !== around)];
-  }, [crowd, view, around, whole, now]);
+    if (!crowd || !asked || agentId === undefined) return undefined;
+    const both = withId === undefined ? [agentId] : [agentId, withId];
+    return [...both, ...asked.agents.map((a) => a.id).filter((id) => !both.includes(id))];
+  }, [crowd, asked, agentId, withId]);
 
   /** A page opened from a list or a link, which has no mark: it brings its linked ones. */
   const alone = useMemo(() => {
-    if (!selected || !view || whole) return undefined;
+    if (!selected || !view || whole || table) return undefined;
     const shown = marksOf(view, new Map(), undefined, most).marks;
     if (shown.some((m) => m.id === selected.id)) return undefined;
     const known = new Map([...related, ...view.pages].map((p) => [p.id, p]));
     const near = [...linked].flatMap((id) => known.get(id) ?? []);
     return [selected, ...near].slice(0, most.pages);
-  }, [selected, view, whole, linked, related, most]);
+  }, [selected, view, whole, table, linked, related, most]);
 
-  const standing: Unit[] = !crowd
-    ? agents.map(agentUnit)
-    : alone && selected
-      ? byId(agents, readersOf(selected).slice(0, most.agents)).map(agentUnit)
-      : sharing
-        ? byId(agents, sharing.slice(0, most.agents)).map(agentUnit)
-        : group
-          ? turnOf(byId(agents, group.members), first, most.agents)
-          : (groups ?? []).map((g) => groupUnit(g, agents, small));
+  const standing: Unit[] = latest
+    ? byId(agents, agentId === undefined ? [] : [agentId]).map(agentUnit)
+    : !crowd
+      ? agents.map(agentUnit)
+      : alone && selected
+        ? byId(agents, readersOf(selected).slice(0, most.agents)).map(agentUnit)
+        : sharing
+          ? byId(agents, sharing.slice(0, most.agents)).map(agentUnit)
+          : group
+            ? turnOf(byId(agents, group.members), first, most.agents)
+            : (groups ?? []).map((g) => groupUnit(g, agents, small));
 
   const seats = standing.map((u) => u.id).join('\n');
   // biome-ignore lint/correctness/useExhaustiveDependencies: `seats` stands for `standing`
@@ -156,8 +166,12 @@ export function useMapView({
   ];
 
   // An agent has the look of the group it stands in; the last groups, as one, have none.
+  // One alone keeps the look it has among the others.
+  const among = latest
+    ? (sharing ? byId(agents, sharing.slice(0, most.agents)) : agents).map(agentUnit)
+    : standing;
   const own = useApartLooks(
-    standing
+    among
       .filter((u) => u.kind === 'agent' || (u.kind === 'group' && !u.group.rest))
       .map((u) => u.id),
   );
@@ -166,5 +180,5 @@ export function useMapView({
     const look = own.get(unit);
     if (look) looks.set(agent, look);
   }
-  return { view, marks, left, units, unitOf, looks, whole, groups, group };
+  return { view, asked, marks, left, units, unitOf, looks, whole, groups, group };
 }

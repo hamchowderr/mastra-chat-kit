@@ -88,7 +88,9 @@ export type KnowledgeMapUpdate = {
 };
 
 /** Some pages of a large map, most read first, as the server sends them. */
-type PageList = Pick<PageView, 'pages' | 'links' | 'total' | 'agents'> & { topics?: MapTopic[] };
+export type PageList = Pick<PageView, 'pages' | 'links' | 'total' | 'agents' | 'looks'> & {
+  topics?: MapTopic[];
+};
 
 function merged<T extends { id: string }>(items: T[], changed: T[], gone: string[]): T[] {
   const byId = new Map(items.map((item) => [item.id, item]));
@@ -146,21 +148,30 @@ export function applyUpdate(map: KnowledgeMap, update: KnowledgeMapUpdate): Know
 
 const API = '/api/agent-controller/knowledge';
 /** Wait this long before asking again for pages that did not come. */
-const RETRY_MS = 5_000;
+export const RETRY_MS = 5_000;
 /** Changes come in bursts: a large map's pages are asked for again after the first one. */
 const AGAIN_MS = 1_000;
 
-/** Pages of a large map from `offset` on, the most read first. */
-export async function fetchPages(scope: Scope, offset = 0, signal?: AbortSignal) {
+/** Something of a large map, for a scope and with more in the query. */
+export async function fetchPart<T>(
+  what: 'pages' | 'table',
+  scope: Scope,
+  more: Record<string, string | number>,
+  signal?: AbortSignal,
+) {
   const query = new URLSearchParams(queryOf(scope, Date.now()));
-  if (offset) query.set('offset', `${offset}`);
-  const res = await fetch(`${API}/pages${query.size ? `?${query}` : ''}`, {
+  for (const [name, value] of Object.entries(more)) query.set(name, `${value}`);
+  const res = await fetch(`${API}/${what}${query.size ? `?${query}` : ''}`, {
     cache: 'no-store',
     ...(signal ? { signal } : {}),
   });
   if (!res.ok) throw new Error(`${res.status}`);
-  return (await res.json()) as PageList;
+  return (await res.json()) as T;
 }
+
+/** Pages of a large map from `offset` on, the most read first. */
+export const fetchPages = (scope: Scope, offset = 0, signal?: AbortSignal) =>
+  fetchPart<PageList>('pages', scope, offset ? { offset } : {}, signal);
 
 /**
  * The map, live. `map` is undefined until the first snapshot. While `connected` is false
@@ -247,7 +258,15 @@ export function useKnowledgeMap(scope: Scope = {}) {
     // The whole map's counts are live, and here before its pages are.
     if (!key || !part || !queryOf(part.scope, 0)) {
       const { topics, agents, pages: total } = totals;
-      return { scope: {}, pages, links, total, topics, agents: part?.agents ?? agents };
+      return {
+        scope: {},
+        pages,
+        links,
+        total,
+        topics,
+        agents: part?.agents ?? agents,
+        ...(part?.looks ? { looks: part.looks } : {}),
+      };
     }
     return { ...part, topics: part.topics ?? [], pages, links };
   }, [map, key]);

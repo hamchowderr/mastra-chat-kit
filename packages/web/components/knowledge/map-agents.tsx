@@ -138,7 +138,8 @@ export function UnitButton({
       onClick={onOpen}
       onMouseEnter={() => onPoint(true)}
       onMouseLeave={() => onPoint(false)}
-      onFocus={() => onPoint(true)}
+      // Not when a closed card gives the focus back after a click.
+      onFocus={(e) => e.target.matches(':focus-visible') && onPoint(true)}
       onBlur={() => onPoint(false)}
       className={cn(
         GLIDE,

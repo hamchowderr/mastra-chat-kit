@@ -111,7 +111,7 @@ describe('stepBack', () => {
       first: 11,
       topicId: 'a',
       agentId: 'x',
-      list: true as const,
+      list: 'more' as const,
       pageId: 'p',
     } as Parameters<typeof stepBack>[0];
     while (Object.keys(now).length > 1) {

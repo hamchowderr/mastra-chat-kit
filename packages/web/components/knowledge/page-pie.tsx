@@ -57,8 +57,8 @@ export function PagePie({
   shares: Shares;
   r: number;
   dim?: boolean;
-  /** Only this one's share is in color. */
-  only?: string | undefined;
+  /** Only their shares are in color. */
+  only?: ReadonlySet<string> | undefined;
 }) {
   const slices = useSlices(shares);
   const total = slices.reduce((sum, { reads }) => sum + reads, 0);
@@ -85,7 +85,7 @@ export function PagePie({
     const props = {
       fill: 'currentColor',
       'data-share': id || 'others',
-      className: color && (!only || only === id) ? BODY_COLORS[color].className : OTHERS,
+      className: color && (!only || only.has(id)) ? BODY_COLORS[color].className : OTHERS,
     };
     return slices.length === 1 ? (
       <circle key={id} r={r} {...props} />
