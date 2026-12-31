@@ -232,9 +232,9 @@ describe('GET /agent-controller/knowledge/find', () => {
   });
 
   it('says when there are too many to look through', async () => {
-    await Promise.all(Array.from({ length: 201 }, (_, i) => write(ORG, `p${i}`, 'refund')));
+    await Promise.all(Array.from({ length: 101 }, (_, i) => write(ORG, `p${i}`, 'refund')));
     const { matches, more } = await ask('refund');
-    expect(matches).toHaveLength(200);
+    expect(matches).toHaveLength(100);
     expect(more).toBe(true);
   });
 

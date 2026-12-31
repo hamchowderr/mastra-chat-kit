@@ -15,8 +15,8 @@ import type { Knowledge } from '@mastra/core/knowledge';
 import type { Reader } from './knowledge-index';
 import type { MapFound, MapPage } from './map-types';
 
-/** The most pages and notes looked through for the words. */
-const MAX_WITH_WORDS = 200;
+/** The most pages and notes looked through for the words: @mastra/pg answers no more. */
+const MAX_WITH_WORDS = 100;
 /** How many pages near in meaning are asked for, and how many are named. */
 const NEAREST = 20;
 const MAX_RELATED = 8;
