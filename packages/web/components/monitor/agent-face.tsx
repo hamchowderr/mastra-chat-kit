@@ -1,106 +1,142 @@
+'use client';
+
 import { SHAPES } from '@meowsora/bloub-core';
+import { useAgentSeat } from '@/lib/agent-controller/agent-seats';
 import { cn } from '@/lib/utils';
 
 type ShapeId = (typeof SHAPES)[number]['id'];
 
 /**
- * Body colors. Eyes and gaps are cut through the body, so the page shows in them: dark
- * bodies on a light page, light ones on a dark page. Each keeps 3:1 with the page even
- * dimmed (tests/agent-controller/agent-avatar.test.tsx).
+ * Body colors, picked by measuring every pair, also as red-green color blindness shows them.
+ * Eyes and gaps are cut through the body, so the page shows in them: dark bodies on a light
+ * page, light ones on a dark page. Each keeps 3:1 with the page even dimmed
+ * (tests/agent-controller/agent-looks.test.ts, agent-avatar.test.tsx). The order is part of
+ * every agent's look: never reorder.
  */
 export const BODY_COLORS = {
-  purple: {
-    light: '#6D28D9',
-    dark: '#A78BFA',
-    className: 'text-[#6D28D9] dark:text-[#A78BFA]',
-    inverse: 'text-[#A78BFA] dark:text-[#6D28D9]',
+  violet: {
+    light: '#7B4AFA',
+    dark: '#A65DFE',
+    className: 'text-[#7B4AFA] dark:text-[#A65DFE]',
+    inverse: 'text-[#A65DFE] dark:text-[#7B4AFA]',
   },
-  turquoise: {
-    light: '#0F766E',
-    dark: '#2DD4BF',
-    className: 'text-[#0F766E] dark:text-[#2DD4BF]',
-    inverse: 'text-[#2DD4BF] dark:text-[#0F766E]',
+  sky: {
+    light: '#1F6FB3',
+    dark: '#36DEDE',
+    className: 'text-[#1F6FB3] dark:text-[#36DEDE]',
+    inverse: 'text-[#36DEDE] dark:text-[#1F6FB3]',
   },
   blue: {
-    light: '#1D4ED8',
-    dark: '#60A5FA',
-    className: 'text-[#1D4ED8] dark:text-[#60A5FA]',
-    inverse: 'text-[#60A5FA] dark:text-[#1D4ED8]',
+    light: '#1505EB',
+    dark: '#3B93D5',
+    className: 'text-[#1505EB] dark:text-[#3B93D5]',
+    inverse: 'text-[#3B93D5] dark:text-[#1505EB]',
   },
   amber: {
-    light: '#92400E',
-    dark: '#FBBF24',
-    className: 'text-[#92400E] dark:text-[#FBBF24]',
-    inverse: 'text-[#FBBF24] dark:text-[#92400E]',
+    light: '#975C17',
+    dark: '#FEDE23',
+    className: 'text-[#975C17] dark:text-[#FEDE23]',
+    inverse: 'text-[#FEDE23] dark:text-[#975C17]',
   },
   green: {
-    light: '#166534',
-    dark: '#4ADE80',
-    className: 'text-[#166534] dark:text-[#4ADE80]',
-    inverse: 'text-[#4ADE80] dark:text-[#166534]',
+    light: '#077952',
+    dark: '#2ACD1B',
+    className: 'text-[#077952] dark:text-[#2ACD1B]',
+    inverse: 'text-[#2ACD1B] dark:text-[#077952]',
   },
-  pink: {
-    light: '#BE185D',
-    dark: '#F472B6',
-    className: 'text-[#BE185D] dark:text-[#F472B6]',
-    inverse: 'text-[#F472B6] dark:text-[#BE185D]',
+  magenta: {
+    light: '#D415CD',
+    dark: '#FB2EC8',
+    className: 'text-[#D415CD] dark:text-[#FB2EC8]',
+    inverse: 'text-[#FB2EC8] dark:text-[#D415CD]',
   },
   red: {
-    light: '#B91C1C',
-    dark: '#F87171',
-    className: 'text-[#B91C1C] dark:text-[#F87171]',
-    inverse: 'text-[#F87171] dark:text-[#B91C1C]',
+    light: '#E61346',
+    dark: '#FF3B30',
+    className: 'text-[#E61346] dark:text-[#FF3B30]',
+    inverse: 'text-[#FF3B30] dark:text-[#E61346]',
   },
-  brown: {
-    light: '#713F12',
-    dark: '#D6B88C',
-    className: 'text-[#713F12] dark:text-[#D6B88C]',
-    inverse: 'text-[#D6B88C] dark:text-[#713F12]',
+  navy: {
+    light: '#0C336A',
+    dark: '#DCEEFF',
+    className: 'text-[#0C336A] dark:text-[#DCEEFF]',
+    inverse: 'text-[#DCEEFF] dark:text-[#0C336A]',
   },
-  orange: {
-    light: '#9A3412',
-    dark: '#FB923C',
-    className: 'text-[#9A3412] dark:text-[#FB923C]',
-    inverse: 'text-[#FB923C] dark:text-[#9A3412]',
+  olive: {
+    light: '#3F3D01',
+    dark: '#678E45',
+    className: 'text-[#3F3D01] dark:text-[#678E45]',
+    inverse: 'text-[#678E45] dark:text-[#3F3D01]',
+  },
+  wine: {
+    light: '#6B0541',
+    dark: '#FAA77A',
+    className: 'text-[#6B0541] dark:text-[#FAA77A]',
+    inverse: 'text-[#FAA77A] dark:text-[#6B0541]',
+  },
+  mauve: {
+    light: '#944F89',
+    dark: '#B77094',
+    className: 'text-[#944F89] dark:text-[#B77094]',
+    inverse: 'text-[#B77094] dark:text-[#944F89]',
+  },
+  grape: {
+    light: '#6302A8',
+    dark: '#D49CFC',
+    className: 'text-[#6302A8] dark:text-[#D49CFC]',
+    inverse: 'text-[#D49CFC] dark:text-[#6302A8]',
   },
 } as const;
 
 /** How strongly a dimmed body shows. */
 export const DIM = 0.72;
 
-type Look = { shape: ShapeId; color: keyof typeof BODY_COLORS };
+type Color = keyof typeof BODY_COLORS;
+type Look = { shape: ShapeId; color: Color };
+
+const COLORS = Object.keys(BODY_COLORS) as Color[];
 
 /**
- * Each agent's own bloub shape and color, so agents are told apart on sight (the owner's
- * choice, docs/agent-monitor.md). Keyed by agent id; an agent not listed here gets a look
- * picked from its id, so a host's own agents differ from each other too.
+ * Bloub's shapes that stay apart at a small size: its circle and pebble look like the hexagon
+ * and the squircle there. The order is part of every agent's look: never reorder.
  */
-export const AGENT_LOOKS: Record<string, Look> = {
-  chat: { shape: 'squircle', color: 'purple' },
-  code: { shape: 'hexagon', color: 'turquoise' },
-  research: { shape: 'cloud', color: 'blue' },
-  writer: { shape: 'flower', color: 'amber' },
-  review: { shape: 'diamond', color: 'green' },
-  data: { shape: 'pentagon', color: 'pink' },
-};
-
-const SPARE_LOOKS: Look[] = [
-  { shape: 'spark', color: 'red' },
-  { shape: 'ghost', color: 'purple' },
-  { shape: 'droplet', color: 'turquoise' },
-  { shape: 'capsule', color: 'pink' },
-  { shape: 'pebble', color: 'brown' },
-  { shape: 'octopus', color: 'orange' },
-  { shape: 'triangle', color: 'orange' },
+const FORMS: ShapeId[] = [
+  'squircle',
+  'hexagon',
+  'cloud',
+  'flower',
+  'diamond',
+  'pentagon',
+  'spark',
+  'ghost',
+  'droplet',
+  'capsule',
+  'octopus',
+  'triangle',
 ];
 
-/** The look for an agent id: its own, or a stable pick from the spares. */
-export function agentLook(agentId: string): Look {
-  const own = AGENT_LOOKS[agentId];
-  if (own) return own;
+/** How many agents get a look nobody else has. */
+export const LOOKS = FORMS.length * COLORS.length;
+
+/**
+ * The look of a seat (lib/agent-controller/agent-seats.ts). The first twelve share neither
+ * shape nor color; every next twelve wear the same shapes in colors moved one on.
+ */
+export function seatLook(seat: number): Look {
+  const n = COLORS.length;
+  return {
+    shape: FORMS[seat % n] as ShapeId,
+    color: COLORS[(seat + Math.floor(seat / n)) % n] as Color,
+  };
+}
+
+/** An agent's look. One without a saved seat gets a steady pick from its id. */
+export function useAgentLook(agentId: string): Look {
+  const seat = useAgentSeat(agentId);
+  if (seat !== undefined) return seatLook(seat);
   let h = 0;
   for (const ch of agentId) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return SPARE_LOOKS[h % SPARE_LOOKS.length] as Look;
+  return seatLook(h % LOOKS);
 }
 
 /** Bloub's outlines as SVG paths, with the widest point at most 108 from the middle. */
@@ -139,7 +175,7 @@ export function AgentFace({
   inverse?: boolean;
   className?: string;
 }) {
-  const { shape, color } = agentLook(agentId);
+  const { shape, color } = useAgentLook(agentId);
   const { path, faceY } = BODIES.get(shape) ?? { path: '', faceY: 0 };
   const [scale, drop] = FACES[shape] ?? [1, faceY];
   return (

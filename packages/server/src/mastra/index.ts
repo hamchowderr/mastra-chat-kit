@@ -30,6 +30,7 @@ import {
   startChatGroup,
   WORKSPACE_ROOT,
 } from './lib/agent-controller';
+import { createAgentSeats } from './lib/agent-seats';
 import { createServerAuth } from './lib/auth';
 import {
   applyTestData,
@@ -115,6 +116,10 @@ const chatServerDeps: ChatServerDeps = {
     readFile: readWorkspaceFile,
   },
   getImage,
+  agentSeats: createAgentSeats(
+    () => getSharedStore().getStore('memory'),
+    ['chat', ...specialists(features).map((s) => s.id)],
+  ),
   getBrowser: getChatBrowser,
   monitor: {
     getTracker: async () => getAgentStatus(await getChatAgentController()),

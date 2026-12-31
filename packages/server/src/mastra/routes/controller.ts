@@ -61,7 +61,7 @@ async function scheduleOwner(deps: ChatServerDeps, c: any): Promise<string> {
   return resourceIdOf(c) ?? (await deps.getSession()).identity.getResourceId();
 }
 
-export const createControllerRoutes = (deps: ChatServerDeps) => [
+export const createControllerRoutes = (deps: ChatServerDeps, { agentSeats } = deps) => [
   // What a work thread waits on, for a skin opening it: whether its run is going, and the
   // approvals and questions it is parked on, as the same events the stream would have sent
   // (so the engine folds them like live ones). An ordinary thread waits on nothing here.
@@ -174,4 +174,14 @@ export const createControllerRoutes = (deps: ChatServerDeps) => [
       return c.json({ schedule: toScheduleView(await schedules.resume(found.id)) });
     },
   }),
+
+  // Which seat each agent has, so its face keeps its shape and color.
+  ...(agentSeats
+    ? [
+        registerApiRoute('/agent-controller/agent-seats', {
+          method: 'GET',
+          handler: async (c) => c.json({ seats: await agentSeats() }),
+        }),
+      ]
+    : []),
 ];

@@ -161,6 +161,13 @@ export type ChatServerDeps = {
   };
 
   /**
+   * OPTIONAL — each agent's saved seat (lib/agent-seats.ts), which the web app turns into a
+   * shape and a color. Omit it and the route isn't registered: an agent that isn't one of the
+   * kit's then gets a look from its id, which another agent can share.
+   */
+  agentSeats?: () => Promise<Record<string, number>>;
+
+  /**
    * What an approval card should show beside the tool's arguments: a preview of what the
    * call would change (a dry run, the record as it is now). OPTIONAL — omit it, or return
    * undefined for a tool, and the card shows the arguments alone. Whatever it returns is

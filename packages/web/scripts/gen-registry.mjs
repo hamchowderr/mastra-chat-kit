@@ -250,6 +250,8 @@ const ENGINE_FILES = [
   'lib/agent-controller/tool-marks.ts',
   // The specialists a person can talk to directly (modes named as-<id> on the server).
   'lib/agent-controller/specialists.ts',
+  // Each agent's saved seat, which picks its shape and color.
+  'lib/agent-controller/agent-seats.ts',
   // Group threads: who answers a message (@name, else the lead) and who wrote each reply.
   'lib/agent-controller/group.ts',
 ];
@@ -287,6 +289,8 @@ const ROUTE_FILES = [
   'app/api/agent-controller/monitor/route.ts',
   // What each thread has used so far (tokens and Mastra's estimated cost).
   'app/api/agent-controller/monitor/costs/route.ts',
+  // Each agent's saved seat, which picks its shape and color.
+  'app/api/agent-controller/agent-seats/route.ts',
   'app/api/agent-controller/threads/route.ts',
   'app/api/agent-controller/threads/search/route.ts',
   'app/api/agent-controller/threads/[id]/route.ts',
@@ -347,6 +351,8 @@ const SERVER_FILES = [
   // Scopes Mastra's built-in /api/agent-controller routes to the signed-in user: register
   // it in `server.middleware`. Imports zod and siblings that ship here.
   ['../server/src/mastra/routes/controller-guard.ts', 'src/mastra/routes/controller-guard.ts'],
+  // Each agent's saved seat, which picks its shape and color. Imports only @mastra/core.
+  ['../server/src/mastra/lib/agent-seats.ts', 'src/mastra/lib/agent-seats.ts'],
   // What a composer attachment may be (the guard checks it). No imports.
   ['../server/src/mastra/routes/attachment-limits.ts', 'src/mastra/routes/attachment-limits.ts'],
   ['../server/src/mastra/routes/workspace.ts', 'src/mastra/routes/workspace.ts'],
