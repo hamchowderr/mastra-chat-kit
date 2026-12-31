@@ -3,9 +3,9 @@ import {
   type LayoutAgent,
   type LayoutPage,
   layoutMap,
-  MOST,
   seatOrder,
 } from '@/lib/agent-controller/knowledge-layout';
+import { LIMITS } from '@/lib/agent-controller/knowledge-view';
 
 // Where agents and pages go on the one map (bead mastra-chat-kit-m7r.13).
 
@@ -50,19 +50,26 @@ const SIZES = [
 describe('layoutMap', () => {
   it.each(SIZES)('keeps pages, agents and their names apart at $width by $height', (size) => {
     const { width, height, small } = size;
-    const [mostAgents, mostPages] = small
-      ? [MOST.smallAgents, MOST.smallPages]
-      : [MOST.agents, MOST.pages];
-    for (const [agentCount, pageCount] of [
+    const most = small ? LIMITS.small : LIMITS.large;
+    for (const [agentCount, pageCount, topics] of [
       [1, 5],
       [2, 12],
-      [6, 40],
-      [mostAgents, mostPages],
+      [6, most.pages],
+      [most.agents, most.pages],
+      // Topics, larger than pages.
+      [6, most.topics, 'topics'],
+      [most.agents, most.topics, 'topics'],
     ] as const) {
       for (let seed = 0; seed < 4; seed++) {
-        const { agents, pages } = madeUp(agentCount, pageCount, seed);
+        const { agents, pages: made } = madeUp(agentCount, pageCount, seed);
+        const pages = topics
+          ? made.map((p, i) => ({
+              ...p,
+              topic: { r: (small ? 0.62 : 1) * (27 + 25 / Math.sqrt(1 + i)), name: 'Suppliers' },
+            }))
+          : made;
         const map = layoutMap(width, height, agents, pages, small);
-        const what = `${agentCount} agents, ${pageCount} pages, ${seed}`;
+        const what = `${agentCount} agents, ${pageCount} ${topics ?? 'pages'}, ${seed}`;
         expect(map.pages, what).toHaveLength(pageCount);
         map.agents.forEach((a, i) => {
           expect(a.x - a.r, what).toBeGreaterThanOrEqual(0);
@@ -74,7 +81,8 @@ describe('layoutMap', () => {
           }
         });
         map.pages.forEach((p, i) => {
-          expect(p.r, what).toBeGreaterThanOrEqual(3);
+          // A topic's number has to fit in it.
+          expect(p.r, what).toBeGreaterThanOrEqual(topics ? 12 : 3);
           expect(p.x - p.r, what).toBeGreaterThanOrEqual(0);
           expect(p.x + p.r, what).toBeLessThanOrEqual(width);
           expect(p.y - p.r, what).toBeGreaterThanOrEqual(0);

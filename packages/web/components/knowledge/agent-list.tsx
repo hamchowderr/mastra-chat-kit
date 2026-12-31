@@ -1,27 +1,15 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { SearchIcon } from 'lucide-react';
+import { type ReactNode, useState } from 'react';
+import { GroupFace } from '@/components/knowledge/group-face';
+import { groupUnit, type MapAgent } from '@/components/knowledge/map-units';
 import { when } from '@/components/knowledge/page-details';
 import { tintClass } from '@/components/knowledge/tint';
 import { AgentAvatar } from '@/components/monitor/agent-avatar';
 import { useAgentLook } from '@/components/monitor/agent-face';
-import type { MonitorStatus } from '@/lib/agent-controller/use-agent-monitor';
+import type { Group } from '@/lib/agent-controller/knowledge-view';
 import { cn } from '@/lib/utils';
-
-export type MapAgent = {
-  id: string;
-  name: string;
-  status: MonitorStatus;
-  tool?: string;
-  /** How many pages it has read, and epoch ms of the last read. */
-  pages: number;
-  last?: number;
-  /** The name of the page it has open. */
-  open?: string;
-};
-
-export const pagesText = (count: number) =>
-  `${count.toLocaleString()} ${count === 1 ? 'page' : 'pages'}`;
 
 function Row({
   pressed,
@@ -29,20 +17,21 @@ function Row({
   name,
   line,
   strong = false,
-  pages,
-  title,
+  count,
+  of,
   className,
   onPick,
   onPoint,
 }: {
-  pressed: boolean;
+  /** Missing where the row opens more rows. */
+  pressed?: boolean;
   face: ReactNode;
   name: string;
   line: string;
   strong?: boolean;
-  pages: number;
-  /** What the number of pages means. */
-  title: string;
+  count: number;
+  /** What the number counts. */
+  of: 'pages it has read' | 'pages' | 'agents';
   className?: string;
   onPick: () => void;
   onPoint?: (on: boolean) => void;
@@ -77,12 +66,9 @@ function Row({
             {line}
           </span>
         </span>
-        <span
-          title={title}
-          className="hidden text-[13.5px] text-zinc-600 tabular-nums lg:block dark:text-zinc-300"
-        >
-          {pages.toLocaleString()}
-          <span className="sr-only"> pages</span>
+        <span className="hidden text-[13.5px] text-zinc-600 tabular-nums lg:block dark:text-zinc-300">
+          {count.toLocaleString()}
+          <span className="sr-only"> {of}</span>
         </span>
       </button>
     </li>
@@ -123,59 +109,151 @@ function AgentRow({
             : 'Has read nothing yet'
       }
       strong={Boolean(agent.open)}
-      pages={agent.pages}
-      title="Pages it has read"
+      count={agent.pages}
+      of="pages it has read"
       className={tintClass(color)}
     />
   );
 }
 
-/** Everyone, then each agent: beside the map on a computer, in one row above it on a phone. */
+function GroupRow({
+  group,
+  agents,
+  onPick,
+  onPoint,
+}: {
+  group: Group;
+  agents: MapAgent[];
+  onPick: () => void;
+  onPoint: (on: boolean) => void;
+}) {
+  const { reading, count } = groupUnit(group, agents, false) as { reading: number; count: number };
+  return (
+    <Row
+      face={<GroupFace id={group.id} count={count} awake={reading > 0} size={44} />}
+      name={group.name}
+      line={reading ? `${reading} reading now` : 'Not reading now'}
+      strong={reading > 0}
+      count={count}
+      of="agents"
+      onPick={onPick}
+      onPoint={onPoint}
+    />
+  );
+}
+
+/** The most rows at once: past them, the search finds an agent. */
+const ROWS = 40;
+
+/**
+ * Everyone, then each agent: beside the map on a computer, in one row above it on a phone.
+ * With more agents than the map has places for, their groups, and a search for one agent.
+ */
 export function AgentList({
   agents,
+  groups,
+  group,
   pages,
   picked,
   still,
   onPick,
+  onGroup,
   onPoint,
 }: {
   agents: MapAgent[];
+  /** Missing while every agent has a place on the map. */
+  groups: Group[] | undefined;
+  /** The one whose agents are listed. */
+  group: Group | undefined;
   /** How many pages there are in all. */
   pages: number;
   picked: string | undefined;
   still: boolean;
   onPick: (agentId: string | undefined) => void;
-  onPoint: (agentId: string | undefined) => void;
+  onGroup: (groupId: string) => void;
+  /** An agent's or a group's id. */
+  onPoint: (id: string | undefined) => void;
 }) {
+  const [question, setQuestion] = useState('');
+  const asked = groups ? question.trim().toLowerCase() : '';
   const reading = agents.filter((a) => a.open).length;
+  const listed = asked
+    ? agents.filter((a) => a.name.toLowerCase().includes(asked))
+    : groups
+      ? (group?.members ?? []).flatMap((id) => agents.find((a) => a.id === id) ?? [])
+      : agents;
+  const rows = groups ? listed.slice(0, ROWS) : listed;
+  const note =
+    asked && !listed.length
+      ? 'No agent has that name.'
+      : rows.length < listed.length
+        ? `${listed.length - rows.length} more. Type a name to find one.`
+        : undefined;
   return (
-    <nav aria-label="Agents" className="min-h-0 overflow-auto">
-      <ul className="flex gap-0.5 px-3 py-0.5 lg:flex-col">
-        <Row
-          pressed={!picked}
-          face={
-            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-foreground font-semibold text-background lg:mx-0.5 lg:size-10">
-              {agents.length}
-            </span>
-          }
-          name="Everyone"
-          line={reading ? `${reading} reading now` : 'All agents'}
-          pages={pages}
-          title="Pages in all"
-          className={tintClass(undefined)}
-          onPick={() => onPick(undefined)}
-        />
-        {agents.map((agent) => (
-          <AgentRow
-            key={agent.id}
-            agent={agent}
-            still={still}
-            pressed={picked === agent.id}
-            onPick={() => onPick(picked === agent.id ? undefined : agent.id)}
-            onPoint={(on) => onPoint(on ? agent.id : undefined)}
-          />
-        ))}
-      </ul>
-    </nav>
+    <>
+      {groups && (
+        <search className="px-3">
+          <label className="flex items-center gap-2.5 rounded-xl bg-zinc-100 px-3.5 has-focus-visible:outline-2 has-focus-visible:outline-ring dark:bg-zinc-800">
+            <SearchIcon aria-hidden className="size-4 shrink-0 text-zinc-600 dark:text-zinc-300" />
+            <input
+              type="search"
+              autoComplete="off"
+              value={question}
+              onChange={(e) => setQuestion(e.target.value)}
+              placeholder="Find an agent"
+              aria-label="Find an agent"
+              className="h-11 min-w-0 flex-1 bg-transparent outline-none placeholder:text-zinc-600 dark:placeholder:text-zinc-300"
+            />
+          </label>
+        </search>
+      )}
+      <nav aria-label="Agents" className="relative min-h-0 overflow-auto">
+        <ul className="flex gap-0.5 px-3 py-0.5 lg:flex-col">
+          {!asked && (
+            <Row
+              pressed={!picked && !group}
+              face={
+                <span className="grid size-9 shrink-0 place-items-center rounded-full bg-foreground font-semibold text-background lg:mx-0.5 lg:size-10">
+                  {agents.length}
+                </span>
+              }
+              name="Everyone"
+              line={reading ? `${reading} reading now` : 'All agents'}
+              count={pages}
+              of="pages"
+              className={tintClass(undefined)}
+              onPick={() => onPick(undefined)}
+            />
+          )}
+          {groups &&
+            !group &&
+            !asked &&
+            groups.map((one) => (
+              <GroupRow
+                key={one.id}
+                group={one}
+                agents={agents}
+                onPick={() => onGroup(one.id)}
+                onPoint={(on) => onPoint(on ? one.id : undefined)}
+              />
+            ))}
+          {rows.map((agent) => (
+            <AgentRow
+              key={agent.id}
+              agent={agent}
+              still={still}
+              pressed={picked === agent.id}
+              onPick={() => onPick(agent.id)}
+              onPoint={(on) => onPoint(on ? agent.id : undefined)}
+            />
+          ))}
+        </ul>
+        {note && (
+          <p role="status" className="px-5 py-2 text-[15px] text-zinc-600 dark:text-zinc-300">
+            {note}
+          </p>
+        )}
+      </nav>
+    </>
   );
 }

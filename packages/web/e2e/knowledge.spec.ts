@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Locator, type Page, test } from '@playwright/test';
+import { covered } from './covered';
 
 /**
  * The knowledge map (/knowledge), end-to-end on AIMock: the chat opens a page while the map
@@ -41,7 +42,7 @@ test('the dotted line follows the page an agent opens, live, until its run ends'
   await approve.click();
 
   // The page was read; the run now waits on the weather.
-  await expect(line).toHaveAttribute('data-page', (await mark.getAttribute('data-page-id')) ?? '');
+  await expect(line).toHaveAttribute('data-page', (await mark.getAttribute('data-mark-id')) ?? '');
   await expect(line).toHaveAttribute('data-agent', 'chat');
   await expect(mark).toHaveAccessibleName(/Read by Chat/);
   await expect(map.getByRole('navigation', { name: 'Agents' })).toContainText(
@@ -85,61 +86,6 @@ test('the sidebar links to the map, which has no axe violations and fits a phone
   );
   expect(overflow).toBeLessThanOrEqual(0);
 });
-
-/** What lies over something else on the map, or outside the screen. Measured as drawn. */
-const covered = (page: Page) =>
-  page.evaluate(() => {
-    const boxes = (selector: string) =>
-      [...document.querySelectorAll(selector)].map((el) => {
-        const { left, right, top, bottom } = el.getBoundingClientRect();
-        return { what: el.textContent || el.getAttribute('aria-label'), left, right, top, bottom };
-      });
-    // A line's height without the space above and below the letters.
-    const names = boxes('[data-name-of], [data-agent-name]').map((n) => ({
-      ...n,
-      top: n.top + 3,
-      bottom: n.bottom - 3,
-    }));
-    const round = (el: Element) => {
-      const { x, y, width } = el.getBoundingClientRect();
-      const name = el.closest('button')?.getAttribute('aria-label');
-      return { what: name, x: x + width / 2, y: y + width / 2, r: width / 2 };
-    };
-    // A page's first circle is 2 larger than the page.
-    const pages = [...document.querySelectorAll('[data-page-id] svg')].flatMap((el) =>
-      el.firstElementChild ? [{ ...round(el.firstElementChild) }] : [],
-    );
-    for (const p of pages) p.r -= 2;
-    const agents = [...document.querySelectorAll('[data-agent-id]')].map(round);
-    for (const a of agents) a.r -= 6;
-    const bad: string[] = [];
-    const marks = [...pages, ...agents];
-    marks.forEach((a, i) => {
-      for (const b of marks.slice(i + 1)) {
-        if (Math.hypot(a.x - b.x, a.y - b.y) < a.r + b.r) bad.push(`${a.what} on ${b.what}`);
-      }
-      for (const n of names) {
-        const dx = a.x - Math.min(n.right, Math.max(n.left, a.x));
-        const dy = a.y - Math.min(n.bottom, Math.max(n.top, a.y));
-        if (Math.hypot(dx, dy) < a.r - 1) bad.push(`${n.what} on ${a.what}`);
-      }
-      const out = a.x - a.r < 0 || a.x + a.r > innerWidth || a.y - a.r < 0;
-      if (out || a.y + a.r > innerHeight) bad.push(`${a.what} is off the screen`);
-    });
-    names.forEach((a, i) => {
-      for (const b of names.slice(i + 1)) {
-        if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) {
-          bad.push(`${a.what} on ${b.what}`);
-        }
-      }
-      if (a.left < 0 || a.right > innerWidth || a.bottom > innerHeight) {
-        bad.push(`${a.what} is off the screen`);
-      }
-    });
-    const { scrollHeight, scrollWidth, clientHeight, clientWidth } = document.documentElement;
-    if (scrollHeight > clientHeight || scrollWidth > clientWidth) bad.push('the page scrolls');
-    return bad;
-  });
 
 for (const viewport of [
   { width: 1440, height: 800 },
@@ -228,12 +174,12 @@ test('a question lights up the pages the search returns, and dims the rest', asy
   const found = () =>
     page
       .locator('[data-found]')
-      .evaluateAll((all) => all.map((el) => el.getAttribute('data-page-id')).sort());
+      .evaluateAll((all) => all.map((el) => el.getAttribute('data-mark-id')).sort());
   await expect.poll(found).toEqual(expected);
   await expectNoViolations(page);
 
-  const others = page.locator('[data-page-id]:not([data-found])');
-  expect(await others.count()).toBe(await page.locator('[data-dim][data-page-id]').count());
+  const others = page.locator('[data-mark-id]:not([data-found])');
+  expect(await others.count()).toBe(await page.locator('[data-dim][data-mark-id]').count());
 });
 
 test('a person edits, moves and annotates a page, and a change made meanwhile is not lost', async ({
@@ -241,7 +187,7 @@ test('a person edits, moves and annotates a page, and a change made meanwhile is
 }) => {
   await page.goto('/knowledge');
   const mark = page.getByRole('button', { name: /^Mastra memory\./ });
-  const id = await mark.getAttribute('data-page-id');
+  const id = await mark.getAttribute('data-mark-id');
   const api = `/api/agent-controller/knowledge/pages/${id}`;
   const read = async () => (await (await page.request.get(api)).json()).page;
   const before = await read();

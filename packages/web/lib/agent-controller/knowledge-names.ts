@@ -17,7 +17,8 @@ export type PlacedName = {
 
 /** Half a line of 14px text. */
 const HALF = 9;
-const LONGEST = 24;
+/** Longer names are cut. */
+export const LONGEST = 24;
 /** Free space between two names on one line. */
 const BETWEEN = 8;
 
@@ -50,17 +51,17 @@ const onMark = (box: Box, { x, y, r }: Placed) =>
 /**
  * Names for `named`, given in order: the first ones get room first. Every mark in `marks`
  * and every box in `reserved` stays free, and `fits` says whether a name is still on the
- * drawing.
+ * drawing. A name goes beside its mark first, or with `below` under it.
  */
 export function placeNames(
-  named: (Placed & { id: string; name: string })[],
+  named: (Placed & { id: string; name: string; below?: boolean })[],
   marks: Placed[],
   reserved: Box[],
   fits: (box: Box) => boolean,
 ): PlacedName[] {
   const taken = [...reserved];
   const names: PlacedName[] = [];
-  for (const { id, name, x, y, r } of named) {
+  for (const { id, name, x, y, r, below } of named) {
     const text = short(name, LONGEST);
     const width = widthOf(text);
     const gap = r + 6;
@@ -75,6 +76,7 @@ export function placeNames(
       [x - near, y - near - 6, 'end'],
       [x - near, y + near + 6, 'end'],
     ];
+    if (below) spots.unshift(...spots.splice(2, 2));
     for (const [at, middle, anchor] of spots) {
       const left = anchor === 'start' ? at : anchor === 'end' ? at - width : at - width / 2;
       const box = { left, right: left + width, top: middle - HALF, bottom: middle + HALF };

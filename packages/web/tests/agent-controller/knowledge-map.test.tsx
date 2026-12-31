@@ -1,86 +1,27 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { KnowledgeMap } from '@/components/knowledge/knowledge-map';
-import type { AgentStatusRecord } from '@/lib/agent-controller/use-agent-monitor';
-import type { MapLink, MapPage } from '@/lib/agent-controller/use-knowledge-map';
-import { fakeController } from './fake-controller';
-import { startOf, totalsOf } from './map-start';
+import type { MapPage } from '@/lib/agent-controller/use-knowledge-map';
+import {
+  colored,
+  emit,
+  face,
+  fakeFeeds,
+  filter,
+  ids,
+  lead,
+  line,
+  mark,
+  openMap,
+  page,
+  row,
+  shares,
+  status,
+} from './map-harness';
+import { totalsOf } from './map-start';
 
 // The knowledge page with every agent on one map (bead mastra-chat-kit-m7r.13), fed by the map's and the monitor's
 // live feeds.
-
-const page = (id: string, over: Partial<MapPage> = {}): MapPage => ({
-  id,
-  name: id,
-  createdAt: 1,
-  updatedAt: 1,
-  updatedBy: 'agent:chat',
-  notes: 0,
-  opens: {},
-  ...over,
-});
-
-class FakeEventSource {
-  static all: FakeEventSource[] = [];
-  listeners = new Map<string, (e: MessageEvent) => void>();
-  onerror: (() => void) | null = null;
-  constructor(public url: string) {
-    FakeEventSource.all.push(this);
-  }
-  addEventListener(type: string, fn: (e: MessageEvent) => void) {
-    this.listeners.set(type, fn);
-  }
-  close() {}
-}
-const emit = (feed: 'knowledge' | 'monitor', type: string, data: unknown) =>
-  act(() => {
-    const source = FakeEventSource.all.findLast((s) => s.url.includes(feed));
-    source?.listeners.get(type)?.({ data: JSON.stringify(data) } as MessageEvent);
-  });
-const status = (over: Partial<AgentStatusRecord>): AgentStatusRecord => ({
-  resourceId: 'me',
-  sessionId: 'me',
-  threadId: 't',
-  status: 'running',
-  since: Date.now(),
-  startedAt: Date.now() - 1000,
-  toolCount: 0,
-  lastSignalAt: Date.now(),
-  ...over,
-});
-
-const openMap = (pages: MapPage[], links: MapLink[] = []) => {
-  render(<KnowledgeMap />);
-  emit('monitor', 'snapshot', { records: [], heartbeatMs: 60_000 });
-  emit('knowledge', 'snapshot', {
-    ...startOf(pages, links),
-    heartbeatMs: 60_000,
-  });
-};
-const mark = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}\\.`) });
-/** Picks an option behind the Filter button, and closes it again. */
-const filter = (option: string) => {
-  fireEvent.click(screen.getByRole('button', { name: /^Filter/ }));
-  const choices = screen.getByRole('dialog', { name: 'Filter' });
-  fireEvent.click(within(choices).getByLabelText(option));
-  fireEvent.keyDown(choices, { key: 'Escape' });
-};
-const line = () => screen.queryByTestId('open-line');
-/** An agent's row in the list, and its place on the map. */
-const row = (name: string) =>
-  within(screen.getByRole('navigation', { name: 'Agents' }))
-    .getAllByRole('button')
-    .find((b) => b.textContent?.includes(name)) as HTMLElement;
-const face = (name: string) =>
-  screen.getByRole('button', { name: new RegExp(`^${name} on the map`) });
-/** Who has a share in a page's pie, and which of those are in color. */
-const shares = (name: string) =>
-  [...mark(name).querySelectorAll('[data-share]')].map((el) => el.getAttribute('data-share'));
-const colored = (name: string) =>
-  [...mark(name).querySelectorAll('[data-share]')]
-    .filter((el) => el.getAttribute('class')?.includes('text-[#'))
-    .map((el) => el.getAttribute('data-share'));
-const lead = () => document.querySelector('p[aria-live]');
 
 const now = Date.now();
 const PAGES = [
@@ -93,11 +34,7 @@ const PAGES = [
   page('loose', { opens: { chat: { last: 1, count: 1 } } }),
 ];
 
-beforeEach(() => {
-  FakeEventSource.all = [];
-  vi.stubGlobal('EventSource', FakeEventSource);
-  fakeController({});
-});
+beforeEach(fakeFeeds);
 afterEach(() => vi.unstubAllGlobals());
 
 describe('KnowledgeMap', () => {
@@ -224,27 +161,6 @@ describe('KnowledgeMap', () => {
     openMap(PAGES);
     expect(screen.getByRole('link', { name: 'Chat' })).toHaveAttribute('href', '/');
     expect(screen.getByRole('link', { name: 'Monitor' })).toHaveAttribute('href', '/monitor');
-  });
-
-  it('puts the dozen agents that read the most around the map, and lists them all', () => {
-    openMap(
-      Array.from({ length: 15 }, (_, i) =>
-        page(`p${i}`, { opens: { [`bot${i}`]: { last: now, count: i + 1 } } }),
-      ),
-    );
-    expect(document.querySelectorAll('[data-agent-id]')).toHaveLength(12);
-    expect(face('Bot14')).toBeInTheDocument();
-    expect(document.querySelector('[data-agent-id="bot0"]')).toBeNull();
-    expect(shares('p0')).toEqual(['others']);
-    expect(row('Bot0')).toBeInTheDocument();
-    // Around the map, none looks like another.
-    const colors = [...document.querySelectorAll('[data-agent-id] .agent-avatar')].map(
-      (el) => el.getAttribute('class')?.match(/ text-\[(#\w+)\]/)?.[1],
-    );
-    expect(new Set(colors).size).toBe(12);
-    // Picked from the list, an agent gets a place.
-    fireEvent.click(row('Bot0'));
-    expect(face('Bot0')).toBeInTheDocument();
   });
 
   it('says when test data is shown, and only then', () => {
@@ -387,9 +303,6 @@ describe('page details', () => {
   });
 });
 
-const ids = (selector = '[data-page-id]') =>
-  [...document.querySelectorAll(selector)].map((el) => el.getAttribute('data-page-id')).sort();
-
 describe('the ask box', () => {
   const asked: string[] = [];
   const answer = (hits: string[]) => {
@@ -465,7 +378,7 @@ describe('a large map', () => {
   const asked: string[] = [];
   const LISTS: Record<string, MapPage[]> = {
     '': [page('guides', { topicId: 'guides', opens: { chat: { last: now, count: 3 } } })],
-    research: [],
+    research: [page('market', { opens: { research: { last: 1, count: 1 } } })],
   };
   beforeEach(() => {
     asked.length = 0;
@@ -475,7 +388,10 @@ describe('a large map', () => {
         String(url).match(/knowledge\/pages(?:(?:\?agent=(.+))?|\/(.+))$/) ?? [];
       if (String(url).includes('knowledge/pages') && !id) {
         asked.push(agent ?? '');
-        return Promise.resolve(Response.json({ pages: LISTS[agent ?? ''], total: 1, links: [] }));
+        const list = LISTS[agent ?? ''] ?? [];
+        return Promise.resolve(
+          Response.json({ pages: list, total: list.length, links: [], topics: [], agents: [] }),
+        );
       }
       if (id === 'far') {
         const far = page('far', { topicId: 'guides', name: 'Far away' });
@@ -511,17 +427,14 @@ describe('a large map', () => {
     emit('knowledge', 'snapshot', { totals, heartbeatMs: 60_000 });
   });
 
-  it('loads the pages read most, then those of the picked agent', async () => {
-    expect(screen.getByText('Loading the pages…')).toBeInTheDocument();
-    expect(await screen.findByText(/^Showing the 1 pages your agents read most/)).toHaveTextContent(
-      'of 10,000 in all.',
-    );
-    expect(ids()).toEqual(['guides']);
+  it('draws its topics at once from the counts, and loads the pages of a picked agent', async () => {
+    expect(ids()).toEqual(['t:', 't:guides']);
+    expect(lead()).toHaveTextContent('10,000 pages in 2 topics.');
     // Agents come from the totals, not from the pages that happen to be loaded.
     expect(row('Zed')).toBeInTheDocument();
     fireEvent.click(row('Research'));
     await vi.waitFor(() => expect(asked).toEqual(['', 'research']));
-    await vi.waitFor(() => expect(ids()).toEqual([]));
+    await vi.waitFor(() => expect(ids()).toEqual(['market']));
     expect(lead()).toHaveTextContent('Research has read 1 page.');
   });
 
