@@ -156,5 +156,9 @@ export function slackEvents(slack: StandInSlack, webhook: (req: Request) => Prom
     );
   }
 
-  return { say, press };
+  /** Slack's check of the address, when the app is set up. */
+  const verifyAddress = (challenge: string, secret?: string) =>
+    send(JSON.stringify({ type: 'url_verification', challenge }), 'application/json', secret);
+
+  return { say, press, verifyAddress };
 }

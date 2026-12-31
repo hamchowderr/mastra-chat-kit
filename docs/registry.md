@@ -22,6 +22,7 @@ our own copies of only the few we had to patch.
 | `chat-engine` | lib | The engine: Agent Controller SSE client, transcript reducer, and the data hooks that own every `/api/*` call. UI-free — imports only React. |
 | `chat-routes` | block | Same-origin Next route handlers + `mastra-proxy.ts` that forward to a Mastra server — chat, threads, the full `agent-controller/*` surface, workspace, and browser screencast. Pulled in automatically by `chat`. |
 | `chat-server` | file | **The other half.** The 19 Mastra endpoints `chat-routes` forwards *to*, for your own Mastra project. Not pulled in by `chat` — install it separately, on the server side. |
+| `chat-slack` | file | **Optional.** The chat agent in Slack, for your own Mastra project. Nothing else installs it. [Setup guide](slack.md). |
 | `code-block` | component | AI Elements code block **+ our SSR hydration fix** (mount-gated Shiki). |
 | `image` | component | AI Elements image with `uint8Array` optional (renders from base64). |
 | `context` | component | AI Elements context/usage with `Partial<LanguageModelUsage>`. |

@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { AgentController } from '@mastra/core/agent-controller';
@@ -229,6 +229,19 @@ describe('Slack', () => {
     await pause(300);
     expect(requests).toEqual([]);
     expect(slack.posts).toEqual([]);
+  });
+
+  it("answers Slack's check of the address, with the right signing secret only", async () => {
+    await start();
+    expect(await (await kit.verifyAddress('abc')).json()).toEqual({ challenge: 'abc' });
+    expect((await kit.verifyAddress('abc', 'wrong')).status).toBe(401);
+  });
+
+  it("is where the guide's Slack app file sends events and button presses", () => {
+    const guide = readFileSync(new URL('../../../../docs/slack.md', import.meta.url), 'utf8');
+    const appFile = guide.match(/```yaml\n([\s\S]*?)```/)?.[1] ?? '';
+    const addresses = [...appFile.matchAll(/request_url: https:\/\/YOUR-SERVER(\S+)/g)];
+    expect(addresses.map((m) => m[1])).toEqual([WEBHOOK, WEBHOOK]);
   });
 
   it('runs a risky tool only once approved', async () => {

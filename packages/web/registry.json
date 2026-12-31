@@ -443,6 +443,25 @@
       ]
     },
     {
+      "name": "chat-slack",
+      "type": "registry:file",
+      "title": "Slack channel (server)",
+      "description": "The chat agent in Slack direct messages and mentions, for your own Mastra server: only the people you list get in, and only the person who asked can approve. Optional. Setup: docs/slack.md.",
+      "dependencies": [
+        "@chat-adapter/slack@4.44.0",
+        "chat@4.44.0",
+        "@mastra/core@1.91.0"
+      ],
+      "registryDependencies": [],
+      "files": [
+        {
+          "path": "../server/src/mastra/lib/slack-channel.ts",
+          "type": "registry:file",
+          "target": "src/mastra/lib/slack-channel.ts"
+        }
+      ]
+    },
+    {
       "name": "chat-tool-views",
       "type": "registry:component",
       "title": "Chat Tool Views",
