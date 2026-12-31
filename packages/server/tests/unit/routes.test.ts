@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { WORK_THREAD_KEY } from '../../src/mastra/lib/work-thread-info';
 import { createControllerRoutes } from '../../src/mastra/routes/controller';
 import { createKnowledgeRoutes } from '../../src/mastra/routes/knowledge';
 import { createMonitorRoutes } from '../../src/mastra/routes/monitor';
@@ -264,5 +265,38 @@ describe('GET /agent-controller/monitor/costs', () => {
     const none = withStore(undefined);
     await route()(none.c as never);
     expect(none.captured.body).toEqual({ costs: {} });
+  });
+});
+
+describe('/agent-controller/threads — who a chat is with', () => {
+  it('lists a group with its members, and any other chat with its mode', async () => {
+    const members = [
+      { id: 'writer', name: 'Writer' },
+      { id: 'review', name: 'Reviewer' },
+    ];
+    const thread = (id: string, metadata: Record<string, unknown>) => ({
+      id,
+      title: id,
+      createdAt: 0,
+      updatedAt: 0,
+      metadata: { currentModeId: 'as-writer', ...metadata },
+    });
+    const list = async () => [
+      thread('group', { [WORK_THREAD_KEY]: { parentThreadId: 'm', status: 'done', members } }),
+      thread('direct', {}),
+    ];
+    const getSession = async () => ({ thread: { list } }) as never;
+    const { c, captured } = ctx();
+    await find(
+      createThreadRoutes(deps({ getSession })),
+      '/agent-controller/threads',
+      'GET',
+    ).handler(c);
+
+    const { threads } = captured.body as { threads: Array<Record<string, unknown>> };
+    expect(threads.find((t) => t.id === 'group')).toMatchObject({ group: true, members });
+    expect(threads.find((t) => t.id === 'group')).not.toHaveProperty('modeId');
+    expect(threads.find((t) => t.id === 'direct')).toMatchObject({ modeId: 'as-writer' });
+    expect(threads.find((t) => t.id === 'direct')).not.toHaveProperty('members');
   });
 });

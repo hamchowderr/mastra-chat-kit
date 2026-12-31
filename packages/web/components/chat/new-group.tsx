@@ -11,7 +11,7 @@ import {
 } from '@/components/ui/dialog';
 import { startGroupThread } from '@/lib/agent-controller/kit-routes';
 import type { Specialist } from '@/lib/agent-controller/specialists';
-import { cn } from '@/lib/utils';
+import { AgentPill } from './talk-to';
 
 /** The fewest and most members a group thread has (server lib/group-threads.ts). */
 const MIN_MEMBERS = 2;
@@ -85,22 +85,10 @@ export function NewGroupDialog({
           {specialists.map((s) => {
             const on = picked.includes(s.id);
             return (
-              <button
-                key={s.id}
-                type="button"
-                aria-pressed={on}
-                onClick={() => toggle(s.id)}
-                className={cn(
-                  'rounded-full border px-3 py-1 text-sm transition-colors',
-                  'focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2',
-                  on
-                    ? 'border-foreground bg-foreground text-background'
-                    : 'bg-card text-foreground hover:bg-accent',
-                )}
-              >
+              <AgentPill key={s.id} agentId={s.id} picked={on} onClick={() => toggle(s.id)}>
                 {s.name}
                 {on && s.id === picked[0] ? ' · lead' : ''}
-              </button>
+              </AgentPill>
             );
           })}
         </fieldset>

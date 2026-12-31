@@ -59,6 +59,8 @@ export const createThreadRoutes = (deps: ChatServerDeps) => [
         modeId?: string;
         /** A group thread: the person and several specialists (lib/group-threads.ts). */
         group?: boolean;
+        /** Its members, the lead first. */
+        members?: ReadonlyArray<{ id: string; name: string }>;
       }> = [];
       for (const t of threads) {
         const explicitTitle = typeof t.title === 'string' ? t.title.trim() : '';
@@ -82,7 +84,11 @@ export const createThreadRoutes = (deps: ChatServerDeps) => [
           createdAt: new Date(t.createdAt).toISOString(),
           updatedAt: new Date(t.updatedAt).toISOString(),
           // A group thread speaks in several modes: it is tagged as a group instead.
-          ...(work?.members ? { group: true } : typeof modeId === 'string' ? { modeId } : {}),
+          ...(work?.members
+            ? { group: true, members: work.members }
+            : typeof modeId === 'string'
+              ? { modeId }
+              : {}),
           ...(work
             ? {
                 parentThreadId: work.parentThreadId,

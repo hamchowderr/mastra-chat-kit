@@ -31,6 +31,8 @@ export type ThreadItem = {
   modeId?: string;
   /** A group thread: the person and several specialists talking it through. */
   group?: boolean;
+  /** A group's members, the lead first. */
+  members?: Array<{ id: string; name: string }>;
   status?: WorkThreadStatus;
   /** Its progress checklist, as the thread's agent last left it. */
   tasks?: WorkThreadTask[];

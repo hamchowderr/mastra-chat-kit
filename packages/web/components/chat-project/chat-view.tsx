@@ -18,7 +18,8 @@ import {
 import { AskUserPrompt, GoalCard } from '@/components/chat/tool-views';
 import { ApprovalCards, partKey, TranscriptPart } from '@/components/chat/transcript';
 import { CopyTurn, QueuedFollowUps, SubagentCard } from '@/components/chat/turn-extras';
-import { speakerName } from '@/lib/agent-controller/group';
+import { AgentFace } from '@/components/monitor/agent-face';
+import { speakerOf } from '@/lib/agent-controller/group';
 import type { UseAgentControllerChat } from '@/lib/agent-controller/use-agent-controller-chat';
 import type { ThreadItem } from '@/lib/agent-controller/use-threads';
 import type { ThreadOutput } from './thread-groups';
@@ -73,7 +74,7 @@ export function ChatView({
     // biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: delegates clicks on the report links inside, which are focusable anchors already.
     <div className="min-h-0 flex-1" onClick={onLinkClick}>
       <Conversation className="h-full">
-        <ConversationContent className="mx-auto w-full max-w-3xl pt-10">
+        <ConversationContent className="mx-auto w-full max-w-3xl pt-10 pb-8">
           {/* The standing objective the agent set itself, with its latest verdict. */}
           {goal && <GoalCard goal={goal} onClear={clearGoal} />}
           {transcript.messages.length === 0 && emptyText && (
@@ -91,12 +92,14 @@ export function ChatView({
             );
             // The turn streaming now is the last assistant message (a follow-up may sit below it).
             const live = busy && at === lastAssistant;
+            const speaker = speakerOf(transcript, m.id);
             return (
               <Message key={m.id} from={m.role === 'user' ? 'user' : 'assistant'}>
                 {/* In a group thread, who wrote the reply. */}
-                {m.role === 'assistant' && speakerName(transcript, m.id) && (
-                  <p className="font-medium text-xs text-zinc-700 dark:text-zinc-300">
-                    {speakerName(transcript, m.id)}
+                {m.role === 'assistant' && speaker && (
+                  <p className="flex items-center gap-1.5 font-medium text-xs text-zinc-700 dark:text-zinc-300">
+                    <AgentFace agentId={speaker.id} className="size-5" />
+                    <span>{speaker.name}</span>
                   </p>
                 )}
                 <MessageContent>

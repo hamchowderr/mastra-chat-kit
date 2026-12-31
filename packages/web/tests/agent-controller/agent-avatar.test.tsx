@@ -1,6 +1,7 @@
 import { fireEvent, render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { AgentAvatar, BODY_COLORS, DIM } from '@/components/monitor/agent-avatar';
+import { AgentAvatar } from '@/components/monitor/agent-avatar';
+import { BODY_COLORS, DIM } from '@/components/monitor/agent-face';
 import { STATUS_LOOKS } from '@/components/monitor/status-marks';
 import { type MonitorStatus, STATUS_LABEL } from '@/lib/agent-controller/use-agent-monitor';
 
@@ -26,6 +27,8 @@ function contrast(a: number[], b: number[]) {
 }
 
 const PAGE = { light: '#FFFFFF', dark: '#18181B' };
+/** `--foreground` in app/globals.css. */
+const FILL = { light: '#18181B', dark: '#FAFAFA' };
 const MARK = '#18181B';
 
 describe('agent avatar', () => {
@@ -56,7 +59,11 @@ describe('agent avatar', () => {
         // The mark in a bubble of the body's color: white in light, near-black in dark.
         const mark = theme === 'light' ? '#FFFFFF' : MARK;
         expect(contrast(rgb(color[theme]), rgb(mark))).toBeGreaterThan(3);
+        // On the inverted fill (a picked Talk to button) a face takes the other theme's color.
+        const other = theme === 'light' ? 'dark' : 'light';
+        expect(contrast(rgb(color[other]), rgb(FILL[theme])), color[other]).toBeGreaterThan(3);
       }
+      expect(color.inverse).toBe(`text-[${color.dark}] dark:text-[${color.light}]`);
     }
     for (const { tint } of Object.values(STATUS_LOOKS)) {
       if (!tint) continue;

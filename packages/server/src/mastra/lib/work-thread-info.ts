@@ -100,3 +100,24 @@ export const START_THREAD_TOOL = 'start_thread';
 export function threadLink(threadId: string, title: string): string {
   return `[${title.replace(/[[\]]/g, '')}](#thread=${encodeURIComponent(threadId)})`;
 }
+
+/**
+ * A group's title without the `@` of its members: names that only open the message are left
+ * out ("@Writer @Reviewer Name it" → "Name it"), since the group's tag shows who is in it.
+ * Any other `@` (a package, an address) stays.
+ */
+export function groupTitle(
+  title: string,
+  members: ReadonlyArray<{ id: string; name: string }>,
+): string {
+  if (members.length === 0) return title;
+  const names = members
+    .flatMap((m) => [m.name, m.id])
+    .map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('|');
+  const opening = new RegExp(`^(?:@(?:${names})(?![\\w-])[\\s,:]*(?:and\\s+(?=@))?)+`, 'i');
+  const inside = new RegExp(`(^|[^\\w@])@(?=(?:${names})(?![\\w-]))`, 'gi');
+  const rest = title.replace(opening, '').replace(inside, '$1').trim();
+  if (!/\w/.test(rest)) return title.replace(inside, '$1').trim();
+  return rest.charAt(0).toUpperCase() + rest.slice(1);
+}

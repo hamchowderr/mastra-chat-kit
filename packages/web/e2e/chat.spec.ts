@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Locator, test } from '@playwright/test';
 
 /**
  * Full chat flow, end-to-end and AIMock-backed: real browser → Next web →
@@ -65,14 +65,30 @@ test('runs a group thread: each named member replies, labelled with its name', a
   await send(page, 'Start a group with Writer and Reviewer to name the spring newsletter.');
   await expect(convo(page).getByText('Started a group with Writer and Reviewer.')).toBeVisible();
   // Open the group thread from the conversation list, where it is tagged as a group.
-  await page.getByRole('button', { name: 'Name the spring newsletter Group' }).first().click();
+  const listed = page.getByRole('button', { name: 'Name the spring newsletter Group' }).first();
+  // Its tag has the face of each member.
+  await expect(listed.locator('svg')).toHaveCount(2);
+  await listed.click();
   await expect(page.getByText('My pick is Spring Bloom.')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText("I'd keep Spring Bloom", { exact: false })).toBeVisible({
     timeout: 30_000,
   });
   const log = convo(page);
   await expect(log.getByText('Writer', { exact: true })).toBeVisible();
-  await expect(log.getByText('Reviewer', { exact: true })).toBeVisible();
+  const reviewer = log.getByText('Reviewer', { exact: true });
+  await expect(reviewer).toBeVisible();
+  // The Copy row shows on hover and leaves no empty space between replies: it fits the gap.
+  const first = log.getByText('My pick is Spring Bloom.');
+  const bottom = async (l: Locator) => {
+    const box = await l.boundingBox();
+    return (box?.y ?? 0) + (box?.height ?? 0);
+  };
+  const nextTop = (await reviewer.boundingBox())?.y ?? 0;
+  expect(nextTop - (await bottom(first))).toBeLessThanOrEqual(40);
+  await first.hover();
+  const copy = log.getByRole('button', { name: 'Copy' }).first();
+  await expect(copy.locator('..')).toHaveCSS('opacity', '1');
+  expect(await bottom(copy)).toBeLessThanOrEqual(nextTop + 1);
 });
 
 test('sets up a group from the New group button', async ({ page }) => {
@@ -91,9 +107,7 @@ test('sets up a group from the New group button', async ({ page }) => {
   });
   await expect(log.getByText('Reviewer', { exact: true })).toBeVisible();
   await expect(
-    page
-      .getByRole('button', { name: '@Writer @Reviewer Name the spring newsletter. Group' })
-      .first(),
+    page.getByRole('button', { name: 'Name the spring newsletter. Group' }).first(),
   ).toBeVisible();
 });
 

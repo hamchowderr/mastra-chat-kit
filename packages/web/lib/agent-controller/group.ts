@@ -28,11 +28,11 @@ export function firstSpeaker(
   return namedMembers(text, members)[0] ?? members[0];
 }
 
-/** The name of the member who wrote a reply in a group thread, or undefined. */
-export function speakerName(
+/** The member who wrote a reply in a group thread, or undefined. */
+export function speakerOf(
   transcript: { members: readonly GroupMember[]; speakers: Readonly<Record<string, string>> },
   messageId: string,
-): string | undefined {
+): GroupMember | undefined {
   const id = transcript.speakers[messageId];
-  return id ? transcript.members.find((m) => m.id === id)?.name : undefined;
+  return id ? transcript.members.find((m) => m.id === id) : undefined;
 }

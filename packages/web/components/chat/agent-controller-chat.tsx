@@ -40,6 +40,7 @@ import {
   SubagentCard,
   UsageContext,
 } from '@/components/chat/turn-extras';
+import { AgentFace } from '@/components/monitor/agent-face';
 import {
   type ActiveTool,
   type AgentControllerContentPart,
@@ -47,7 +48,7 @@ import {
   type PendingPlan,
   type SubagentRun,
 } from '@/lib/agent-controller/events';
-import { speakerName } from '@/lib/agent-controller/group';
+import { speakerOf } from '@/lib/agent-controller/group';
 import { talkingTo, useSpecialists } from '@/lib/agent-controller/specialists';
 import type { UseAgentControllerChat } from '@/lib/agent-controller/use-agent-controller-chat';
 import { cn } from '@/lib/utils';
@@ -89,8 +90,12 @@ const STARTERS: ChatSuggestion[] = [
   { label: 'Latest Mastra release', prompt: 'Search the web for the latest Mastra release notes.' },
 ];
 
-/** Round avatar next to each message: user (filled brand) / assistant (bot). */
-function MsgAvatar({ role }: { role: string }) {
+/**
+ * Round avatar next to each message: user (filled brand) / assistant (bot), or in a group
+ * thread the face of the agent who wrote it.
+ */
+function MsgAvatar({ role, speakerId }: { role: string; speakerId?: string | undefined }) {
+  if (speakerId) return <AgentFace agentId={speakerId} className="size-7" />;
   const isUser = role === 'user';
   return (
     <div
@@ -256,7 +261,7 @@ export function AgentControllerChat({
         </div>
       ) : (
         <Conversation className="flex-1">
-          <ConversationContent className="mx-auto w-full max-w-3xl pt-10">
+          <ConversationContent className="mx-auto w-full max-w-3xl pt-10 pb-8">
             {/* Goal card pinned above the conversation — the live judge verdict for the
                 active objective (updates as goal_evaluation events stream in). */}
             {goal && <GoalCard goal={goal} onClear={clearGoal} />}
@@ -270,6 +275,7 @@ export function AgentControllerChat({
                         .filter((p) => p.type === 'tool_call')
                         .map((p) => `Called ${(p as { name: string }).name}`)
                     : [];
+                const speaker = m.role === 'assistant' ? speakerOf(transcript, m.id) : undefined;
                 return (
                   <div
                     key={m.id}
@@ -278,11 +284,11 @@ export function AgentControllerChat({
                       m.role === 'user' && 'flex-row-reverse',
                     )}
                   >
-                    <MsgAvatar role={m.role} />
+                    <MsgAvatar role={m.role} speakerId={speaker?.id} />
                     <Message from={m.role} className="min-w-0 max-w-[85%] flex-1">
-                      {m.role === 'assistant' && speakerName(transcript, m.id) && (
+                      {speaker && (
                         <p className="font-medium text-xs text-zinc-700 dark:text-zinc-300">
-                          {speakerName(transcript, m.id)}
+                          {speaker.name}
                         </p>
                       )}
                       <MessageContent>

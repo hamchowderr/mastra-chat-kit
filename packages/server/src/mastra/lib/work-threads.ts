@@ -29,6 +29,7 @@ import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { createGroupRouter, MAX_GROUP, MIN_GROUP, PASS_TURN_TOOL } from './group-threads';
 import {
+  groupTitle,
   START_THREAD_TOOL,
   WORK_THREAD_KEY,
   type WorkThreadInfo,
@@ -970,7 +971,7 @@ export function createWorkThreads(config: WorkThreadsConfig) {
     if (workThreadOf(await store.getThreadById({ threadId: opts.parentThreadId }))) {
       throw new Error('Groups are started from the main chat');
     }
-    const firstLine = text.split('\n')[0] ?? text;
+    const firstLine = groupTitle(text.split('\n')[0] ?? text, members);
     const title = firstLine.length > 60 ? `${firstLine.slice(0, 57).trimEnd()}…` : firstLine;
     return start({
       resourceId: opts.resourceId,

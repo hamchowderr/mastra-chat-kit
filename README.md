@@ -230,6 +230,7 @@ without losing the second:
 |---|---|
 | `chat-engine` | The brains — SSE client, transcript reducer, and the hooks that own every `/api/*` call. **UI-free: imports only React.** |
 | `chat-tool-views` | Shared renderers turning real tool output into elements. Used by every skin. |
+| `agent-face` | Each agent's own shape, color and face, beside its name. |
 | `chat` · `chat-minimal` · `chat-panel` | Just the looks. None depends on another. |
 
 All three skins drive the **same** `AgentController` session — same threads, same tool
