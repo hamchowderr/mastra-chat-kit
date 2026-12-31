@@ -4,7 +4,8 @@
 //   GET    /agent-controller/knowledge/map              the topics and agents, counted; a small
 //                                                       map has every page and link they may read
 //   GET    /agent-controller/knowledge/pages            some pages of a large map, most read first:
-//                                                       all, or ?topic= or ?agent=; offset, limit
+//                                                       all, or by ?topic= ?agent= ?group=
+//                                                       ?by= ?since=; offset, limit
 //   GET    /agent-controller/knowledge/pages/:id        one page's text, notes, changes and opens
 //   PATCH  /agent-controller/knowledge/pages/:id        its text, or the topic it is under
 //   DELETE /agent-controller/knowledge/pages/:id
@@ -65,21 +66,38 @@ export const createKnowledgeMapRoutes = (deps: KnowledgeMapDeps | undefined) => 
     registerApiRoute('/agent-controller/knowledge/pages', {
       method: 'GET',
       handler: async (c) => {
-        const topicId = c.req.query('topic');
-        const agentId = c.req.query('agent');
+        const [topic, agent, group, by] = ['topic', 'agent', 'group', 'by'].map((k) =>
+          c.req.query(k),
+        );
+        const number = (name: string) => {
+          const text = c.req.query(name);
+          return text === undefined ? undefined : Number(text);
+        };
+        const [groupsAfter, since] = [number('groupsAfter'), number('since')];
         const offset = Number(c.req.query('offset') ?? 0);
         const limit = Number(c.req.query('limit') ?? MAX_LIST);
         const inRange = (n: number, from: number, to: number) =>
           Number.isInteger(n) && n >= from && n <= to;
-        if (!inRange(offset, 0, Number.MAX_SAFE_INTEGER) || !inRange(limit, 1, MAX_LIST)) {
+        const most = Number.MAX_SAFE_INTEGER;
+        if (
+          !inRange(offset, 0, most) ||
+          !inRange(limit, 1, MAX_LIST) ||
+          !inRange(groupsAfter ?? 0, 0, most) ||
+          !inRange(since ?? 0, 0, most) ||
+          (by !== undefined && by !== 'agents' && by !== 'people')
+        ) {
           return answer(c, BAD_REQUEST);
         }
         return c.json(
           await source.pages(userOf(c), {
             offset,
             limit,
-            ...(topicId !== undefined ? { topicId } : {}),
-            ...(agentId !== undefined ? { agentId } : {}),
+            ...(topic !== undefined ? { topicId: topic } : {}),
+            ...(agent !== undefined ? { agentId: agent } : {}),
+            ...(group !== undefined ? { group } : {}),
+            ...(groupsAfter !== undefined ? { groupsAfter } : {}),
+            ...(by ? { writtenBy: by } : {}),
+            ...(since !== undefined ? { since } : {}),
           }),
         );
       },

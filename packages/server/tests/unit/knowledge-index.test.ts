@@ -260,6 +260,48 @@ describe('a large map', () => {
     expect(details?.related.map((p) => p.name).sort()).toEqual(['t/two', 'u/other']);
   });
 
+  it('counts what is in the pages asked for, by topic, agent, group, writer and time', async () => {
+    const one = await write('t/one');
+    const two = await write('t/two');
+    const other = await write('u/other');
+    // chat and code read `t` most, research reads `u` most.
+    await read(one.id, 'chat', 3);
+    await read(two.id, 'code', 2);
+    await read(other.id, 'research', 2);
+    await read(one.id, 'research');
+    const map = large();
+    const { topics } = (await map.map('me')).totals;
+    const [t = '', u = ''] = ['t', 'u'].map((n) => topics.find((x) => x.name === n)?.id);
+    const topic = topics.find((x) => x.id === t);
+    expect(topic).toMatchObject({ reads: 6, groups: { [t]: 5, [u]: 1 } });
+
+    const ask = async (query: Omit<Parameters<typeof map.pages>[1], 'offset' | 'limit'>) => {
+      const list = await map.pages('me', { offset: 0, limit: 200, ...query });
+      return {
+        names: list.pages.map((p) => p.name),
+        topics: list.topics?.map((x) => `${x.name} ${x.pages} ${x.reads}`),
+        agents: list.agents.map((a) => a.id),
+      };
+    };
+    // The pages of an agent, with everyone's reads of them.
+    expect(await ask({ agentId: 'research' })).toEqual({
+      names: ['u/other', 't/one'],
+      topics: expect.arrayContaining(['t 1 4', 'u 1 2']),
+      agents: ['research', 'chat'],
+    });
+    // The largest group reads `t`; the next is the only one after the first.
+    expect((await ask({ group: t })).names).toEqual(['t/one', 't/two']);
+    expect((await ask({ groupsAfter: 1 })).names.sort()).toEqual(['t/one', 'u/other']);
+    // One topic's pages don't repeat the topic.
+    expect((await ask({ topicId: t, group: u })).topics).toBeUndefined();
+    expect((await ask({ topicId: t, group: u })).names).toEqual(['t/one']);
+    expect((await ask({ since: Date.now() + 60_000 })).names).toEqual([]);
+    expect((await ask({ since: 1 })).names).toHaveLength(5);
+    const byAgents = (await ask({ writtenBy: 'agents' })).names.length;
+    const byPeople = (await ask({ writtenBy: 'people' })).names.length;
+    expect(byAgents + byPeople).toBe(5);
+  });
+
   it('then sends the changed page and the counts it changed, nothing else', async () => {
     const page = await write('t/one');
     await write('u/other');

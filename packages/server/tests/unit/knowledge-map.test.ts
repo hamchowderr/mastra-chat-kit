@@ -136,6 +136,50 @@ describe('GET /agent-controller/knowledge/map', () => {
   });
 });
 
+describe('GET /agent-controller/knowledge/pages', () => {
+  const ask = async (query: Record<string, string>) => {
+    const call = ctx({ resourceId: 'me', query });
+    await find(routes(), '/agent-controller/knowledge/pages', 'GET').handler(call.c);
+    return call.captured as { status: number; body: { pages?: { name: string }[] } };
+  };
+
+  it('answers with the pages of what was asked for', async () => {
+    const page = await write(ORG, 'returns');
+    const other = await write(ORG, 'bikes', 'bikes', 'user:me');
+    await opens.record({
+      pageId: page.id,
+      agentId: 'chat',
+      resourceId: 'me',
+      threadId: 't-alice',
+      at: 1,
+    });
+    await opens.record({
+      pageId: other.id,
+      agentId: 'data',
+      resourceId: 'me',
+      threadId: 't-alice',
+      at: 1,
+    });
+    const names = async (query: Record<string, string>) =>
+      (await ask(query)).body.pages?.map((p) => p.name).sort();
+    expect(await names({})).toEqual(['The bikes page', 'The returns page']);
+    expect(await names({ agent: 'chat' })).toEqual(['The returns page']);
+    expect(await names({ by: 'people' })).toEqual(['The bikes page']);
+    // Both agents read pages without a topic most, so they are the one group.
+    expect(await names({ group: '' })).toHaveLength(2);
+    expect(await names({ groupsAfter: '1' })).toEqual([]);
+    expect(await names({ topic: '', limit: '1' })).toHaveLength(1);
+  });
+
+  it.each<Record<string, string>>([
+    { offset: '-1' },
+    { limit: '201' },
+    { groupsAfter: 'x' },
+    { since: '1.5' },
+    { by: 'me' },
+  ])('refuses %o', async (query) => expect((await ask(query)).status).toBe(400));
+});
+
 describe('GET /agent-controller/knowledge/pages/:id', () => {
   it("returns the page's text, notes, links, changes and opens", async () => {
     const a = await write(ORG, 'a', 'Text of a');
