@@ -49,12 +49,16 @@ const HOST_PKGS = new Set(['react', 'react-dom', 'next']);
 // routes call its Session API (model.switch(id), respondToToolApproval({ toolCallId }), sessions
 // keyed by `sessionId` since 1.79; thread.branch since 1.88; Knowledge.searchPages since 1.90).
 // Read from packages/server/package.json so the two never drift apart.
-const SERVER_CORE = JSON.parse(
+const SERVER_DEPS = JSON.parse(
   readFileSync(new URL('../../server/package.json', import.meta.url), 'utf8'),
-).dependencies['@mastra/core'];
+).dependencies;
 const PINNED_DEPS = new Map([
   ['shiki', '^3.23.0'],
-  ['@mastra/core', SERVER_CORE],
+  ['@mastra/core', SERVER_DEPS['@mastra/core']],
+  // The adapter needs `chat` at its own version. Core takes any newer one, so a new project
+  // would get two copies whose types don't match.
+  ['@chat-adapter/slack', SERVER_DEPS['@chat-adapter/slack']],
+  ['chat', SERVER_DEPS['@chat-adapter/slack']],
 ]);
 const withVersion = (pkg) => (PINNED_DEPS.has(pkg) ? `${pkg}@${PINNED_DEPS.get(pkg)}` : pkg);
 
@@ -389,6 +393,25 @@ items.push({
   dependencies: ['@mastra/core', 'hono', 'zod'].map(withVersion),
   registryDependencies: [],
   files: SERVER_FILES.map(([path, target]) => ({ path, type: 'registry:file', target })),
+});
+
+// 3c) chat-slack: the chat agent in Slack, for the server project. An item of its own that
+// nothing else depends on, so the chats install without Slack or its adapter.
+items.push({
+  name: 'chat-slack',
+  type: 'registry:file',
+  title: 'Slack channel (server)',
+  description:
+    'The chat agent in Slack direct messages and mentions, for your own Mastra server: only the people you list get in, and only the person who asked can approve. Optional. Setup: docs/slack.md.',
+  dependencies: ['@chat-adapter/slack', 'chat', '@mastra/core'].map(withVersion),
+  registryDependencies: [],
+  files: [
+    {
+      path: '../server/src/mastra/lib/slack-channel.ts',
+      type: 'registry:file',
+      target: 'src/mastra/lib/slack-channel.ts',
+    },
+  ],
 });
 
 // 4) chat-tool-views: the SHARED renderers that turn real tool output into elements

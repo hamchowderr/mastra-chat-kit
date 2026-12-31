@@ -1,5 +1,6 @@
 /**
- * Does `chat-server` actually install into a BARE MASTRA PROJECT and compile?
+ * Does `chat-server` actually install into a BARE MASTRA PROJECT and compile? And does the
+ * optional `chat-slack` on top of it, with the code docs/slack.md tells people to add?
  *
  * The existing registry smoke test scaffolds a Next app — it proves the web half.
  * Nothing proved the server half, and "the JSON has content" is not the same as
@@ -18,9 +19,10 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const SERVER_CORE = JSON.parse(
+const SERVER_DEPS = JSON.parse(
   readFileSync(new URL('../../server/package.json', import.meta.url), 'utf8'),
-).dependencies['@mastra/core'];
+).dependencies;
+const SERVER_CORE = SERVER_DEPS['@mastra/core'];
 
 const WEB = resolve(fileURLToPath(import.meta.url), '../..');
 const PORT = Number(process.env.SERVER_SMOKE_PORT ?? 8947);
@@ -206,14 +208,47 @@ if (forbidden.length)
   die(`shipped files reach back into this repo's wiring:\n  ${forbidden.join('\n  ')}`);
 log("no shipped file imports this repo's agents/tools/storage wiring");
 
-log('typechecking the consumer');
-{
+async function typecheck(what) {
+  log(`typechecking the consumer ${what}`);
   const { code, out } = await run('npx', ['tsc', '--noEmit'], { cwd: PROJECT });
   if (code !== 0) {
     const errs = out.split('\n').filter((l) => l.includes('error TS'));
-    die(`consumer does not typecheck — ${errs.length} error(s)`, errs.join('\n'));
+    die(`consumer does not typecheck ${what} — ${errs.length} error(s)`, errs.join('\n') || out);
   }
 }
+// The version in node_modules: npm writes the range `^4.44.0` for an exact version.
+const slackInstalled = () => {
+  const file = join(PROJECT, 'node_modules/@chat-adapter/slack/package.json');
+  return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).version : null;
+};
+const SLACK_FILE = join(PROJECT, `${BASE}mastra/lib/slack-channel.ts`);
+
+// Slack is opt-in: the server half alone brings neither its file nor its adapter.
+if (existsSync(SLACK_FILE) || slackInstalled()) die('chat-server installed Slack too');
+await typecheck('without Slack');
+
+log('shadcn add @mastra-chat-kit/chat-slack');
+{
+  const { code, out } = await run(
+    'npx',
+    ['--yes', 'shadcn@latest', 'add', '@mastra-chat-kit/chat-slack', '--yes'],
+    { cwd: PROJECT },
+  );
+  if (code !== 0) die('chat-slack install failed', out);
+}
+if (!existsSync(SLACK_FILE)) die(`chat-slack did not land at ${SLACK_FILE}`);
+if (slackInstalled() !== SERVER_DEPS['@chat-adapter/slack']) {
+  die(`chat-slack installed @chat-adapter/slack ${slackInstalled()}, not the server's own version`);
+}
+{
+  const guide = readFileSync(join(WEB, '../../docs/slack.md'), 'utf8');
+  const code = guide.match(/```ts\n([\s\S]*?)```/)?.[1];
+  if (!code) die('docs/slack.md has no ```ts block to check');
+  writeFileSync(join(PROJECT, `${BASE}mastra/slack.ts`), code);
+}
+await typecheck("with Slack and the guide's code");
 
 server.close();
-console.log('\n✓ chat-server installs into a bare Mastra project and typechecks');
+console.log(
+  '\n✓ chat-server installs into a bare Mastra project and typechecks, with and without Slack',
+);
