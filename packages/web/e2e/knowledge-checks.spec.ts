@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
 
 /**
- * The knowledge map for everyone (bead mastra-chat-kit-m7r.8): every view by keyboard alone,
+ * The knowledge map for everyone (bead mastra-chat-kit-m7r.8): all of it by keyboard alone,
  * clean in axe, with enough contrast in light and dark, and still when motion is reduced.
  */
 
@@ -43,14 +43,17 @@ const lowContrast = (page: Page) =>
     };
     const low: string[] = [];
     let checked = 0;
-    const lines =
-      '[data-page-id] [stroke="currentColor"], [data-thread-id] path, [data-testid="open-line"], [data-link]';
-    for (const el of document.querySelectorAll(lines)) {
-      const { stroke, strokeOpacity } = getComputedStyle(el);
-      const got = ratio(stroke, Number(strokeOpacity));
+    const check = (el: Element, paint: string) => {
+      const got = ratio(paint, 1);
       checked += 1;
       if (got < 3) low.push(`${el.outerHTML.slice(0, 80)} ${got.toFixed(2)}`);
+    };
+    // Shares in an agent's color; the gray of the others says only "not this one".
+    for (const el of document.querySelectorAll('[data-share]:not([class*="zinc"])')) {
+      check(el, getComputedStyle(el).color);
     }
+    const lines = '[data-page-id] .stroke-zinc-500, [data-testid$="-line"], [data-link]';
+    for (const el of document.querySelectorAll(lines)) check(el, getComputedStyle(el).stroke);
     for (const el of document.querySelectorAll('main svg text, main svg tspan')) {
       if (el.childElementCount) continue;
       const got = ratio(getComputedStyle(el).fill, 1);
@@ -60,67 +63,79 @@ const lowContrast = (page: Page) =>
     return { low, checked };
   });
 
-test('every view works by keyboard alone, and every mark and text stands out', async ({ page }) => {
+test('the map works by keyboard alone, and every mark and text stands out', async ({ page }) => {
   await page.goto('/knowledge');
-  await expect(page.getByRole('group', { name: 'Pages around Chat' })).toBeVisible();
-  /** Tab until `name` has the focus. */
-  const tabTo = async (name: RegExp) => {
+  await expect(page.locator('[data-page-id]').first()).toBeVisible();
+  /** Tab until `selector` has the focus. */
+  const tabTo = async (selector: string) => {
     for (let i = 0; i < 40; i++) {
       await page.keyboard.press('Tab');
-      const label = await page.evaluate(() => {
-        const el = document.activeElement;
-        return el?.getAttribute('aria-label') ?? el?.textContent ?? '';
-      });
-      if (name.test(label)) return;
+      if (await page.evaluate((s) => document.activeElement?.matches(s), selector)) return;
     }
-    throw new Error(`Tab never reached ${name}`);
+    throw new Error(`Tab never reached ${selector}`);
   };
-
-  for (const view of ['Circle', 'Groups', 'Links']) {
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    await tabTo(new RegExp(`^${view}$`));
-    await page.keyboard.press('Enter');
-    await expect(page.getByRole('button', { name: view })).toHaveAttribute('aria-pressed', 'true');
-
+  const focused = () => page.evaluate(() => document.activeElement?.textContent ?? '');
+  const tabToText = async (text: RegExp) => {
+    for (let i = 0; i < 40; i++) {
+      await page.keyboard.press('Tab');
+      if (text.test(await focused())) return;
+    }
+    throw new Error(`Tab never reached ${text}`);
+  };
+  const standOut = async () => {
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme });
       await expectNoViolations(page);
       const { low, checked } = await lowContrast(page);
       expect(low).toEqual([]);
-      // Every mark at least, and in a drawing its name too.
       const marks = await page.locator('[data-page-id]').count();
       expect(marks).toBeGreaterThan(0);
-      expect(checked).toBeGreaterThanOrEqual(view === 'Groups' ? marks : 2 * marks);
+      expect(checked).toBeGreaterThanOrEqual(marks);
     }
+  };
+  await standOut();
 
-    // Reach a page, open it, and close it again.
-    await tabTo(/^(Tool approvals|Knowledge|Mastra memory|Mastra AgentController|guides)/);
-    if (view !== 'Groups') await page.keyboard.press('ArrowRight');
-    const onPage = await page.evaluate(() => document.activeElement?.hasAttribute('data-page-id'));
-    expect(onPage).toBe(true);
-    await page.keyboard.press('Enter');
-    const panel = page.getByRole('complementary');
-    await expect(panel.getByRole('button', { name: 'Edit' })).toBeVisible();
-    if (view === 'Circle') {
-      // Edit, save and close with the keyboard, too.
-      await tabTo(/^Edit$/);
-      await page.keyboard.press('Enter');
-      await expect(panel.getByRole('textbox')).toBeFocused();
-      await page.keyboard.press('ControlOrMeta+End');
-      await page.keyboard.type(' Typed.');
-      await tabTo(/^Save changes$/);
-      await page.keyboard.press('Enter');
-      await expect(panel.getByText(/^Saved\./)).toBeVisible();
-      await expect(panel.getByRole('button', { name: 'Edit' })).toBeFocused();
-      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    }
-    await tabTo(/^Close page$/);
-    await page.keyboard.press('Enter');
-    await expect(panel).toHaveCount(0);
-  }
+  // Pick an agent on the map, then everyone again in the list.
+  await tabTo('[data-agent-id]');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  const agent = page.locator('[data-agent-id][aria-pressed="true"]');
+  await expect(agent).toHaveCount(1);
+  await standOut();
+  const everyone = page
+    .getByRole('navigation', { name: 'Agents' })
+    .getByRole('button', { name: /Everyone/ });
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await tabToText(/^\d+Everyone/);
+  await page.keyboard.press('Enter');
+  await expect(everyone).toHaveAttribute('aria-pressed', 'true');
+  await expect(agent).toHaveCount(0);
+
+  // Reach a page and open it; then edit, save and close.
+  await tabTo('[data-page-id]');
+  await page.keyboard.press('ArrowRight');
+  expect(await page.evaluate(() => document.activeElement?.hasAttribute('data-page-id'))).toBe(
+    true,
+  );
+  await page.keyboard.press('Enter');
+  const panel = page.getByRole('complementary');
+  await expect(panel.getByRole('button', { name: 'Edit' })).toBeVisible();
+  await standOut();
+  await tabToText(/^Edit$/);
+  await page.keyboard.press('Enter');
+  await expect(panel.getByRole('textbox')).toBeFocused();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type(' Typed.');
+  await tabToText(/^Save changes$/);
+  await page.keyboard.press('Enter');
+  await expect(panel.getByText(/^Saved\./)).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Edit' })).toBeFocused();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await tabTo('[aria-label="Close page"]');
+  await page.keyboard.press('Enter');
+  await expect(panel).toHaveCount(0);
 
   // Dimmed marks too, while a question is asked.
-  await page.getByRole('button', { name: 'Circle' }).click();
   await page.getByRole('searchbox').fill('approval');
   await expect(page.locator('[data-found]').first()).toBeVisible();
   expect((await lowContrast(page)).low).toEqual([]);
@@ -134,7 +149,7 @@ test('nothing on the map moves when the system asks for reduced motion', async (
   const moving = () =>
     page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length);
   await expect.poll(moving).toBe(0);
-  await page.getByRole('button', { name: 'Research' }).click();
+  await page.getByRole('button', { name: /^Research on the map/ }).click();
   expect(await moving()).toBe(0);
   expect(
     await marks.evaluateAll((all) => all.map((el) => getComputedStyle(el).transitionProperty)),

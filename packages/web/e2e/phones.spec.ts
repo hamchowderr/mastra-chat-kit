@@ -69,7 +69,7 @@ test('send a message, then open Agents and Knowledge from the side menu', async 
   await menu.tap();
   await page.getByRole('link', { name: 'Knowledge' }).tap();
   await expect(page).toHaveURL(/\/knowledge$/);
-  // A phone opens the map on Groups; a page opens over it.
+  // A page opens over the map.
   await page.getByRole('button', { name: /^Tool approvals/ }).tap();
   await expect(page.getByRole('dialog', { name: 'Tool approvals' })).toBeInViewport();
   await expectNoSidewaysScroll(page);

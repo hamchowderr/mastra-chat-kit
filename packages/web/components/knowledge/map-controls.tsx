@@ -7,12 +7,6 @@ import type { PageFilters } from '@/lib/agent-controller/knowledge-pages';
 import type { KnowledgeSearch } from '@/lib/agent-controller/use-knowledge-search';
 import { cn } from '@/lib/utils';
 
-export type View = 'circle' | 'groups' | 'links';
-const VIEWS = [
-  ['circle', 'Circle'],
-  ['groups', 'Groups'],
-  ['links', 'Links'],
-] as const satisfies [View, string][];
 const WRITTEN_BY = [
   ['all', 'Anyone'],
   ['agents', 'Agents'],
@@ -27,31 +21,6 @@ const TIMES = [
 const focus =
   'focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 has-focus-visible:outline-2 has-focus-visible:outline-ring has-focus-visible:outline-offset-2';
 const field = 'min-h-11 rounded-xl bg-zinc-100 dark:bg-zinc-800';
-
-export function ViewSwitch({ view, onChange }: { view: View; onChange: (view: View) => void }) {
-  return (
-    <fieldset className={cn(field, 'flex p-[3px]')}>
-      <legend className="sr-only">View</legend>
-      {VIEWS.map(([option, text]) => (
-        <button
-          key={option}
-          type="button"
-          aria-pressed={option === view}
-          onClick={() => onChange(option)}
-          className={cn(
-            'min-h-9 rounded-[9px] px-4 font-medium',
-            focus,
-            option === view
-              ? 'bg-background text-foreground shadow-sm'
-              : 'text-zinc-600 hover:text-foreground dark:text-zinc-300',
-          )}
-        >
-          {text}
-        </button>
-      ))}
-    </fieldset>
-  );
-}
 
 function Radios<T extends string | number | undefined>({
   name,
@@ -89,19 +58,11 @@ function Radios<T extends string | number | undefined>({
 export function FilterButton({
   filters,
   onChange,
-  talksShown,
-  onTalks,
 }: {
   filters: PageFilters;
   onChange: (filters: PageFilters) => void;
-  /** Missing when the view has no conversations to show. */
-  talksShown: boolean | undefined;
-  onTalks: (shown: boolean) => void;
 }) {
-  const on =
-    Number(filters.writtenBy !== 'all') +
-    Number(filters.days !== undefined) +
-    Number(talksShown === false);
+  const on = Number(filters.writtenBy !== 'all') + Number(filters.days !== undefined);
   return (
     <Popover>
       <PopoverTrigger
@@ -125,17 +86,6 @@ export function FilterButton({
           onChange={(days) => onChange({ writtenBy: filters.writtenBy, ...(days ? { days } : {}) })}
           options={TIMES}
         />
-        {talksShown !== undefined && (
-          <label className="flex min-h-9 items-center gap-2.5 border-t pt-3">
-            <input
-              type="checkbox"
-              checked={talksShown}
-              onChange={(e) => onTalks(e.target.checked)}
-              className="size-4 accent-foreground"
-            />
-            Show your conversations
-          </label>
-        )}
       </PopoverContent>
     </Popover>
   );
@@ -150,7 +100,7 @@ export function SearchBox({
   onAsk: (question: string) => void;
 }) {
   return (
-    <search className="order-last w-full sm:order-none sm:w-80">
+    <search className="min-w-0 flex-1 basis-40 sm:max-w-80">
       <label className={cn(field, focus, 'flex items-center gap-2.5 px-3.5')}>
         <SearchIcon aria-hidden className="size-4 shrink-0 text-zinc-600 dark:text-zinc-300" />
         <input
@@ -167,7 +117,7 @@ export function SearchBox({
   );
 }
 
-/** What the search answered: the pages, best match first. They light up in the view below. */
+/** What the search answered: the pages, best match first. They light up on the map. */
 export function SearchResults({
   search,
   found,
@@ -177,7 +127,7 @@ export function SearchResults({
   search: KnowledgeSearch;
   /** The pages found, best match first. */
   found: { id: string; name: string }[];
-  /** How many of them the current view or filters leave out. */
+  /** How many of them the map leaves out. */
   hidden: number;
   onSelect: (id: string) => void;
 }) {
@@ -191,11 +141,14 @@ export function SearchResults({
           (found.length === 0
             ? 'No page was found. Your agents would find nothing about this either.'
             : `${found.length === 1 ? '1 page found' : `${found.length} pages found, the best match first. The last ones may have little to do with it`}.${
-                hidden ? ` ${hidden} of them ${hidden === 1 ? 'is' : 'are'} not in this view.` : ''
+                hidden ? ` ${hidden} of them ${hidden === 1 ? 'is' : 'are'} not on the map.` : ''
               }`)}
       </p>
       {found.length > 0 && (
-        <ol aria-label="Pages found" className="flex flex-wrap gap-1.5">
+        <ol
+          aria-label="Pages found"
+          className="flex max-h-[84px] flex-wrap gap-1.5 overflow-y-auto p-0.5"
+        >
           {found.map(({ id, name }) => (
             <li key={id}>
               <button

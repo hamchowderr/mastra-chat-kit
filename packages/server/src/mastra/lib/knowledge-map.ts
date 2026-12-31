@@ -19,7 +19,6 @@ import {
   type KnowledgeIndex,
   type Reader,
 } from './knowledge-index';
-import { type MapConversation, type MapThread, mapConversations } from './map-conversations';
 import type {
   KnowledgeMapUpdate,
   MapNote,
@@ -27,8 +26,9 @@ import type {
   MapPageDetails,
   MapPageList,
   MapStart,
+  MapThread,
 } from './map-types';
-import type { PageOpen, ThreadOpen } from './page-opens';
+import type { PageOpen } from './page-opens';
 
 export type KnowledgeMapConfig = {
   knowledge: Pick<Knowledge, 'readScopeFor' | 'getStorage' | 'onChange'>;
@@ -36,7 +36,6 @@ export type KnowledgeMapConfig = {
   orgScope: string;
   opens: IndexConfig['opens'] & {
     list: (pageId: string, limit: number) => Promise<PageOpen[]>;
-    byThread: (resourceId: string) => Promise<ThreadOpen[]>;
   };
   /** A conversation, or undefined when this user has none with that id. */
   getThread: (threadId: string, resourceId: string) => Promise<MapThread | undefined>;
@@ -70,11 +69,13 @@ export type MapWatcher = {
   failed: (error: unknown) => void;
 };
 
-/** Which pages of a large map: a topic's (empty for those without one), or an agent's. */
-export type MapListQuery = { offset: number; limit: number } & (
-  | { topicId: string }
-  | { agentId: string }
-);
+/** Which pages of a large map: a topic's (empty for those without one), an agent's, or all. */
+export type MapListQuery = {
+  offset: number;
+  limit: number;
+  topicId?: string;
+  agentId?: string;
+};
 
 type Held = {
   index: Promise<KnowledgeIndex>;
@@ -159,39 +160,16 @@ export function createKnowledgeMap(config: KnowledgeMapConfig) {
     }
   }
 
-  async function conversationsOf(
-    resourceId: string,
-    pageIds: ReadonlySet<string>,
-  ): Promise<MapConversation[]> {
-    const [{ storage, read }, mine] = await Promise.all([
-      open(resourceId),
-      opens.byThread(resourceId),
-    ]);
-    return mapConversations({
-      storage,
-      read,
-      opens: mine,
-      pageIds,
-      threadOf: (threadId) => config.getThread(threadId, resourceId),
-    });
-  }
-
   /** What the map starts with: all of it, or the totals of a large one. */
-  function startOf(index: KnowledgeIndex, conversations: MapConversation[] | undefined): MapStart {
+  function startOf(index: KnowledgeIndex): MapStart {
     const totals = index.totals();
-    if (!conversations || index.views.size > WHOLE_MAP_PAGES) return { totals };
-    const whole = { pages: [...index.views.values()], links: index.links(), conversations };
+    if (index.views.size > WHOLE_MAP_PAGES) return { totals };
+    const whole = { pages: [...index.views.values()], links: index.links() };
     const size = Buffer.byteLength(JSON.stringify(whole));
     return size > (config.wholeMapBytes ?? WHOLE_MAP_BYTES) ? { totals } : { totals, ...whole };
   }
-  const maybeWhole = (index: KnowledgeIndex) => index.views.size <= WHOLE_MAP_PAGES;
-  const talksOf = (resourceId: string, index: KnowledgeIndex) =>
-    conversationsOf(resourceId, new Set(index.views.keys()));
 
-  const map = (resourceId: string): Promise<MapStart> =>
-    using(resourceId, async (index) =>
-      startOf(index, maybeWhole(index) ? await talksOf(resourceId, index) : undefined),
-    );
+  const map = (resourceId: string): Promise<MapStart> => using(resourceId, startOf);
 
   /** The map, then what changes on it. Returns what stops it. */
   function watch(resourceId: string, { start, update, failed }: MapWatcher): () => void {
@@ -212,74 +190,37 @@ export function createKnowledgeMap(config: KnowledgeMapConfig) {
       stops.push(done);
 
       let whole = false;
-      let talks: string | undefined;
-      /** Sends the map from the start. */
-      const begin = async () => {
-        for (;;) {
-          const before = version;
-          const conversations = maybeWhole(index) ? await talksOf(resourceId, index) : undefined;
-          if (stopped) return;
-          if (before !== version) continue;
-          const first = startOf(index, conversations);
-          whole = Boolean(first.pages);
-          talks = JSON.stringify(first.conversations);
-          // What came meanwhile is in it.
-          next = { fresh: false, updates: [] };
-          start(first);
-          return;
-        }
-      };
-      let version = 0;
-      let working = false;
-      let next: { fresh: boolean; updates: KnowledgeMapUpdate[] } = { fresh: true, updates: [] };
-      const work = async () => {
-        working = true;
-        while (!stopped && (next.fresh || next.updates.length)) {
-          const { fresh, updates } = next;
-          next = { fresh: false, updates: [] };
-          if (fresh) {
-            await begin();
-            continue;
-          }
-          // Reading or changing a page can change this user's conversations as well.
-          const conversations = whole ? await talksOf(resourceId, index) : undefined;
-          if (stopped) return;
-          const now = JSON.stringify(conversations);
-          const talked = now !== talks;
-          talks = now;
-          updates.forEach((change, i) => {
-            const last = i === updates.length - 1;
-            update({ ...change, ...(last && talked && conversations ? { conversations } : {}) });
-          });
-        }
-        working = false;
-      };
-      const go = () => {
-        if (!working) void work().catch(fail);
+      const begin = () => {
+        const first = startOf(index);
+        whole = Boolean(first.pages);
+        start(first);
       };
       stops.push(
         index.watch({
           onError: fail,
           onChange: (change) => {
-            version += 1;
-            if (!change || (!whole && change.pages.length > MANY_CHANGES)) next.fresh = true;
-            else next.updates.push(change);
-            go();
+            try {
+              if (!change || (!whole && change.pages.length > MANY_CHANGES)) begin();
+              else update(change);
+            } catch (error) {
+              fail(error);
+            }
           },
         }),
       );
-      go();
+      begin();
     })().catch(fail);
     return stop;
   }
 
   /** Some pages of the map, the most read first. */
   const pages = (resourceId: string, query: MapListQuery): Promise<MapPageList> =>
-    using(resourceId, async (index) => {
-      const agentId = 'agentId' in query ? query.agentId : undefined;
-      const topicId = 'topicId' in query ? query.topicId : undefined;
-      const found = [...index.views.values()].filter((page) =>
-        agentId === undefined ? (page.topicId ?? '') === topicId : Boolean(page.opens[agentId]),
+    using(resourceId, (index) => {
+      const { agentId, topicId } = query;
+      const found = [...index.views.values()].filter(
+        (page) =>
+          (agentId === undefined || page.opens[agentId]) &&
+          (topicId === undefined || (page.topicId ?? '') === topicId),
       );
       const list = byReads(found, agentId).slice(query.offset, query.offset + query.limit);
       const ids = new Set(list.map((p) => p.id));
@@ -287,7 +228,6 @@ export function createKnowledgeMap(config: KnowledgeMapConfig) {
         pages: list,
         total: found.length,
         links: [...ids].flatMap((id) => index.linksFrom(id).filter((l) => ids.has(l.to))),
-        conversations: await conversationsOf(resourceId, ids),
       };
     });
 

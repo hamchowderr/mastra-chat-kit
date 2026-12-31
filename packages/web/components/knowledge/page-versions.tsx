@@ -41,7 +41,7 @@ function Version({
       className={cn(
         'flex flex-col gap-3 rounded-[18px] px-[18px] py-4',
         mine
-          ? 'bg-[color-mix(in_oklab,var(--topic)_13%,var(--card))]'
+          ? 'bg-[color-mix(in_oklab,var(--tint)_13%,var(--card))]'
           : 'bg-zinc-100 dark:bg-zinc-800',
       )}
     >
@@ -63,7 +63,7 @@ function Version({
             <mark
               // biome-ignore lint/suspicious/noArrayIndexKey: the parts have no other identity
               key={i}
-              className="rounded-[4px] bg-[color-mix(in_oklab,var(--topic)_30%,transparent)] px-0.5 text-inherit"
+              className="rounded-[4px] bg-[color-mix(in_oklab,var(--tint)_30%,transparent)] px-0.5 text-inherit"
             >
               {part.text}
             </mark>

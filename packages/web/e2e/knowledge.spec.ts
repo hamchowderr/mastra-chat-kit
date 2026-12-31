@@ -42,8 +42,11 @@ test('the dotted line follows the page an agent opens, live, until its run ends'
 
   // The page was read; the run now waits on the weather.
   await expect(line).toHaveAttribute('data-page', (await mark.getAttribute('data-page-id')) ?? '');
-  await expect(mark).toHaveAttribute('data-ring', 'Today');
-  await expect(map.getByText(/Chat has Tool approvals open now/)).toBeVisible();
+  await expect(line).toHaveAttribute('data-agent', 'chat');
+  await expect(mark).toHaveAccessibleName(/Read by Chat/);
+  await expect(map.getByRole('navigation', { name: 'Agents' })).toContainText(
+    'Reading Tool approvals',
+  );
   if (process.env.KNOWLEDGE_SHOT) await map.screenshot({ path: process.env.KNOWLEDGE_SHOT });
 
   await approve.click();
@@ -59,84 +62,105 @@ test('the sidebar links to the map, which has no axe violations and fits a phone
   await page.goto('/');
   await page.getByRole('link', { name: 'Knowledge' }).click();
   await expect(page).toHaveURL(/\/knowledge$/);
-  await expect(page.getByRole('group', { name: 'Pages around Chat' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Chat on the map/ })).toBeVisible();
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
     await expectNoViolations(page);
   }
+  // The chat and the monitor are one click away, on a phone too.
+  for (const [name, url] of [
+    ['Chat', /\/$/],
+    ['Monitor', /\/monitor$/],
+  ] as const) {
+    await page.goto('/knowledge');
+    await page.getByRole('link', { name, exact: true }).click();
+    await expect(page).toHaveURL(url);
+  }
   await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto('/knowledge');
+  await expect(page.getByRole('link', { name: 'Chat', exact: true })).toBeInViewport();
+  await expect(page.getByRole('link', { name: 'Monitor', exact: true })).toBeInViewport();
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   expect(overflow).toBeLessThanOrEqual(0);
 });
 
-test('the controls share one row, wrap on a phone, and names cover no mark and no other name', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto('/knowledge');
-  const controls = [
-    page.getByRole('searchbox', { name: 'Find a page' }),
-    page.getByRole('button', { name: 'Filter' }),
-    page.getByRole('button', { name: 'Circle' }),
-    page.getByRole('button', { name: 'Links' }),
-  ];
-  const middles = () =>
-    Promise.all(
-      controls.map(async (control) => {
-        const box = await control.boundingBox();
-        return box ? Math.round(box.y + box.height / 2) : 0;
-      }),
-    );
-  await expect(controls[0]).toBeVisible();
-  const row = await middles();
-  expect(Math.max(...row) - Math.min(...row)).toBeLessThanOrEqual(2);
-
-  // Measured as drawn, with the real font.
-  await expect(page.locator('[data-name-of]').first()).toBeVisible();
-  const covered = () =>
-    page.evaluate(() => {
-      const inked = [...document.querySelectorAll('[data-name-of]')].map((el) => {
+/** What lies over something else on the map, or outside the screen. Measured as drawn. */
+const covered = (page: Page) =>
+  page.evaluate(() => {
+    const boxes = (selector: string) =>
+      [...document.querySelectorAll(selector)].map((el) => {
         const { left, right, top, bottom } = el.getBoundingClientRect();
-        const id = el.getAttribute('data-name-of');
-        // The line's height without the space above and below the letters.
-        return { id, left, right, top: top + 3, bottom: bottom - 3 };
+        return { what: el.textContent || el.getAttribute('aria-label'), left, right, top, bottom };
       });
-      const marks = [...document.querySelectorAll('svg [data-page-id], svg [data-thread-id]')].map(
-        (el) => el.firstElementChild?.getBoundingClientRect() ?? new DOMRect(),
-      );
-      const names = inked.filter((a, i) =>
-        inked
-          .slice(i + 1)
-          .some(
-            (b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top,
-          ),
-      );
-      const onMarks = inked.filter((a) =>
-        marks.some(({ x, y, width }) => {
-          const [cx, cy] = [x + width / 2, y + width / 2];
-          const dx = cx - Math.min(a.right, Math.max(a.left, cx));
-          const dy = cy - Math.min(a.bottom, Math.max(a.top, cy));
-          return Math.hypot(dx, dy) < width / 2 - 2;
-        }),
-      );
-      return [...names, ...onMarks].map(({ id }) => id);
+    // A line's height without the space above and below the letters.
+    const names = boxes('[data-name-of], [data-agent-name]').map((n) => ({
+      ...n,
+      top: n.top + 3,
+      bottom: n.bottom - 3,
+    }));
+    const round = (el: Element) => {
+      const { x, y, width } = el.getBoundingClientRect();
+      const name = el.closest('button')?.getAttribute('aria-label');
+      return { what: name, x: x + width / 2, y: y + width / 2, r: width / 2 };
+    };
+    // A page's first circle is 2 larger than the page.
+    const pages = [...document.querySelectorAll('[data-page-id] svg')].flatMap((el) =>
+      el.firstElementChild ? [{ ...round(el.firstElementChild) }] : [],
+    );
+    for (const p of pages) p.r -= 2;
+    const agents = [...document.querySelectorAll('[data-agent-id]')].map(round);
+    for (const a of agents) a.r -= 6;
+    const bad: string[] = [];
+    const marks = [...pages, ...agents];
+    marks.forEach((a, i) => {
+      for (const b of marks.slice(i + 1)) {
+        if (Math.hypot(a.x - b.x, a.y - b.y) < a.r + b.r) bad.push(`${a.what} on ${b.what}`);
+      }
+      for (const n of names) {
+        const dx = a.x - Math.min(n.right, Math.max(n.left, a.x));
+        const dy = a.y - Math.min(n.bottom, Math.max(n.top, a.y));
+        if (Math.hypot(dx, dy) < a.r - 1) bad.push(`${n.what} on ${a.what}`);
+      }
+      const out = a.x - a.r < 0 || a.x + a.r > innerWidth || a.y - a.r < 0;
+      if (out || a.y + a.r > innerHeight) bad.push(`${a.what} is off the screen`);
     });
-  for (const view of ['Circle', 'Links']) {
-    await page.getByRole('button', { name: view }).click();
+    names.forEach((a, i) => {
+      for (const b of names.slice(i + 1)) {
+        if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) {
+          bad.push(`${a.what} on ${b.what}`);
+        }
+      }
+      if (a.left < 0 || a.right > innerWidth || a.bottom > innerHeight) {
+        bad.push(`${a.what} is off the screen`);
+      }
+    });
+    const { scrollHeight, scrollWidth, clientHeight, clientWidth } = document.documentElement;
+    if (scrollHeight > clientHeight || scrollWidth > clientWidth) bad.push('the page scrolls');
+    return bad;
+  });
+
+for (const viewport of [
+  { width: 1440, height: 800 },
+  { width: 1920, height: 1080 },
+]) {
+  test(`the whole map fits ${viewport.width} by ${viewport.height}, and nothing covers anything`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await page.goto('/knowledge');
+    await expect(page.locator('[data-name-of]').first()).toBeVisible();
     // Marks and names glide to their places.
-    await expect.poll(covered).toEqual([]);
-  }
+    await expect.poll(() => covered(page)).toEqual([]);
+    await page.getByRole('button', { name: /^Tool approvals\./ }).click();
+    await expect(page.getByRole('complementary')).toBeVisible();
+    await page.mouse.move(0, 0);
+    await expect.poll(() => covered(page)).toEqual([]);
+  });
+}
 
-  await page.setViewportSize({ width: 390, height: 800 });
-  const wrapped = await middles();
-  expect(Math.max(...wrapped) - Math.min(...wrapped)).toBeGreaterThan(20);
-});
-
-test("a page's details link each change to its conversation; on a phone it opens on Groups", async ({
-  page,
-}) => {
+test("a page's details link each change to its conversation, on a phone too", async ({ page }) => {
   await page.goto('/');
   const box = page.getByPlaceholder('Ask anything…');
   await box.click();
@@ -156,28 +180,13 @@ test("a page's details link each change to its conversation; on a phone it opens
   await expect(change).toHaveCount(1);
   await expectNoViolations(page);
 
-  // The conversation has a mark of its own, which can be turned off.
-  const talk = page.getByRole('link', {
-    name: /^Conversation: .*Chat changed Tool approvals/,
-  });
-  await expect(talk).toHaveCount(1);
-  const href = await change.getByRole('link').getAttribute('href');
-  await expect(talk).toHaveAttribute('href', href ?? '');
+  await expect(change.getByRole('link')).toHaveAttribute('href', /#thread=/);
+  await expect(panel.getByRole('region', { name: 'Who reads it' })).toBeVisible();
   await page.getByRole('button', { name: 'Close page' }).click();
-  await page.getByRole('button', { name: 'Filter' }).click();
-  await page.getByLabel('Show your conversations').uncheck();
-  await expectNoViolations(page);
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: 'Filter (1)' })).toBeVisible();
-  await expect(talk).toHaveCount(0);
 
-  // On a phone: Groups first, and the details open and close over it.
+  // On a phone the details open and close over the map.
   await page.setViewportSize({ width: 390, height: 800 });
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Groups' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
   await page.getByRole('button', { name: /^Tool approvals/ }).click();
   const sheet = page.getByRole('dialog', { name: 'Tool approvals' });
   await expect(sheet.getByText('Chat added a note')).toBeVisible();
@@ -208,9 +217,7 @@ test("a page's details link each change to its conversation; on a phone it opens
   await expect(page.getByRole('log').getByText('Added the note to Tool approvals')).toBeVisible();
 });
 
-test('a question lights up the pages the search returns, and Links moves a page to the middle', async ({
-  page,
-}) => {
+test('a question lights up the pages the search returns, and dims the rest', async ({ page }) => {
   await page.goto('/knowledge');
   await expect(page.getByRole('button', { name: /^Tool approvals\./ })).toBeVisible();
   const answered = page.waitForResponse((r) => r.url().includes('/knowledge/search?q='));
@@ -225,18 +232,8 @@ test('a question lights up the pages the search returns, and Links moves a page 
   await expect.poll(found).toEqual(expected);
   await expectNoViolations(page);
 
-  await page.getByRole('button', { name: 'Groups' }).click();
-  expect(await found()).toEqual(expected);
-  await expectNoViolations(page);
-
-  await page.getByRole('searchbox').fill('');
-  await page.getByRole('button', { name: 'Links' }).click();
-  const drawing = page.getByRole('group', { name: /^Pages linked with/ });
-  const other = drawing.getByRole('button').nth(1);
-  const name = (await other.getAttribute('aria-label'))?.split('.')[0];
-  await other.click();
-  await expect(page.getByRole('group', { name: `Pages linked with ${name}` })).toBeVisible();
-  await expectNoViolations(page);
+  const others = page.locator('[data-page-id]:not([data-found])');
+  expect(await others.count()).toBe(await page.locator('[data-dim][data-page-id]').count());
 });
 
 test('a person edits, moves and annotates a page, and a change made meanwhile is not lost', async ({

@@ -1,13 +1,12 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { linkPath } from '@/components/knowledge/knowledge-circle';
 import { KnowledgeMap } from '@/components/knowledge/knowledge-map';
 import type { AgentStatusRecord } from '@/lib/agent-controller/use-agent-monitor';
-import type { MapConversation, MapLink, MapPage } from '@/lib/agent-controller/use-knowledge-map';
+import type { MapLink, MapPage } from '@/lib/agent-controller/use-knowledge-map';
 import { fakeController } from './fake-controller';
 import { startOf, totalsOf } from './map-start';
 
-// The knowledge map's page (bead mastra-chat-kit-m7r.4), fed by the map's and the monitor's
+// The knowledge page with every agent on one map (bead mastra-chat-kit-m7r.13), fed by the map's and the monitor's
 // live feeds.
 
 const page = (id: string, over: Partial<MapPage> = {}): MapPage => ({
@@ -50,15 +49,11 @@ const status = (over: Partial<AgentStatusRecord>): AgentStatusRecord => ({
   ...over,
 });
 
-const openMap = (
-  pages: MapPage[],
-  links: MapLink[] = [],
-  conversations: MapConversation[] = [],
-) => {
+const openMap = (pages: MapPage[], links: MapLink[] = []) => {
   render(<KnowledgeMap />);
   emit('monitor', 'snapshot', { records: [], heartbeatMs: 60_000 });
   emit('knowledge', 'snapshot', {
-    ...startOf(pages, links, conversations),
+    ...startOf(pages, links),
     heartbeatMs: 60_000,
   });
 };
@@ -66,11 +61,26 @@ const mark = (name: string) => screen.getByRole('button', { name: new RegExp(`^$
 /** Picks an option behind the Filter button, and closes it again. */
 const filter = (option: string) => {
   fireEvent.click(screen.getByRole('button', { name: /^Filter/ }));
-  fireEvent.click(screen.getByLabelText(option));
-  fireEvent.keyDown(screen.getByRole('dialog', { name: 'Filter' }), { key: 'Escape' });
+  const choices = screen.getByRole('dialog', { name: 'Filter' });
+  fireEvent.click(within(choices).getByLabelText(option));
+  fireEvent.keyDown(choices, { key: 'Escape' });
 };
 const line = () => screen.queryByTestId('open-line');
-const slice = (id: string) => document.querySelector(`[data-slice="${id}"]`);
+/** An agent's row in the list, and its place on the map. */
+const row = (name: string) =>
+  within(screen.getByRole('navigation', { name: 'Agents' }))
+    .getAllByRole('button')
+    .find((b) => b.textContent?.includes(name)) as HTMLElement;
+const face = (name: string) =>
+  screen.getByRole('button', { name: new RegExp(`^${name} on the map`) });
+/** Who has a share in a page's pie, and which of those are in color. */
+const shares = (name: string) =>
+  [...mark(name).querySelectorAll('[data-share]')].map((el) => el.getAttribute('data-share'));
+const colored = (name: string) =>
+  [...mark(name).querySelectorAll('[data-share]')]
+    .filter((el) => el.getAttribute('class')?.includes('text-[#'))
+    .map((el) => el.getAttribute('data-share'));
+const lead = () => document.querySelector('p[aria-live]');
 
 const now = Date.now();
 const PAGES = [
@@ -91,58 +101,100 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('KnowledgeMap', () => {
-  it('opens on the chat, and picking another agent redraws rings and shares', () => {
-    openMap(PAGES);
-    expect(mark('guides').dataset.ring).toBe('Today');
-    expect(mark('market').dataset.ring).toBe('Longer ago');
-    expect(mark('loose').dataset.ring).toBe('Longer ago');
-    expect(screen.getByText('75% of reads')).toBeInTheDocument();
-    expect(screen.getByText(/^These are the pages/)).toHaveTextContent(
-      'These are the pages your agents keep. Chat reads guides the most and has never needed market.',
+  it('shows every agent at once, and each page as shares of the agents that read it', () => {
+    openMap([
+      ...PAGES,
+      page('shared', {
+        opens: { chat: { last: now, count: 1 }, writer: { last: now, count: 5 } },
+      }),
+      page('unread'),
+    ]);
+    for (const name of ['Chat', 'Research', 'Writer']) expect(face(name)).toBeInTheDocument();
+    expect(shares('shared')).toEqual(['writer', 'chat']);
+    expect(shares('market')).toEqual(['research']);
+    expect(shares('unread')).toEqual([]);
+    expect(mark('shared')).toHaveAccessibleName('shared. No topic yet. Read by Writer and Chat');
+    expect(mark('unread')).toHaveAccessibleName(/Nobody reads it/);
+    expect(screen.getByText('Nobody reads these')).toBeInTheDocument();
+    expect(lead()).toHaveTextContent(
+      /sits nearest the agents that read it most\. shared is shared the widest, by 2 of your \d agents\./,
     );
-    expect(screen.getByText('No topic yet')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /Research$/ }));
-    expect(mark('guides').dataset.ring).toBe('Longer ago');
-    expect(mark('market').dataset.ring).toBe('Today');
-    expect(screen.getByText('100% of reads')).toBeInTheDocument();
   });
 
-  it('says which topic the agent never read, and draws its slice paler', () => {
+  it("gives an agent's share the color of its face", () => {
     openMap(PAGES);
-    expect(slice('market')).toHaveAttribute('data-never-read');
-    expect(slice('market')).toHaveTextContent('marketnever read');
-    expect(slice('guides')).not.toHaveAttribute('data-never-read');
-    const strength = (id: string) =>
-      Number(slice(id)?.querySelector('path')?.getAttribute('fill-opacity'));
-    expect(strength('market')).toBeLessThan(strength('guides'));
+    const color = (el: Element | null | undefined) => el?.outerHTML.match(/text-\[(#\w+)\]/)?.[1];
+    const chat = color(face('Chat'));
+    expect(chat).toBeDefined();
+    expect(color(mark('guides').querySelector('[data-share="chat"]'))).toBe(chat);
+    expect(color(row('Chat'))).toBe(chat);
+    const research = color(face('Research'));
+    expect(research).not.toBe(chat);
+    expect(color(mark('market').querySelector('[data-share="research"]'))).toBe(research);
   });
 
-  it('gives a topic one color in every view, whoever is in the middle', () => {
-    openMap(PAGES);
-    const color = (el: Element | null | undefined) =>
-      el?.outerHTML.match(/\[--topic:(#\w+)\]/)?.[1];
-    const guides = color(slice('guides'));
-    expect(guides).toBeDefined();
-    expect(color(slice('market'))).not.toBe(guides);
-    expect(color(mark('guides'))).toBe(guides);
-    fireEvent.click(screen.getByRole('button', { name: /Research$/ }));
-    expect(color(mark('guides'))).toBe(guides);
-    fireEvent.click(screen.getByRole('button', { name: 'Groups' }));
-    expect(color(screen.getByRole('region', { name: 'guides' }))).toBe(guides);
-    fireEvent.click(screen.getByRole('button', { name: 'Links' }));
-    fireEvent.click(screen.getAllByRole('button', { name: /^guides\./ })[0] as Element);
-    expect(color(mark('guides'))).toBe(guides);
+  it('leaves only the share of the agent that is pointed at or has the focus lit', () => {
+    openMap([
+      ...PAGES,
+      page('shared', {
+        opens: { chat: { last: now, count: 1 }, writer: { last: now, count: 5 } },
+      }),
+    ]);
+    const everyone = () => {
+      expect(colored('shared')).toEqual(['writer', 'chat']);
+      expect(mark('market')).not.toHaveAttribute('data-dim');
+    };
+    const onlyChat = () => {
+      expect(colored('shared')).toEqual(['chat']);
+      expect(mark('market')).toHaveAttribute('data-dim');
+      expect(mark('guides')).not.toHaveAttribute('data-dim');
+      expect(face('Research')).toHaveAttribute('data-dim');
+    };
+    everyone();
+    for (const agent of [face('Chat'), row('Chat')]) {
+      fireEvent.mouseEnter(agent);
+      onlyChat();
+      fireEvent.mouseLeave(agent);
+      everyone();
+      fireEvent.focus(agent);
+      onlyChat();
+      fireEvent.blur(agent);
+      everyone();
+    }
+    // Picked, it stays so.
+    fireEvent.click(row('Chat'));
+    onlyChat();
+    expect(lead()).toHaveTextContent('Chat has read 3 pages.');
+    fireEvent.click(row('Everyone'));
+    everyone();
   });
 
-  it("draws the pages' names, and lines to the pages linked with the selected one", () => {
+  it("marks a page that changed since an agent read it, but not with the agent's own change", () => {
+    const read = { chat: { last: 10, count: 1 }, writer: { last: 30, count: 1 } };
+    openMap(
+      [
+        page('changed', { updatedAt: 20, opens: read }),
+        page('own', { updatedAt: 20, updatedBy: 'agent:chat', opens: read }),
+        // Made-up reads can be older than their page.
+        page('new', { createdAt: 20, updatedAt: 20, updatedBy: 'user:me', opens: read }),
+      ].map((p) => (p.id === 'changed' ? { ...p, updatedBy: 'user:me' } : p)),
+    );
+    expect(within(mark('changed')).getByTestId('changed-dot')).toBeInTheDocument();
+    expect(mark('changed')).toHaveAccessibleName(/Changed since Chat read it$/);
+    for (const name of ['own', 'new']) {
+      expect(within(mark(name)).queryByTestId('changed-dot')).toBeNull();
+    }
+  });
+
+  it('draws lines from the open page to its readers and its linked pages', () => {
     openMap(PAGES, [{ from: 'guides', to: 'loose', kind: 'body' }]);
-    const names = () =>
-      [...document.querySelectorAll('[data-name-of]')].map((el) => el.textContent).sort();
-    expect(names()).toEqual(['guides', 'loose', 'market']);
     expect(document.querySelector('[data-link]')).toBeNull();
     fireEvent.click(mark('guides'));
     expect(document.querySelector('[data-link]')).toHaveAttribute('data-link', 'guides loose');
+    expect(screen.getAllByTestId('reads-line').map((el) => el.dataset.agent)).toEqual(['chat']);
+    expect(mark('market')).toHaveAttribute('data-dim');
+    expect(mark('loose')).not.toHaveAttribute('data-dim');
+    expect(lead()).toHaveTextContent('guides is read by Chat.');
   });
 
   it('draws the dotted line to the open page until another is opened or the run ends', () => {
@@ -156,11 +208,43 @@ describe('KnowledgeMap', () => {
       });
     open('a', Date.now());
     expect(line()).toHaveAttribute('data-page', 'a');
-    expect(screen.getByText(/^These are the pages/)).toHaveTextContent('Chat has a open now.');
+    expect(line()).toHaveAttribute('data-agent', 'chat');
+    expect(row('Chat')).toHaveTextContent('Reading a');
     open('b', Date.now() + 1);
     expect(line()).toHaveAttribute('data-page', 'b');
+    // The pause button stops it.
+    expect(line()).toHaveAttribute('data-moving');
+    fireEvent.click(screen.getByRole('button', { name: 'Pause motion' }));
+    expect(line()).not.toHaveAttribute('data-moving');
     emit('monitor', 'status', status({ status: 'success' }));
     expect(line()).toBeNull();
+  });
+
+  it('links to the chat and the monitor', () => {
+    openMap(PAGES);
+    expect(screen.getByRole('link', { name: 'Chat' })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('link', { name: 'Monitor' })).toHaveAttribute('href', '/monitor');
+  });
+
+  it('puts the dozen agents that read the most around the map, and lists them all', () => {
+    openMap(
+      Array.from({ length: 15 }, (_, i) =>
+        page(`p${i}`, { opens: { [`bot${i}`]: { last: now, count: i + 1 } } }),
+      ),
+    );
+    expect(document.querySelectorAll('[data-agent-id]')).toHaveLength(12);
+    expect(face('Bot14')).toBeInTheDocument();
+    expect(document.querySelector('[data-agent-id="bot0"]')).toBeNull();
+    expect(shares('p0')).toEqual(['others']);
+    expect(row('Bot0')).toBeInTheDocument();
+    // Around the map, none looks like another.
+    const colors = [...document.querySelectorAll('[data-agent-id] .agent-avatar')].map(
+      (el) => el.getAttribute('class')?.match(/ text-\[(#\w+)\]/)?.[1],
+    );
+    expect(new Set(colors).size).toBe(12);
+    // Picked from the list, an agent gets a place.
+    fireEvent.click(row('Bot0'));
+    expect(face('Bot0')).toBeInTheDocument();
   });
 
   it('says when test data is shown, and only then', () => {
@@ -181,19 +265,25 @@ describe('KnowledgeMap', () => {
 
   it('is usable by keyboard: one Tab stop, arrows between pages, Enter opens, Escape closes', () => {
     openMap(PAGES);
-    const drawing = screen.getByRole('group', { name: 'Pages around Chat' });
+    const drawing = screen.getByRole('group', { name: 'Pages on the map' });
     const marks = within(drawing).getAllByRole('button');
     expect(marks.filter((m) => m.tabIndex === 0)).toHaveLength(1);
     act(() => marks[0]?.focus());
     fireEvent.keyDown(marks[0] as Element, { key: 'ArrowRight' });
     expect(marks[1]).toHaveFocus();
-    expect(screen.getByTestId('page-card')).toHaveTextContent(
-      /marketmarketChat has never read itWritten by a person/,
-    );
-    fireEvent.keyDown(marks[1] as Element, { key: 'Enter' });
-    expect(screen.getByRole('complementary', { name: 'Page: market' })).toBeInTheDocument();
+    expect(marks[1]).toHaveAccessibleName(/^loose\./);
+    expect(screen.getByTestId('page-card')).toHaveTextContent(/looseNo topic yetRead by Chat/);
+    fireEvent.click(marks[1] as Element);
+    expect(screen.getByRole('complementary', { name: 'Page: loose' })).toBeInTheDocument();
     fireEvent.keyDown(marks[1] as Element, { key: 'Escape' });
     expect(screen.queryByRole('complementary')).toBeNull();
+
+    const agents = within(screen.getByRole('group', { name: 'Agents around the map' }));
+    const faces = agents.getAllByRole('button');
+    expect(faces.filter((f) => f.tabIndex === 0)).toHaveLength(1);
+    act(() => faces[0]?.focus());
+    fireEvent.keyDown(faces[0] as Element, { key: 'ArrowLeft' });
+    expect(faces.at(-1)).toHaveFocus();
   });
 });
 
@@ -260,36 +350,40 @@ describe('page details', () => {
     expect(mark('market')).toHaveFocus();
   });
 
-  it('filters the Circle and Groups in the same way', () => {
+  it('lists who reads the page, how often, and who missed its last change', async () => {
+    openMap([
+      page('guides', {
+        updatedAt: now - 1000,
+        updatedBy: 'user:me',
+        opens: { chat: { last: now, count: 3 }, writer: { last: 5, count: 1 } },
+      }),
+    ]);
+    fireEvent.click(mark('guides'));
+    const list = await within(panel()).findByRole('region', { name: 'Who reads it' });
+    const [first, second] = within(list).getAllByRole('listitem');
+    expect(first).toHaveTextContent(/^Chat3 times, last today/);
+    expect(first).not.toHaveTextContent('Has not read the last change');
+    expect(second).toHaveTextContent(/^Writeronce, last .*Has not read the last change$/);
+  });
+
+  it('filters by writer and by recent use', () => {
     const old = 1_000;
     openMap([
       page('fresh', { topicId: 'fresh', updatedAt: now }),
       page('stale', { topicId: 'fresh', updatedAt: old }),
       page('mine', { topicId: 'fresh', updatedAt: old, updatedBy: 'user:me' }),
-      page('read', { updatedAt: old, opens: { chat: { last: now, count: 1 } } }),
+      page('read', { updatedAt: old, opens: { writer: { last: now, count: 1 } } }),
     ]);
-    const shown = () =>
-      [...document.querySelectorAll('[data-page-id]')]
-        .map((el) => el.getAttribute('data-page-id'))
-        .sort();
-    const both = (expected: string[]) => {
-      for (const view of ['Circle', 'Groups']) {
-        fireEvent.click(screen.getByRole('button', { name: view }));
-        expect(shown()).toEqual(expected);
-      }
-    };
-    both(['fresh', 'mine', 'read', 'stale']);
+    expect(ids()).toEqual(['fresh', 'mine', 'read', 'stale']);
     filter('Agents');
-    both(['fresh', 'read', 'stale']);
+    expect(ids()).toEqual(['fresh', 'read', 'stale']);
     filter('The last 7 days');
-    both(['fresh', 'read']);
+    expect(ids()).toEqual(['fresh', 'read']);
     filter('People');
     expect(screen.getByRole('button', { name: 'Filter (2)' })).toBeInTheDocument();
     expect(screen.getByText('No pages match these filters.')).toBeInTheDocument();
     filter('Any time');
-    both(['mine']);
-    // Its topic keeps its name though the topic's own page is filtered out.
-    expect(screen.getByRole('heading', { name: /^fresh/ })).toBeInTheDocument();
+    expect(ids()).toEqual(['mine']);
   });
 });
 
@@ -317,7 +411,7 @@ describe('the ask box', () => {
       target: { value: question },
     });
 
-  it('lights up the pages the search returns, in every view, and dims the rest', async () => {
+  it('lights up the pages the search returns, and dims the rest', async () => {
     // The page itself and a note on it both matched: one page.
     answer(['market', 'guides', 'market']);
     openMap(PAGES);
@@ -334,13 +428,10 @@ describe('the ask box', () => {
     expect(ids('[data-found]')).toEqual(['guides', 'market']);
     expect(mark('loose')).toHaveAttribute('data-dim');
     expect(mark('market')).not.toHaveAttribute('data-dim');
-    fireEvent.click(screen.getByRole('button', { name: 'Groups' }));
-    expect(ids()).toEqual(['guides', 'loose', 'market']);
-    expect(ids('[data-found]')).toEqual(['guides', 'market']);
 
     // A page the filters leave out is counted, not dropped without a word.
     filter('Agents');
-    expect(screen.getByText(/1 of them is not in this view/)).toBeInTheDocument();
+    expect(screen.getByText(/1 of them is not on the map/)).toBeInTheDocument();
 
     ask('');
     expect(screen.queryByText(/pages found/)).toBeNull();
@@ -370,143 +461,21 @@ describe('the ask box', () => {
   });
 });
 
-describe('a line between two pages', () => {
-  it('goes around the agent in the middle, also between pages right across from it', () => {
-    for (const [a, b] of [
-      [
-        { x: 100, y: 0, r: 9 },
-        { x: -100, y: 0, r: 9 },
-      ],
-      [
-        { x: 30, y: 200, r: 9 },
-        { x: 40, y: -110, r: 9 },
-      ],
-      [
-        { x: 0, y: 150, r: 9 },
-        { x: 120, y: 90, r: 9 },
-      ],
-    ] as const) {
-      const [cx = 0, cy = 0] = (
-        linkPath(a, b)
-          .match(/Q(\S+) (\S+)/)
-          ?.slice(1) ?? []
-      ).map(Number);
-      for (let t = 0; t <= 1; t += 0.05) {
-        const at = (p: number, c: number, q: number) =>
-          (1 - t) ** 2 * p + 2 * t * (1 - t) * c + t ** 2 * q;
-        expect(Math.hypot(at(a.x, cx, b.x), at(a.y, cy, b.y))).toBeGreaterThan(60);
-      }
-    }
-  });
-});
-
-describe('Links', () => {
-  it('shows pages within two steps, and selecting one moves it to the middle', () => {
-    const link = (from: string, to: string): MapLink => ({ from, to, kind: 'body' });
-    openMap(
-      ['a', 'b', 'c', 'd', 'e'].map((id) => page(id)),
-      [link('a', 'b'), link('b', 'c'), link('c', 'd'), link('d', 'e')],
-    );
-    fireEvent.click(mark('a'));
-    fireEvent.click(screen.getByRole('button', { name: 'Links' }));
-    expect(screen.getByRole('group', { name: 'Pages linked with a' })).toBeInTheDocument();
-    expect(ids()).toEqual(['a', 'b', 'c']);
-    expect(document.querySelectorAll('[data-link]')).toHaveLength(2);
-
-    fireEvent.click(mark('c'));
-    expect(screen.getByRole('group', { name: 'Pages linked with c' })).toBeInTheDocument();
-    expect(ids()).toEqual(['a', 'b', 'c', 'd', 'e']);
-
-    // Closing the details leaves the page in the middle.
-    fireEvent.click(screen.getByRole('button', { name: 'Close page' }));
-    expect(screen.getByRole('group', { name: 'Pages linked with c' })).toBeInTheDocument();
-  });
-
-  it('says when a page has no links', () => {
-    openMap([page('alone')]);
-    fireEvent.click(screen.getByRole('button', { name: 'Links' }));
-    expect(screen.getByText(/has no links to or from the pages shown/)).toBeInTheDocument();
-  });
-});
-
-describe('conversations', () => {
-  const TALKS: MapConversation[] = [
-    {
-      id: 't/1',
-      title: 'Pricing questions',
-      pages: [
-        { pageId: 'market', agentId: 'chat', opened: now },
-        { pageId: 'gone', agentId: 'chat', opened: now },
-        { pageId: 'guides', agentId: 'writer', changed: 1 },
-      ],
-    },
-    { id: 't2', title: '', pages: [{ pageId: 'loose', agentId: 'research', opened: now }] },
-  ];
-  const talks = () => screen.queryAllByRole('link', { name: /^Conversation: / });
-
-  it('has a mark of its own that says what was done and links to it', () => {
-    openMap(PAGES, [], TALKS);
-    const [first, second] = talks();
-    expect(first).toHaveAccessibleName(
-      'Conversation: Pricing questions. Chat read market. Writer changed guides',
-    );
-    expect(first).toHaveAttribute('href', '/#thread=t%2F1');
-    expect(first).toHaveAttribute('data-ring', 'Today');
-    // Chat took no part in it.
-    expect(second).toHaveAccessibleName('Conversation: Untitled chat. Research read loose');
-    expect(second).toHaveAttribute('data-ring', 'Longer ago');
-
-    // The arrow keys go on from the pages to them, and back around.
-    act(() => mark('loose').focus());
-    fireEvent.keyDown(mark('loose'), { key: 'ArrowRight' });
-    expect(first).toHaveFocus();
-    expect(screen.getByTestId('page-card')).toHaveTextContent('Conversation: Pricing questions');
-    fireEvent.keyDown(first as Element, { key: 'ArrowRight' });
-    fireEvent.keyDown(second as Element, { key: 'ArrowRight' });
-    expect(mark('guides')).toHaveFocus();
-  });
-
-  it('is listed under its topic in Groups, and can be turned off', () => {
-    openMap(PAGES, [], TALKS);
-    fireEvent.click(screen.getByRole('button', { name: 'Groups' }));
-    const market = within(screen.getByRole('region', { name: 'market' }));
-    expect(market.getByRole('link', { name: /^Pricing questions/ })).toHaveAttribute(
-      'href',
-      '/#thread=t%2F1',
-    );
-    filter('Show your conversations');
-    expect(market.queryByRole('link')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Circle' }));
-    expect(talks()).toEqual([]);
-    expect(screen.queryByText('One of your conversations')).toBeNull();
-  });
-
-  it('arrives live, and goes when its page is filtered out', () => {
-    openMap(PAGES);
-    expect(screen.queryByRole('group', { name: 'Conversations' })).toBeNull();
-    emit('knowledge', 'update', { pages: [], removed: [], conversations: TALKS });
-    expect(talks()).toHaveLength(2);
-    filter('People');
-    expect(talks().map((t) => t.dataset.threadId)).toEqual(['t/1']);
-  });
-});
-
 describe('a large map', () => {
   const asked: string[] = [];
   const LISTS: Record<string, MapPage[]> = {
-    chat: [page('guides', { topicId: 'guides', opens: { chat: { last: now, count: 3 } } })],
+    '': [page('guides', { topicId: 'guides', opens: { chat: { last: now, count: 3 } } })],
     research: [],
   };
   beforeEach(() => {
     asked.length = 0;
     const others = globalThis.fetch;
     vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
-      const [, agent, id] = String(url).match(/knowledge\/pages(?:\?agent=(.+)|\/(.+))$/) ?? [];
-      if (agent) {
-        asked.push(agent);
-        return Promise.resolve(
-          Response.json({ pages: LISTS[agent], total: 1, links: [], conversations: [] }),
-        );
+      const [, agent, id] =
+        String(url).match(/knowledge\/pages(?:(?:\?agent=(.+))?|\/(.+))$/) ?? [];
+      if (String(url).includes('knowledge/pages') && !id) {
+        asked.push(agent ?? '');
+        return Promise.resolve(Response.json({ pages: LISTS[agent ?? ''], total: 1, links: [] }));
       }
       if (id === 'far') {
         const far = page('far', { topicId: 'guides', name: 'Far away' });
@@ -532,7 +501,7 @@ describe('a large map', () => {
     emit('monitor', 'snapshot', { records: [], heartbeatMs: 60_000 });
     const totals = {
       ...totalsOf([
-        ...(LISTS.chat ?? []),
+        ...(LISTS[''] ?? []),
         page('m', {
           opens: { zed: { last: 1, count: 1 }, research: { last: 1, count: 1 } },
         }),
@@ -542,19 +511,18 @@ describe('a large map', () => {
     emit('knowledge', 'snapshot', { totals, heartbeatMs: 60_000 });
   });
 
-  it('loads the pages of the agent in the middle, and says how many there are in all', async () => {
-    expect(screen.getByText('Loading the pages Chat has read…')).toBeInTheDocument();
-    expect(await screen.findByText(/^Showing the 1 pages Chat reads most/)).toHaveTextContent(
+  it('loads the pages read most, then those of the picked agent', async () => {
+    expect(screen.getByText('Loading the pages…')).toBeInTheDocument();
+    expect(await screen.findByText(/^Showing the 1 pages your agents read most/)).toHaveTextContent(
       'of 10,000 in all.',
     );
     expect(ids()).toEqual(['guides']);
     // Agents come from the totals, not from the pages that happen to be loaded.
-    expect(screen.getByRole('button', { name: /Zed$/ })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Research$/ }));
-    expect(
-      await screen.findByText('Research has not read any of the 10,000 pages yet.'),
-    ).toBeInTheDocument();
-    expect(asked).toEqual(['chat', 'research']);
+    expect(row('Zed')).toBeInTheDocument();
+    fireEvent.click(row('Research'));
+    await vi.waitFor(() => expect(asked).toEqual(['', 'research']));
+    await vi.waitFor(() => expect(ids()).toEqual([]));
+    expect(lead()).toHaveTextContent('Research has read 1 page.');
   });
 
   it('opens a page that is not loaded, with the names of the pages linked to it', async () => {

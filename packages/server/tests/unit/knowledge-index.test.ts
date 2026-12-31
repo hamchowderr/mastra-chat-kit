@@ -247,6 +247,13 @@ describe('a large map', () => {
       names: ['u/other'],
       total: 2,
     });
+    // Neither a topic nor an agent: every page, the most read first.
+    expect(await names({ offset: 0, limit: 2 })).toEqual({
+      names: ['t/two', expect.any(String)],
+      total: 5,
+      links: expect.any(Number),
+    });
+    expect(await names({ topicId, agentId: 'chat', ...all })).toMatchObject({ names: ['t/two'] });
     // The card of a page names its linked pages, which the map may not have loaded.
     const details = await map.details(one.id, 'me');
     expect(details?.linksTo.sort()).toEqual([two.id, other.id].sort());
@@ -263,7 +270,6 @@ describe('a large map', () => {
     expect(update?.pages.map((p) => p.id)).toEqual([page.id]);
     expect(update?.totals?.topics.map((t) => t.name)).toEqual([expect.stringMatching(/^t$/i)]);
     expect(update?.totals?.agents.map((a) => a.id)).toEqual(['chat']);
-    expect(update).not.toHaveProperty('conversations');
     await knowledge.removePage({ scope: ORG, path: 'u/other' });
     await vi.waitFor(() => expect(live.updates.at(-1)?.removed).toHaveLength(1));
     // `u` has nothing under it now, so it is no topic.

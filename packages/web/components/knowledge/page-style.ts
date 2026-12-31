@@ -10,6 +10,6 @@ export const quietButton = `min-h-11 rounded-xl px-2.5 font-medium sm:px-3.5 tex
 /** The page's own words. */
 export const reading = 'text-[17px] leading-[1.6]';
 /** A field in the topic's color. */
-export const field = `w-full rounded-[14px] bg-[color-mix(in_oklab,var(--topic)_9%,var(--card))] px-3.5 py-2.5 text-foreground outline-2 outline-(--topic) ${reading}`;
+export const field = `w-full rounded-[14px] bg-[color-mix(in_oklab,var(--tint)_9%,var(--card))] px-3.5 py-2.5 text-foreground outline-2 outline-(--tint) ${reading}`;
 
 export const small = 'text-[15px] leading-normal text-zinc-600 dark:text-zinc-300';

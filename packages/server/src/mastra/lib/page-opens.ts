@@ -31,9 +31,6 @@ export type PageOpen = {
 /** One agent's opens of one page. `last` is epoch ms. */
 export type OpenSummary = { pageId: string; agentId: string; last: number; count: number };
 
-/** One agent's opens of one page in one conversation. `last` is epoch ms. */
-export type ThreadOpen = { threadId: string; pageId: string; agentId: string; last: number };
-
 /** How long single opens are kept, for a page's history. The counts are kept for good. */
 const HISTORY_MS = 90 * 24 * 3_600_000;
 const DAY_MS = 24 * 3_600_000;
@@ -150,19 +147,6 @@ export function createPageOpens(database: Database) {
         agentId: String(r.agent_id),
         last: Number(r.last_at),
         count: Number(r.opens),
-      }));
-    },
-    /** A user's opens by conversation, each page's last one per agent. */
-    async byThread(resourceId: string): Promise<ThreadOpen[]> {
-      const rows = await run(
-        `SELECT thread_id, page_id, agent_id, MAX(opened_at) AS last FROM ${table} WHERE resource_id = ? GROUP BY thread_id, page_id, agent_id`,
-        [resourceId],
-      );
-      return rows.map((r) => ({
-        threadId: String(r.thread_id),
-        pageId: String(r.page_id),
-        agentId: String(r.agent_id),
-        last: Number(r.last),
       }));
     },
     /** Called with the pages whose saved opens changed. Returns an unsubscribe. */

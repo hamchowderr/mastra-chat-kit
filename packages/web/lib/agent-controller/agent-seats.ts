@@ -54,3 +54,17 @@ export function useAgentSeat(agentId: string): number | undefined {
   }, [own]);
   return own ?? seat;
 }
+
+/** The seats of several agents, in their order. */
+export function useAgentSeats(agentIds: string[]): (number | undefined)[] {
+  const all = useSyncExternalStore(
+    subscribe,
+    () => saved,
+    () => saved,
+  );
+  const unknown = agentIds.some((id) => KIT_SEATS[id] === undefined);
+  useEffect(() => {
+    if (unknown) void load();
+  }, [unknown]);
+  return agentIds.map((id) => KIT_SEATS[id] ?? all[id]);
+}

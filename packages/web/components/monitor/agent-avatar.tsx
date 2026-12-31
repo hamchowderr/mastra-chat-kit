@@ -52,6 +52,7 @@ export function AgentAvatar({
   system,
   size = 56,
   still = false,
+  full = false,
   className,
 }: {
   status: MonitorStatus;
@@ -65,6 +66,8 @@ export function AgentAvatar({
   system?: CommandSystem | undefined;
   size?: number;
   still?: boolean;
+  /** Never paler: for a screen where the color says who. */
+  full?: boolean;
   className?: string;
 }) {
   const id = useId();
@@ -121,7 +124,7 @@ export function AgentAvatar({
           {bubble && <circle cx="88" cy="88" r="62" fill="#000" />}
         </mask>
         <g className={status === 'needs-you' ? 'aa-sway' : undefined}>
-          <g mask={`url(#${id})`} opacity={look.dim ? DIM : undefined}>
+          <g mask={`url(#${id})`} opacity={look.dim && !full ? DIM : undefined}>
             <path
               d={path}
               fill={empty ? 'none' : 'currentColor'}

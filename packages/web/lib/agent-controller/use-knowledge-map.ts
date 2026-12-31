@@ -27,12 +27,6 @@ export type MapPage = {
 
 export type MapLink = { from: string; to: string; kind: 'body' | 'note' };
 
-/** One page in a conversation, by one agent. */
-export type MapTouch = { pageId: string; agentId: string; opened?: number; changed?: number };
-
-/** A conversation of the signed-in user's. Its newest page comes first. */
-export type MapConversation = { id: string; title: string; pages: MapTouch[] };
-
 /** One agent's reads: how often, and epoch ms of the last. */
 export type MapReads = { count: number; last: number };
 
@@ -65,8 +59,6 @@ export type KnowledgeMap = {
   /** Every page; on a large map, the pages `useKnowledgeMap` was asked for. */
   pages: MapPage[];
   links: MapLink[];
-  /** Newest first. */
-  conversations: MapConversation[];
   /** `pages` is not all of them. */
   large?: true;
   /** The pages asked for are not here yet. */
@@ -75,7 +67,7 @@ export type KnowledgeMap = {
 
 /** What the server starts with. A large map has only the totals. */
 export type KnowledgeMapStart = { totals: MapTotals } & Partial<
-  Pick<KnowledgeMap, 'pages' | 'links' | 'conversations'>
+  Pick<KnowledgeMap, 'pages' | 'links'>
 >;
 
 /** What changed: pages whole, and the topics and agents whose counts changed. */
@@ -84,13 +76,11 @@ export type KnowledgeMapUpdate = {
   removed: string[];
   /** Every link that now goes out from the pages in `of`. */
   links?: { of: string[]; links: MapLink[] };
-  /** Every conversation, when any changed. */
-  conversations?: MapConversation[];
   totals?: MapTotals & { gone: { topics: string[]; agents: string[] } };
 };
 
 /** Some pages of a large map, most read first. */
-type PageList = Pick<KnowledgeMap, 'pages' | 'links' | 'conversations'>;
+type PageList = Pick<KnowledgeMap, 'pages' | 'links'>;
 
 function merged<T extends { id: string }>(items: T[], changed: T[], gone: string[]): T[] {
   const byId = new Map(items.map((item) => [item.id, item]));
@@ -99,7 +89,7 @@ function merged<T extends { id: string }>(items: T[], changed: T[], gone: string
   return [...byId.values()];
 }
 
-/** `agentId`: whose pages a large map holds. */
+/** `agentId`: whose pages a large map holds; missing, those read most by all. */
 export function applyUpdate(
   map: KnowledgeMap,
   update: KnowledgeMapUpdate,
@@ -129,7 +119,6 @@ export function applyUpdate(
           ...(links?.links ?? []),
         ]
       : map.links,
-    conversations: update.conversations ?? map.conversations,
   };
 }
 
@@ -140,9 +129,10 @@ const RETRY_MS = 5_000;
 /**
  * The map, live. `map` is undefined until the first snapshot. While `connected` is false
  * the map may be out of date; the next connection starts with a fresh one. A small map has
- * every page. A large one has the pages `agentId` has read, the most read first.
+ * every page. A large one has the pages `agentId` has read, or without it the pages all
+ * agents read, the most read first.
  */
-export function useKnowledgeMap(agentId = 'chat') {
+export function useKnowledgeMap(agentId?: string) {
   const [map, setMap] = useState<KnowledgeMap>();
   const [connected, setConnected] = useState(false);
   /** Counts the snapshots of a large map: each one needs its pages again. */
@@ -155,15 +145,15 @@ export function useKnowledgeMap(agentId = 'chat') {
       openLiveFeed({
         url: `${API}/feed`,
         on: {
-          snapshot: ({ totals, pages, links, conversations }: KnowledgeMapStart) => {
+          snapshot: ({ totals, pages, links }: KnowledgeMapStart) => {
             if (pages) {
-              setMap({ totals, pages, links: links ?? [], conversations: conversations ?? [] });
+              setMap({ totals, pages, links: links ?? [] });
               setAsks(0);
               return;
             }
             // The pages on screen stay until the new ones are here.
             setMap((before) => ({
-              ...(before ?? { pages: [], links: [], conversations: [] }),
+              ...(before ?? { pages: [], links: [] }),
               totals,
               large: true,
               loading: true,
@@ -185,17 +175,18 @@ export function useKnowledgeMap(agentId = 'chat') {
     setMap((before) => before && { ...before, loading: true });
     const ask = async () => {
       try {
-        const res = await fetch(`${API}/pages?agent=${encodeURIComponent(agentId)}`, {
+        const of = agentId === undefined ? '' : `?agent=${encodeURIComponent(agentId)}`;
+        const res = await fetch(`${API}/pages${of}`, {
           cache: 'no-store',
           signal: stop.signal,
         });
         if (!res.ok) throw new Error(`${res.status}`);
-        const { pages, links, conversations } = (await res.json()) as PageList;
+        const { pages, links } = (await res.json()) as PageList;
         if (stop.signal.aborted) return;
         setMap((before) => {
           if (!before) return before;
           const { loading: _, ...rest } = before;
-          return { ...rest, pages, links, conversations };
+          return { ...rest, pages, links };
         });
       } catch {
         if (!stop.signal.aborted) retry = setTimeout(ask, RETRY_MS);
