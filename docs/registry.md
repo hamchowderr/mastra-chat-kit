@@ -350,7 +350,9 @@ catch-all proxy, `app/api/mastra/[...path]`: send a message, subscribe to the se
 events, answer an approval or an `ask_user` question, abort, read and clear the goal,
 read observational memory, switch mode and model. The browser calls its own Session
 `me` (a work thread's `me::work:<threadId>`), and the proxy swaps in the signed-in user,
-so the browser never learns its user id. Only `/agent-controller/chat/...` is forwarded.
+so the browser never learns its user id. Only `/agent-controller/chat/...` is forwarded,
+and the agent routes of any agent you list in `configureChatKitProxy({ agents })`. List
+none unless your server has the guard in [`docs/single-agent.md`](single-agent.md).
 
 The server needs `agentControllers: { chat: <your AgentController> }` and the guard
 from `chat-server`, registered in `server.middleware`:
@@ -381,7 +383,7 @@ routes the engine uses (no `active-runs`, `resource`, `state`, permission writes
 notifications, owner transfer or clone), checks attachments (raw base64, the kit's
 media types, at most 4 files of 5 MB), allows only `webSearch`, `timeZone` and
 `connectorsOff` in a turn's request context, and keeps model and mode switches to
-their allowlists.
+their allowlists. It refuses a multipart form, whose fields Mastra would read unchecked.
 
 The rest is the kit's own, for what the built-ins don't cover (work threads, search,
 schedules, the workspace and the browser):

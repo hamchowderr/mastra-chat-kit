@@ -1,12 +1,16 @@
 // Same-origin proxy for Mastra's built-in AgentController routes
 // (@mastra/server, /api/agent-controller/:controllerId/...), which the browser drives
-// through @mastra/client-js (`new MastraClient({ apiPrefix: '/api/mastra' })`).
+// through @mastra/client-js (`new MastraClient({ apiPrefix: '/api/mastra' })`), and for
+// the agent routes (/api/agents/:agentId/...) of the agents the host lists
+// (`configureChatKitProxy({ agents })`).
 //
 // The browser never learns its user id. It addresses its Session as `me`, and a work
 // thread's as `me::work:<threadId>`; this proxy swaps `me` for the signed-in user (the
 // JWT `sub` the server maps to the resource id) in the path and in `POST /sessions`.
-// The server checks every route again (packages/server routes/controller-guard.ts).
-import { requestUser, SERVER_URL, userHeaders } from '@/lib/mastra-proxy';
+// An agent route names the user in `resourceId`: the browser sends `me` there too.
+// The server checks every route again (packages/server routes/controller-guard.ts and
+// agent-guard.ts).
+import { proxyConfig, requestUser, SERVER_URL, userHeaders } from '@/lib/mastra-proxy';
 
 /** The controller the kit registers (`agentControllers: { chat }`). */
 export const CONTROLLER_ID = 'chat';
@@ -23,19 +27,32 @@ function sessionFor(segment: string, user: string): string | null {
   return null;
 }
 
+/** Tells the server this came from a browser, so it checks it even without auth. */
+export const PROXY_HEADER = 'x-chat-kit-proxy';
+
 /**
- * The upstream path for `segments` (what follows /api/mastra/), or null when the
- * browser may not reach it: only /agent-controller/chat/... is forwarded.
+ * The upstream path for `segments` (what follows /api/mastra/, decoded by Next), or null
+ * when the browser may not reach it: only /agent-controller/chat/... and the listed
+ * agents' /agents/<id>/... are forwarded.
+ *
+ * Each segment is encoded again. A decoded one can hold `../`, which would otherwise walk
+ * out of the allowed path to any route on the server, past its guards.
  */
 export function upstreamPath(segments: string[], user: string): string | null {
-  const [root, controller, kind, session, ...rest] = segments;
-  if (root !== 'agent-controller' || controller !== CONTROLLER_ID) return null;
-  if (kind === 'sessions' && session !== undefined) {
+  if (segments.some((s) => s === '' || s === '.' || s === '..')) return null;
+  const [root, owner, kind, session, ...rest] = segments;
+  const allowed =
+    root === 'agent-controller'
+      ? owner === CONTROLLER_ID
+      : root === 'agents' && kind !== undefined && (proxyConfig().agents ?? []).includes(owner);
+  if (!allowed) return null;
+  let path = segments;
+  if (root === 'agent-controller' && kind === 'sessions' && session !== undefined) {
     const id = sessionFor(decodeURIComponent(session), user);
     if (id === null) return null;
-    return ['', 'api', root, controller, kind, encodeURIComponent(id), ...rest].join('/');
+    path = [root, owner, kind, id, ...rest];
   }
-  return ['', 'api', ...segments.filter((s) => s !== undefined)].join('/');
+  return ['/api', ...path.map(encodeURIComponent)].join('/');
 }
 
 /** Forward one browser request to the Mastra server and stream the answer back. */
@@ -49,12 +66,15 @@ export async function forwardController(request: Request, segments: string[]): P
   const type = request.headers.get('content-type');
   if (type) headers.set('content-type', type);
   headers.set('accept', request.headers.get('accept') ?? '*/*');
+  headers.set(PROXY_HEADER, '1');
 
   let body: string | undefined;
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     body = await request.text();
-    // Creating the Session: the browser names it `me`.
-    if (segments.length === 3 && segments[2] === 'sessions' && body) {
+    // Creating the Session, or an agent route: the browser names the user `me`.
+    const namesUser =
+      segments[0] === 'agents' || (segments.length === 3 && segments[2] === 'sessions');
+    if (namesUser && body) {
       try {
         const parsed = JSON.parse(body) as Record<string, unknown>;
         if (parsed.sessionId === SELF) parsed.sessionId = user;
@@ -67,6 +87,7 @@ export async function forwardController(request: Request, segments: string[]): P
   }
 
   const url = new URL(request.url);
+  if (url.searchParams.get('resourceId') === SELF) url.searchParams.set('resourceId', user);
   const upstream = await fetch(`${SERVER_URL}${path}${url.search}`, {
     method: request.method,
     headers,

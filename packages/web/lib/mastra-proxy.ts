@@ -20,6 +20,13 @@ export type ChatKitProxyConfig = {
    * from your auth library (a session cookie, a header your middleware sets).
    */
   getUserId?: (request: Request) => Promise<string | null | undefined> | string | null | undefined;
+  /**
+   * Agents the browser may talk to over Mastra's own agent routes, by their key in
+   * `new Mastra({ agents })`. None by default: list one only when the server has the
+   * agent guard (packages/server routes/agent-guard.ts), because without it those routes
+   * take a run's instructions, tools and approval setting from the request.
+   */
+  agents?: readonly string[];
 };
 
 // Kept on globalThis: route handlers and instrumentation.ts are bundled separately, so
@@ -32,7 +39,7 @@ export function configureChatKitProxy(config: ChatKitProxyConfig): void {
   (globalThis as Holder)[KEY] = config;
 }
 
-function proxyConfig(): ChatKitProxyConfig {
+export function proxyConfig(): ChatKitProxyConfig {
   return (globalThis as Holder)[KEY] ?? {};
 }
 

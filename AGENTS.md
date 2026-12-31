@@ -161,7 +161,9 @@ A two-package pnpm workspace built on Mastra's `AgentController` (announced by
 Mastra as the **Agent Harness** — same thing).
 
 - **`packages/server`** — Mastra + Hono on :4111. The AgentController and its
-  Session, six agents (chat + code/research/writer/reviewer/data subagents), a
+  Session, six agents (chat + code/research/writer/reviewer/data subagents), one plain agent
+  outside the controller (`agents/assistant.ts`, behind `routes/agent-guard.ts`,
+  `docs/single-agent.md`), a
   workspace sandbox (filesystem + shell + browser), optional Firecrawl web search
   (search + scrape from Firecrawl's hosted MCP server, on when `FIRECRAWL_API_KEY`
   is set), a browser picked by `BROWSER_PROVIDER` (`viewer`: local Chrome through the

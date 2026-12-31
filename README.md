@@ -616,7 +616,7 @@ The fixtures match on `turnIndex` (assistant messages in the request), and Mastr
 **This repo**
 - [`docs/registry.md`](docs/registry.md) — what ships, the install prerequisites, the server contract
 - [`docs/agent-controller-events.md`](docs/agent-controller-events.md) — every controller event → the element it drives (also live at **`/events`**)
-- [`docs/coverage.md`](docs/coverage.md) · [`docs/agent-controller.md`](docs/agent-controller.md) · [`docs/ai-elements.md`](docs/ai-elements.md) · [`docs/postgres.md`](docs/postgres.md)
+- [`docs/coverage.md`](docs/coverage.md) · [`docs/agent-controller.md`](docs/agent-controller.md) · [`docs/ai-elements.md`](docs/ai-elements.md) · [`docs/postgres.md`](docs/postgres.md) · [`docs/single-agent.md`](docs/single-agent.md)
 
 ---
 
