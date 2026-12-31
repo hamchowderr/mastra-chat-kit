@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   type ControllerGuardOptions,
   checkControllerRequest,
-  type GuardContext,
 } from '../../src/mastra/routes/controller-guard';
+import type { GuardContext } from '../../src/mastra/routes/request-checks';
 
 const P = '/api/agent-controller/chat';
 
@@ -149,6 +149,23 @@ describe('controller guard', () => {
         }),
       ),
     ).toMatchObject({ status: 400 });
+  });
+
+  // Mastra reads a multipart form's fields like a JSON body's, so an unread form would
+  // carry a file address or a request-context switch past the checks above.
+  it('refuses a form, which Mastra would read and the guard would not', async () => {
+    const form = new FormData();
+    form.set('message', 'x');
+    form.set('requestContext', JSON.stringify({ noWorkspace: true }));
+    const raw = new Request(`http://x${P}/sessions/alice/messages`, { method: 'POST', body: form });
+    const base = ctx('POST', `${P}/sessions/alice/messages`, {});
+    const header = (name: string) =>
+      name === 'content-type'
+        ? (raw.headers.get('content-type') ?? undefined)
+        : base.req.header(name);
+    expect(await check({ ...base, req: { ...base.req, raw, header } })).toMatchObject({
+      status: 415,
+    });
   });
 
   it('keeps model and mode switches to the allowlists', async () => {

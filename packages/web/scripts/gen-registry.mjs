@@ -351,6 +351,8 @@ const SERVER_FILES = [
   // Scopes Mastra's built-in /api/agent-controller routes to the signed-in user: register
   // it in `server.middleware`. Imports zod and siblings that ship here.
   ['../server/src/mastra/routes/controller-guard.ts', 'src/mastra/routes/controller-guard.ts'],
+  // Who the caller is and what a turn may carry (the guard uses it). Imports zod.
+  ['../server/src/mastra/routes/request-checks.ts', 'src/mastra/routes/request-checks.ts'],
   // Each agent's saved seat, which picks its shape and color. Imports only @mastra/core.
   ['../server/src/mastra/lib/agent-seats.ts', 'src/mastra/lib/agent-seats.ts'],
   // What a composer attachment may be (the guard checks it). No imports.

@@ -21,34 +21,22 @@
 // refuse with its own 401.
 
 import { z } from 'zod';
-import { readConnectorsOff } from '../lib/connectors-off';
-import { isTimeZone } from '../lib/time-zone';
-import { ATTACHMENT_MEDIA_TYPES, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS } from './attachment-limits';
+import { MAX_ATTACHMENTS } from './attachment-limits';
+import {
+  type CallerOptions,
+  callerOf,
+  fileFields,
+  type GuardContext,
+  type Refusal,
+  readBody,
+  refuseForm,
+  refuseUnless,
+  turnContext,
+} from './request-checks';
 
-/** The slice of the Hono context the guard reads. */
-export type GuardContext = {
-  req: {
-    method: string;
-    path: string;
-    raw: Request;
-    header(name: string): string | undefined;
-  };
-  json(body: unknown, status: number): Response;
-};
-
-/** The parts of the server's auth provider (MastraJwtAuth) the guard calls. */
-export type GuardAuth = {
-  authenticateToken(token: string): Promise<unknown>;
-  mapUserToResourceId?: ((user: never) => string | null | undefined) | undefined;
-};
-
-export type ControllerGuardOptions = {
+export type ControllerGuardOptions = CallerOptions & {
   /** The key the controller is registered under in `new Mastra({ agentControllers })`. */
   controllerId: string;
-  /** The resource a request without auth acts as (local dev, no JWT secret). */
-  defaultResourceId: string;
-  /** The server's auth provider; undefined when the server runs without auth. */
-  auth?: GuardAuth | undefined;
   /** Models `POST .../model` may switch to. */
   modelAllowlist: ReadonlySet<string>;
   /** Modes `POST .../mode` may switch to. */
@@ -74,76 +62,18 @@ const SESSION_ROUTES: ReadonlyArray<[method: string, rest: RegExp]> = [
 /** Controller-wide routes that are safe for any signed-in user. */
 const CONTROLLER_ROUTES = new Set(['GET /models', 'GET /modes', 'GET /workspace']);
 
-const base64 = /^[A-Za-z0-9+/]*={0,2}$/;
-
-/** A file the built-in message routes accept, narrowed to what the composer may send. */
-const file = z
-  .object({
-    // Raw base64 only: Mastra downloads a file given as a URL, so a URL here would let
-    // a caller make the server fetch an internal address.
-    data: z.string().regex(base64, { message: 'data must be base64' }),
-    mediaType: z.enum(ATTACHMENT_MEDIA_TYPES),
-    filename: z.string().max(255).optional(),
-  })
-  .refine((f) => Math.floor((f.data.length * 3) / 4) <= MAX_ATTACHMENT_BYTES + 2, {
-    message: `a file may be at most ${MAX_ATTACHMENT_BYTES} bytes`,
-  });
-
-/**
- * The request-context fields a browser may set on a turn. Anything else is refused, so a
- * caller can't steer server-side switches the kit keeps in the request context.
- */
-const turnContext = z
-  .object({
-    webSearch: z.boolean().optional(),
-    timeZone: z
-      .string()
-      .refine((v) => isTimeZone(v), { message: 'unknown time zone' })
-      .optional(),
-    connectorsOff: z
-      .array(z.string())
-      .transform((v) => readConnectorsOff(v))
-      .optional(),
-  })
-  .strict();
-
 const messageBody = z.object({
-  files: z.array(file).max(MAX_ATTACHMENTS).optional(),
+  files: z.array(z.object(fileFields)).max(MAX_ATTACHMENTS).optional(),
   requestContext: turnContext.optional(),
 });
 
 const answerBody = z.object({ requestContext: turnContext.optional() });
 
-/** The caller's resource id; null when the token doesn't verify (the route answers 401). */
-async function callerOf(c: GuardContext, opts: ControllerGuardOptions): Promise<string | null> {
-  if (!opts.auth) return opts.defaultResourceId;
-  const token = /^Bearer\s+(.+)$/i.exec(c.req.header('authorization') ?? '')?.[1];
-  if (!token) return null;
-  try {
-    const user = await opts.auth.authenticateToken(token);
-    if (!user) return null;
-    const id = opts.auth.mapUserToResourceId?.(user as never);
-    return typeof id === 'string' && id ? id : opts.defaultResourceId;
-  } catch {
-    return null;
-  }
-}
-
-async function body(c: GuardContext): Promise<Record<string, unknown>> {
-  try {
-    // A clone, so the route still reads the body itself.
-    const value = await c.req.raw.clone().json();
-    return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
-  } catch {
-    return {};
-  }
-}
-
 /** Why the request is refused, or null to let it through. */
 export async function checkControllerRequest(
   c: GuardContext,
   opts: ControllerGuardOptions,
-): Promise<{ status: number; error: string } | null> {
+): Promise<Refusal | null> {
   const prefix = `/api/agent-controller/${opts.controllerId}`;
   const { method, path } = c.req;
   if (path === '/api/agent-controller' || path === '/api/agent-controller/') return null;
@@ -151,16 +81,18 @@ export async function checkControllerRequest(
     // Another controller id: the kit registers only one.
     return { status: 404, error: 'Not found' };
   }
-  const caller = await callerOf(c, opts);
-  if (caller === null) return { status: 401, error: 'Unauthorized' };
+  const caller = (await callerOf(c, opts))?.id;
+  if (caller === undefined) return { status: 401, error: 'Unauthorized' };
   if (caller.includes('::')) return { status: 403, error: 'Invalid user id' };
+  const form = refuseForm(c);
+  if (form) return form;
   const rest = path.slice(prefix.length);
 
   if (CONTROLLER_ROUTES.has(`${method} ${rest}`)) return null;
 
   if (rest === '/sessions') {
     if (method !== 'POST') return { status: 404, error: 'Not found' };
-    const b = await body(c);
+    const b = await readBody(c);
     // Only the caller's own Session, on the caller's resource, on a thread the Session
     // picks itself. Work-thread sessions are opened by the server (lib/work-threads.ts).
     if (b.sessionId !== caller || (b.resourceId !== undefined && b.resourceId !== caller)) {
@@ -183,20 +115,16 @@ export async function checkControllerRequest(
   }
 
   if (method === 'POST' && /^\/(messages|steer|follow-up)$/.test(sub)) {
-    const parsed = messageBody.safeParse(await body(c));
-    if (!parsed.success)
-      return { status: 400, error: parsed.error.issues[0]?.message ?? 'Bad request' };
+    return refuseUnless(messageBody, await readBody(c));
   } else if (method === 'POST' && /^\/(tool-approval|tool-suspension)$/.test(sub)) {
-    const parsed = answerBody.safeParse(await body(c));
-    if (!parsed.success)
-      return { status: 400, error: parsed.error.issues[0]?.message ?? 'Bad request' };
+    return refuseUnless(answerBody, await readBody(c));
   } else if (method === 'POST' && sub === '/model') {
-    const b = await body(c);
+    const b = await readBody(c);
     if (typeof b.modelId !== 'string' || !opts.modelAllowlist.has(b.modelId)) {
       return { status: 400, error: 'That model is not available' };
     }
   } else if (method === 'POST' && sub === '/mode') {
-    const b = await body(c);
+    const b = await readBody(c);
     if (typeof b.modeId !== 'string' || !opts.modeIds.has(b.modeId)) {
       return { status: 400, error: 'That mode is not available' };
     }
