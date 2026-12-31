@@ -17,16 +17,15 @@ import { cn } from '@/lib/utils';
 
 // The card of an agent on the knowledge map, or of two side by side (bead mastra-chat-kit-m7r.15).
 
-/** The most pages a card names, and how many it names when there are more. */
-const CHIPS = 12;
-const SOME = 10;
+/** The most pages a card names under a heading. */
+const CHIPS = 6;
 /** The most agents it shares pages with. */
 const SHARES = 5;
 
 const focus = 'focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2';
 const chip = `inline-flex min-h-10 max-w-full items-center gap-2 rounded-full bg-zinc-100 py-1 pr-3.5 pl-2.5 text-left text-[15px] hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 ${focus}`;
 
-/** Pages by name, and a button for all of them when there are many. */
+/** How many pages, the first of them by name, and a button for all when there are more. */
 function Pages({
   title,
   none,
@@ -42,10 +41,26 @@ function Pages({
   onAll: () => void;
 }) {
   if (!view || (!view.total && !none)) return null;
-  const shown = view.total > CHIPS ? view.pages.slice(0, SOME) : view.pages;
+  const shown = view.pages.slice(0, CHIPS);
   return (
     <section aria-label={view.total ? title : none}>
-      <h3 className="font-semibold">{view.total ? title : none}</h3>
+      <div className="flex items-baseline justify-between gap-3">
+        <h3 className="font-semibold">
+          {view.total ? `${title}, ${view.total.toLocaleString()}` : none}
+        </h3>
+        {shown.length < view.total && (
+          <button
+            type="button"
+            onClick={onAll}
+            className={cn(
+              '-my-2.5 -mr-3 min-h-11 shrink-0 rounded-xl px-3 font-medium text-[15px] underline underline-offset-4 hover:bg-zinc-100 dark:hover:bg-zinc-800',
+              focus,
+            )}
+          >
+            See all <span className="sr-only">{pagesText(view.total)}</span>
+          </button>
+        )}
+      </div>
       {view.total > 0 && (
         <div className="mt-3 flex flex-wrap gap-1.5">
           {shown.map((page) => (
@@ -54,11 +69,6 @@ function Pages({
               <span className="min-w-0 [overflow-wrap:anywhere]">{page.name}</span>
             </button>
           ))}
-          {shown.length < view.total && (
-            <button type="button" onClick={onAll} className={cn(chip, 'pl-3.5 font-medium')}>
-              See all {view.total.toLocaleString()}
-            </button>
-          )}
         </div>
       )}
     </section>

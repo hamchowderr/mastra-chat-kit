@@ -61,7 +61,7 @@ test('send a message, then open Agents and Knowledge from the side menu', async 
   await expectNoSidewaysScroll(page);
   await agents.tap();
   await expect(page).toHaveURL(/\/monitor$/);
-  const card = page.getByRole('listitem').first();
+  const card = page.locator('li[data-thread-id]').first();
   await expect(card.getByText('Chat', { exact: true })).toBeInViewport({ ratio: 1 });
   await expectNoSidewaysScroll(page);
 

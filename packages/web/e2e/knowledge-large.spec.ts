@@ -95,7 +95,8 @@ async function openLargeMap(page: Page) {
 
 for (const { width, height, agents, topics, pages } of [
   { width: 1440, height: 800, agents: 12, topics: 40, pages: 40 },
-  { width: 1280, height: 720, agents: 12, topics: 40, pages: 40 },
+  { width: 1360, height: 780, agents: 12, topics: 40, pages: 40 },
+  { width: 1280, height: 720, agents: 8, topics: 16, pages: 28 },
   { width: 1024, height: 768, agents: 8, topics: 16, pages: 28 },
 ]) {
   test(`a map with 200 agents and 10,000 pages stays readable at ${width} by ${height}`, async ({

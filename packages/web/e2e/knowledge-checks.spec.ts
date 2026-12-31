@@ -2,6 +2,9 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
 import { startOf } from '../tests/agent-controller/map-start';
 
+// A card opens beside the map from this size on; in a smaller window it lies over it.
+test.use({ viewport: { width: 1440, height: 800 } });
+
 /**
  * The knowledge map for everyone (bead mastra-chat-kit-m7r.8): all of it by keyboard alone,
  * clean in axe, with enough contrast in light and dark, and still when motion is reduced.
@@ -96,7 +99,16 @@ test('the map works by keyboard alone, and every mark and text stands out', asyn
   };
   await standOut();
 
+  /** From anywhere to the start of the page, past however many conversations there are. */
+  const skipSideList = async () => {
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await tabTo('a[href="#panel"]');
+    await page.keyboard.press('Enter');
+  };
   // Pick an agent on the map, then everyone again in the list.
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Skip the side list' })).toBeFocused();
+  await page.keyboard.press('Enter');
   await tabTo('[data-unit-id]');
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Enter');
@@ -106,7 +118,7 @@ test('the map works by keyboard alone, and every mark and text stands out', asyn
   const everyone = page
     .getByRole('navigation', { name: 'Agents' })
     .getByRole('button', { name: /Everyone/ });
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await skipSideList();
   await tabToText(/^\d+Everyone/);
   await page.keyboard.press('Enter');
   await expect(everyone).toHaveAttribute('aria-pressed', 'true');
@@ -119,7 +131,7 @@ test('the map works by keyboard alone, and every mark and text stands out', asyn
     true,
   );
   await page.keyboard.press('Enter');
-  const panel = page.getByRole('complementary');
+  const panel = page.getByRole('complementary', { name: /^Page: / });
   await expect(panel.getByRole('button', { name: 'Edit' })).toBeVisible();
   await standOut();
   await tabToText(/^Edit$/);
@@ -131,7 +143,7 @@ test('the map works by keyboard alone, and every mark and text stands out', asyn
   await page.keyboard.press('Enter');
   await expect(panel.getByText(/^Saved\./)).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Edit' })).toBeFocused();
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await skipSideList();
   await tabTo('[aria-label="Close page"]');
   await page.keyboard.press('Enter');
   await expect(panel).toHaveCount(0);

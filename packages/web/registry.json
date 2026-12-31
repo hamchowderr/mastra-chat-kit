@@ -566,6 +566,11 @@
           "target": "components/chat/chat-switcher.tsx"
         },
         {
+          "path": "components/chat/chat-frame.tsx",
+          "type": "registry:component",
+          "target": "components/chat/chat-frame.tsx"
+        },
+        {
           "path": "components/chat/agent-controller-chat.tsx",
           "type": "registry:component",
           "target": "components/chat/agent-controller-chat.tsx"

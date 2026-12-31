@@ -32,6 +32,20 @@ function Head({
     </div>
   );
 }
+
+/** The card's text. It fades at the bottom edge while there is more to scroll to. */
+function Body({ children }: { children: ReactNode }) {
+  return (
+    <>
+      <div className="px-6 pt-5 pb-10">{children}</div>
+      <div
+        aria-hidden
+        className="-mt-10 pointer-events-none sticky bottom-0 h-10 bg-linear-to-t from-card"
+      />
+    </>
+  );
+}
+
 const heading =
   'col-span-2 text-balance font-semibold text-[27px] text-foreground leading-[1.12] tracking-tight [overflow-wrap:anywhere]';
 
@@ -69,7 +83,7 @@ export function PageSheet({
         aria-label={`${what}: ${name}`}
         className={cn(
           tintClass(color),
-          'my-4 mr-4 min-h-0 overflow-y-auto rounded-3xl bg-card text-card-foreground shadow-xl ring-1 ring-foreground/10',
+          'my-4 mr-4 min-h-0 scroll-pb-10 overflow-y-auto rounded-3xl bg-card text-card-foreground shadow-xl ring-1 ring-foreground/10',
         )}
       >
         <Head
@@ -87,7 +101,7 @@ export function PageSheet({
             </button>
           }
         />
-        <div className="px-6 pt-5 pb-6">{children}</div>
+        <Body>{children}</Body>
       </aside>
     );
   }
@@ -112,7 +126,9 @@ export function PageSheet({
             </SheetClose>
           }
         />
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-5 pb-8">{children}</div>
+        <div className="min-h-0 flex-1 scroll-pb-10 overflow-y-auto">
+          <Body>{children}</Body>
+        </div>
       </SheetContent>
     </Sheet>
   );

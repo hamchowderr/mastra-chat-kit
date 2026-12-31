@@ -28,6 +28,11 @@ no two of the first 144 agents look alike and adding one never changes another. 
 colors is measured by a test, with normal sight and with red-green color blindness. The status is always on screen, never only on hover. Buttons
 appear only on rows that need the user.
 
+In the kit, `/monitor` opens in the chat's own frame with the same sidebar, where it is called
+Agents. Above the list it has a tile for every agent, also when nothing runs, so the page is
+never empty. The installed `chat-monitor` item has neither: it brings its own title and
+fits any page.
+
 ## How the avatar says it
 
 Eyes and one bubble at the lower right change with the status. No two statuses share a

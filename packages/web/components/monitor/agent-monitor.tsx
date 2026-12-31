@@ -11,7 +11,7 @@ import {
   SquareIcon,
   XIcon,
 } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AgentAvatar } from '@/components/monitor/agent-avatar';
 import { StatusMark } from '@/components/monitor/status-marks';
 import {
@@ -323,6 +323,14 @@ function CountChip({ count }: { count: SummaryCount }) {
   );
 }
 
+/** What the monitor knows, for a page that shows more above the rows. */
+export type MonitorView = {
+  cards: MonitorCard[];
+  connected: boolean;
+  /** Nothing moves: the person paused it, or their system asks for less motion. */
+  still: boolean;
+};
+
 /**
  * Every agent of the signed-in user as a row, waiting ones first, with approve, decline
  * and stop on the cards that need them (bead mastra-chat-kit-0z6.5). A question is
@@ -331,8 +339,16 @@ function CountChip({ count }: { count: SummaryCount }) {
  */
 export function AgentMonitor({
   className,
+  title,
+  top,
   ...options
-}: UseAgentMonitorOptions & { className?: string }) {
+}: UseAgentMonitorOptions & {
+  className?: string;
+  /** The heading over the rows, on a page with a name of its own. */
+  title?: string;
+  /** Shown above the heading. */
+  top?: (monitor: MonitorView) => ReactNode;
+}) {
   const { cards, connected, system, announcement, now, refreshThreads, refreshSignal } =
     useAgentMonitor(options);
   const seen = useSeen();
@@ -374,10 +390,13 @@ export function AgentMonitor({
 
   return (
     <div className={cn('mx-auto flex w-full max-w-3xl flex-col gap-4 p-4 sm:p-6', className)}>
+      {top?.({ cards, connected, still })}
       <header className="flex flex-wrap items-center justify-between gap-2">
-        <div>
+        {title ? (
+          <h2 className="font-semibold text-lg">{title}</h2>
+        ) : (
           <h1 className="font-semibold text-xl">Agents</h1>
-        </div>
+        )}
         <div className="flex flex-wrap gap-2">
           {alerts !== 'unsupported' && (
             <button

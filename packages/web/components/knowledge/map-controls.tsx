@@ -1,7 +1,6 @@
 'use client';
 
 import { PauseIcon, PlayIcon, SearchIcon, SlidersHorizontalIcon, XIcon } from 'lucide-react';
-import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import type { PageFilters } from '@/lib/agent-controller/knowledge-pages';
@@ -23,9 +22,6 @@ const TIMES = [
 const focus =
   'focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 has-focus-visible:outline-2 has-focus-visible:outline-ring has-focus-visible:outline-offset-2';
 const field = 'min-h-11 rounded-xl bg-zinc-100 dark:bg-zinc-800';
-
-const navLink =
-  'inline-flex min-h-11 items-center rounded-lg px-2 font-medium text-zinc-600 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring dark:text-zinc-300';
 
 function Radios<T extends string | number | undefined>({
   name,
@@ -56,25 +52,6 @@ function Radios<T extends string | number | undefined>({
         </label>
       ))}
     </fieldset>
-  );
-}
-
-/** The page's name, and the way to the other pages. */
-export function MapHeader() {
-  return (
-    <header className="flex items-center gap-0.5 pr-2 pl-4 lg:pl-5">
-      <h1 className="mr-auto font-semibold text-[25px] leading-tight lg:text-[22px] tracking-tight">
-        Knowledge
-      </h1>
-      <nav aria-label="Other pages" className="flex">
-        <Link href="/" className={navLink}>
-          Chat
-        </Link>
-        <Link href="/monitor" className={navLink}>
-          Monitor
-        </Link>
-      </nav>
-    </header>
   );
 }
 

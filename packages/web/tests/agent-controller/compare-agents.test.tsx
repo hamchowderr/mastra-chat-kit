@@ -207,15 +207,22 @@ describe('a large map', () => {
       heartbeatMs: 60_000,
     });
     fireEvent.click(row('Chat'));
-    const all = await screen.findByRole('button', { name: 'See all 30' });
-    expect(asked).toContain('pages agent=chat&look=behind&limit=12');
+    const all = await screen.findByRole('button', { name: 'See all 30 pages' });
+    expect(asked).toContain('pages agent=chat&look=behind&limit=6');
+    expect(
+      screen.getByRole('heading', { name: 'Changed since Chat read them, 30' }),
+    ).toBeInTheDocument();
+    // Nothing more to see: a count, and no button.
+    const alone = region('Only Chat reads');
+    expect(within(alone).getByRole('heading')).toHaveTextContent('Only Chat reads, 1');
+    expect(within(alone).queryByRole('button', { name: /^See all/ })).not.toBeInTheDocument();
     fireEvent.click(await within(region('Shares pages with')).findByRole('button'));
     await waitFor(() => expect(asked).toContain('pages agent=chat&with=writer'));
     expect(all).not.toBeInTheDocument();
     fireEvent.click(button('Back to Chat'));
 
     // Every one of them, as a list and on the map.
-    fireEvent.click(await screen.findByRole('button', { name: 'See all 30' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'See all 30 pages' }));
     await waitFor(() => expect(asked).toContain('pages agent=chat&look=behind'));
     expect(card('List: Changed since Chat read them')).toBeInTheDocument();
     goBack();

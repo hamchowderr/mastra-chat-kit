@@ -160,12 +160,6 @@ describe('KnowledgeMap', () => {
     expect(line()).toBeNull();
   });
 
-  it('links to the chat and the monitor', () => {
-    openMap(PAGES);
-    expect(screen.getByRole('link', { name: 'Chat' })).toHaveAttribute('href', '/');
-    expect(screen.getByRole('link', { name: 'Monitor' })).toHaveAttribute('href', '/monitor');
-  });
-
   it('says when test data is shown, and only then', () => {
     openMap([page('a'), page('b', { test: true })]);
     expect(screen.getByText(/Showing test data: 1 of these 2 pages/)).toBeInTheDocument();

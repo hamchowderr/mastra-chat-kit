@@ -47,7 +47,7 @@ function Row({
         onFocus={() => onPoint?.(true)}
         onBlur={() => onPoint?.(false)}
         className={cn(
-          'flex min-h-11 w-full items-center gap-2 rounded-2xl py-1 pr-3.5 pl-1.5 text-left focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2 lg:gap-3 lg:px-2.5 lg:py-1.5',
+          'flex min-h-11 w-full items-center gap-2 rounded-2xl py-1 pr-3.5 pl-1.5 text-left focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2 lg:gap-2.5 lg:py-1.5 lg:pr-4 lg:pl-2',
           pressed
             ? 'bg-[color-mix(in_oklab,var(--tint)_15%,var(--background))]'
             : 'hover:bg-zinc-100 dark:hover:bg-zinc-800',
@@ -59,16 +59,14 @@ function Row({
           <span className="block font-semibold">{name}</span>
           <span
             className={cn(
-              'hidden truncate text-[13.5px] lg:block',
-              strong ? 'font-medium' : 'text-zinc-600 dark:text-zinc-300',
+              strong ? 'block max-w-44 truncate font-medium text-[13px] max-lg:sr-only' : 'sr-only',
             )}
           >
             {line}
           </span>
         </span>
-        <span className="hidden text-[13.5px] text-zinc-600 tabular-nums lg:block dark:text-zinc-300">
-          {count.toLocaleString()}
-          <span className="sr-only"> {of}</span>
+        <span className="sr-only">
+          {count.toLocaleString()} {of}
         </span>
       </button>
     </li>
@@ -146,7 +144,8 @@ function GroupRow({
 const ROWS = 40;
 
 /**
- * Everyone, then each agent: beside the map on a computer, in one row above it on a phone.
+ * Everyone, then each agent, in one row above the map. A row shows the page its agent has open;
+ * the rest is for a screen reader, and on the agent's card.
  * With more agents than the map has places for, their groups, and a search for one agent.
  */
 export function AgentList({
@@ -192,7 +191,7 @@ export function AgentList({
   return (
     <>
       {groups && (
-        <search className="px-3">
+        <search className="px-3 lg:w-72">
           <label className="flex items-center gap-2.5 rounded-xl bg-zinc-100 px-3.5 has-focus-visible:outline-2 has-focus-visible:outline-ring dark:bg-zinc-800">
             <SearchIcon aria-hidden className="size-4 shrink-0 text-zinc-600 dark:text-zinc-300" />
             <input
@@ -208,7 +207,7 @@ export function AgentList({
         </search>
       )}
       <nav aria-label="Agents" className="relative min-h-0 overflow-auto">
-        <ul className="flex gap-0.5 px-3 py-0.5 lg:flex-col">
+        <ul className="flex gap-0.5 px-3 py-0.5">
           {!asked && (
             <Row
               pressed={!picked && !group}
