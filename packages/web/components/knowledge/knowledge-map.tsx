@@ -16,7 +16,7 @@ import { HowToRead, Lead } from '@/components/knowledge/map-words';
 import { PageDetailsView, when } from '@/components/knowledge/page-details';
 import { PageSheet } from '@/components/knowledge/page-sheet';
 import { AgentAvatar } from '@/components/monitor/agent-avatar';
-import { agentLook, BODY_COLORS } from '@/components/monitor/agent-face';
+import { BODY_COLORS, useAgentLook } from '@/components/monitor/agent-face';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { circleOf, NO_TOPIC, openPage, runsOf } from '@/lib/agent-controller/knowledge-circle';
 import { linksAround, mostLinked, neighborsOf } from '@/lib/agent-controller/knowledge-links';
@@ -68,6 +68,20 @@ export function agentState(
     run ?? cards.filter((c) => c.agentId === agentId).sort((a, b) => b.since - a.since)[0];
   if (!card) return { status: 'sleeping' };
   return { status: card.status, ...(card.tool ? { tool: card.tool } : {}) };
+}
+
+/** The picked agent's button, tinted with its color. */
+function PickedTint({ agentId }: { agentId: string }) {
+  const { color } = useAgentLook(agentId);
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        BODY_COLORS[color].className,
+        'absolute inset-0 rounded-full bg-current opacity-15',
+      )}
+    />
+  );
 }
 
 /** Whether there is room for a page's details beside the map. */
@@ -288,15 +302,7 @@ export function KnowledgeMap({ className }: { className?: string }) {
                           : 'text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800',
                       )}
                     >
-                      {a.id === agent.id && (
-                        <span
-                          aria-hidden
-                          className={cn(
-                            BODY_COLORS[agentLook(a.id).color].className,
-                            'absolute inset-0 rounded-full bg-current opacity-15',
-                          )}
-                        />
-                      )}
+                      {a.id === agent.id && <PickedTint agentId={a.id} />}
                       <AgentAvatar
                         {...agentState(monitor.cards, a.id, monitor.connected)}
                         agentId={a.id}

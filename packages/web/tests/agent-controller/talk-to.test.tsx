@@ -30,7 +30,7 @@ describe('TalkTo', () => {
   it('turns the face around on the picked button, so it stays visible there', () => {
     render(<TalkTo specialists={SPECIALISTS} value="as-writer" onChange={() => undefined} />);
     expect(face('Writer')).toContain(BODY_COLORS.amber.inverse);
-    expect(face('Chat')).toContain(BODY_COLORS.purple.className);
+    expect(face('Chat')).toContain(BODY_COLORS.violet.className);
   });
 
   it('picks an agent by its mode', () => {

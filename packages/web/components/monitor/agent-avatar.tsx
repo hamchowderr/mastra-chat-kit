@@ -1,7 +1,7 @@
 'use client';
 
 import { useId } from 'react';
-import { agentLook, BODIES, BODY_COLORS, DIM, FACES } from '@/components/monitor/agent-face';
+import { BODIES, BODY_COLORS, DIM, FACES, useAgentLook } from '@/components/monitor/agent-face';
 import { Bubble, HELPER_MARK, STATUS_LOOKS } from '@/components/monitor/status-marks';
 import { ToolPicture } from '@/components/monitor/tool-picture';
 import { type CommandSystem, toolMark } from '@/lib/agent-controller/tool-marks';
@@ -55,7 +55,7 @@ export function AgentAvatar({
   className,
 }: {
   status: MonitorStatus;
-  /** Picks the agent's own shape and color (AGENT_LOOKS). */
+  /** Picks the agent's own shape and color (useAgentLook). */
   agentId?: string;
   /** The tool it is using, shown in the bubble while it works. */
   tool?: string | undefined;
@@ -68,7 +68,7 @@ export function AgentAvatar({
   className?: string;
 }) {
   const id = useId();
-  const { shape, color } = agentLook(agentId);
+  const { shape, color } = useAgentLook(agentId);
   const { path, faceY } = BODIES.get(shape) ?? { path: '', faceY: 0 };
   const look = STATUS_LOOKS[status];
   const working = status === 'working';

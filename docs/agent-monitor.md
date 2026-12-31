@@ -22,7 +22,10 @@ One row per agent, ordered by what needs the user first:
 
 Each agent has its own bloub shape and color (shapes from `@meowsora/bloub-core`, chosen
 2026-12-30), so the writer, researcher, coder, reviewer and data agents can be told
-apart without reading. The status is always on screen, never only on hover. Buttons
+apart without reading. There are twelve shapes and twelve colors, which make 144 looks: the
+server saves a number for each agent the first time it sees it (`lib/agent-seats.ts`), so
+no two of the first 144 agents look alike and adding one never changes another. Every pair of
+colors is measured by a test, with normal sight and with red-green color blindness. The status is always on screen, never only on hover. Buttons
 appear only on rows that need the user.
 
 ## How the avatar says it

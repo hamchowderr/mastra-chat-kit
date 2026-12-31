@@ -192,6 +192,11 @@
           "target": "lib/agent-controller/specialists.ts"
         },
         {
+          "path": "lib/agent-controller/agent-seats.ts",
+          "type": "registry:lib",
+          "target": "lib/agent-controller/agent-seats.ts"
+        },
+        {
           "path": "lib/agent-controller/group.ts",
           "type": "registry:lib",
           "target": "lib/agent-controller/group.ts"
@@ -250,6 +255,11 @@
           "path": "app/api/agent-controller/monitor/costs/route.ts",
           "type": "registry:file",
           "target": "app/api/agent-controller/monitor/costs/route.ts"
+        },
+        {
+          "path": "app/api/agent-controller/agent-seats/route.ts",
+          "type": "registry:file",
+          "target": "app/api/agent-controller/agent-seats/route.ts"
         },
         {
           "path": "app/api/agent-controller/threads/route.ts",
@@ -364,6 +374,11 @@
           "path": "../server/src/mastra/routes/controller-guard.ts",
           "type": "registry:file",
           "target": "src/mastra/routes/controller-guard.ts"
+        },
+        {
+          "path": "../server/src/mastra/lib/agent-seats.ts",
+          "type": "registry:file",
+          "target": "src/mastra/lib/agent-seats.ts"
         },
         {
           "path": "../server/src/mastra/routes/attachment-limits.ts",
@@ -500,7 +515,9 @@
       "dependencies": [
         "@meowsora/bloub-core"
       ],
-      "registryDependencies": [],
+      "registryDependencies": [
+        "@mastra-chat-kit/chat-engine"
+      ],
       "files": [
         {
           "path": "components/monitor/agent-face.tsx",

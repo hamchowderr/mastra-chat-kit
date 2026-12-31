@@ -21,7 +21,7 @@ our own copies of only the few we had to patch.
 | `agent-face` | component | Each agent's own shape, color and face, beside its name (the Talk to buttons, the monitor). |
 | `chat-engine` | lib | The engine: Agent Controller SSE client, transcript reducer, and the data hooks that own every `/api/*` call. UI-free — imports only React. |
 | `chat-routes` | block | Same-origin Next route handlers + `mastra-proxy.ts` that forward to a Mastra server — chat, threads, the full `agent-controller/*` surface, workspace, and browser screencast. Pulled in automatically by `chat`. |
-| `chat-server` | file | **The other half.** The 17 Mastra endpoints `chat-routes` forwards *to*, for your own Mastra project. Not pulled in by `chat` — install it separately, on the server side. |
+| `chat-server` | file | **The other half.** The 19 Mastra endpoints `chat-routes` forwards *to*, for your own Mastra project. Not pulled in by `chat` — install it separately, on the server side. |
 | `code-block` | component | AI Elements code block **+ our SSR hydration fix** (mount-gated Shiki). |
 | `image` | component | AI Elements image with `uint8Array` optional (renders from base64). |
 | `context` | component | AI Elements context/usage with `Partial<LanguageModelUsage>`. |
@@ -251,7 +251,7 @@ npx shadcn@latest add @mastra-chat-kit/chat
 
 `chat` gives you a UI that fetches `/api/agent-controller/*`. Those Next routes
 forward to a Mastra server at `MASTRA_SERVER_URL` (default
-`http://localhost:4111`) — and the 18 endpoints they call are **not** Mastra
+`http://localhost:4111`) — and the 19 endpoints they call are **not** Mastra
 built-ins. Point the UI at a stock `mastra dev` and every request 404s.
 
 So install the other half into your Mastra project:
@@ -391,6 +391,7 @@ schedules, the workspace and the browser):
 | `/api/mastra/*` | `/api/agent-controller/chat/*` (Mastra built-in; `me` → the user) |
 | `POST /api/agent-controller/approval-info` | `POST /agent-controller/approval-info` (an approval card's category and host preview) |
 | `GET /api/agent-controller/schedules` | `GET /agent-controller/schedules` |
+| `GET /api/agent-controller/agent-seats` | `GET /agent-controller/agent-seats` (each agent's saved number, which picks its shape and color) |
 | `GET /api/agent-controller/threads` | `GET /agent-controller/threads` |
 | `GET /api/agent-controller/threads/search?q=` | `GET /agent-controller/threads/search?q=` |
 | `GET`/`DELETE /api/agent-controller/threads/:id` | `GET`/`DELETE /agent-controller/threads/:id` |

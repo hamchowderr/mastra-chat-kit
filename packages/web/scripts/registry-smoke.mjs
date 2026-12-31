@@ -78,7 +78,7 @@ const INIT_BASE_ARGS =
 const EXPECT = {
   'components/chat': 19, // + tool-steps.tsx (chat-tool-views), turn-extras.tsx, workbench-knowledge.tsx, talk-to.tsx, new-group.tsx
   'components/ai-elements': 5, // OUR vendored ones; upstream adds more on top
-  'app/api': 18, // route.ts files (+ agent-controller/monitor, monitor/costs, schedules/[id]/resume, threads/group)
+  'app/api': 19, // route.ts files (+ agent-controller/agent-seats, agent-controller/monitor, monitor/costs, schedules/[id]/resume, threads/group)
 };
 
 let server;
