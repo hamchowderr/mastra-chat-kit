@@ -199,3 +199,52 @@ test('always allow read tools: the next read tool runs without asking', async ({
   await expect(convo(page).getByText(/los angeles looks clear/i)).toHaveCount(2);
   await expect(convo(page).getByRole('alert').filter({ hasText: 'Get weather?' })).toHaveCount(0);
 });
+
+test('the chat box buttons fit on a phone, and keep their words on a computer', async ({
+  page,
+}) => {
+  const box = page.locator('[data-slot="input-group"]').last();
+  const row = box.locator('[data-align="block-end"]');
+  /** No two buttons in the row overlap, and none leaves the box. */
+  const fits = async () => {
+    const outer = await box.boundingBox();
+    const buttons = [];
+    for (const button of await row.getByRole('button').all()) {
+      const b = await button.boundingBox();
+      if (b) buttons.push(b);
+    }
+    expect(buttons.length).toBeGreaterThanOrEqual(5);
+    buttons.sort((a, b) => a.x - b.x);
+    let edge = outer?.x ?? 0;
+    for (const b of buttons) {
+      expect(b.x).toBeGreaterThanOrEqual(edge - 0.5);
+      expect(b.width).toBeGreaterThanOrEqual(24);
+      edge = b.x + b.width;
+    }
+    expect(edge).toBeLessThanOrEqual((outer?.x ?? 0) + (outer?.width ?? 0));
+  };
+  const word = row.getByText('Search', { exact: true });
+  const model = row.getByText(/^Sonnet/);
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await fits();
+    // Icon only, still named for a screen reader.
+    await expect(row.getByRole('button', { name: 'Search' })).toBeVisible();
+    await expect(row.getByRole('button', { name: 'Plan' })).toBeVisible();
+    await expect(row.getByRole('button', { name: /Sonnet/ })).toBeVisible();
+    // A phone has room for the model's name.
+    if (width === 390) expect((await model.boundingBox())?.width).toBeGreaterThan(40);
+    expect((await word.boundingBox())?.width).toBeLessThanOrEqual(1);
+  }
+  // With a chat going the row also has the share of the context used.
+  await send(page, 'Hello there');
+  await expect(convo(page).getByText(/how can i help/i)).toBeVisible();
+  await expect(row.getByText(/%$/)).toBeAttached();
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await fits();
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await fits();
+  expect((await word.boundingBox())?.width).toBeGreaterThan(20);
+});
