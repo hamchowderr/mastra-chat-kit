@@ -441,6 +441,7 @@ const TOOL_VIEW_FILES = [
 // 5) chat: the headline block — the canonical full shell (sidebar │ chat │ workbench).
 const CHAT_FILES = [
   'components/chat/chat-switcher.tsx',
+  'components/chat/chat-frame.tsx',
   'components/chat/agent-controller-chat.tsx',
   'components/chat/talk-to.tsx',
   'components/chat/new-group.tsx',

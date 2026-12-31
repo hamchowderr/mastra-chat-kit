@@ -1,13 +1,13 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { PageName } from '@/components/app/app-frame';
 import { AgentSheet } from '@/components/knowledge/agent-card';
 import { AgentList } from '@/components/knowledge/agent-list';
 import { EveryoneMap } from '@/components/knowledge/everyone-map';
 import { LookButtons, ViewSwitch } from '@/components/knowledge/look-buttons';
 import {
   FilterButton,
-  MapHeader,
   PauseButton,
   SearchBox,
   SearchResults,
@@ -53,8 +53,8 @@ const NO_TOPICS: MapTopic[] = [];
 const NO_READERS: MapReader[] = [];
 const NO_PAGES: MapPage[] = [];
 
-/** Too narrow for a page's card beside the map. */
-const NARROW = '(max-width: 1239px)';
+/** Too narrow or too low for a card beside the map, and for as many marks as it can have. */
+const TIGHT_WINDOW = '(max-width: 1359px), (max-height: 779px)';
 
 function useMatches(media: string): boolean {
   const [matches, setMatches] = useState(false);
@@ -80,10 +80,9 @@ export function KnowledgeMap({ className }: { className?: string }) {
   const [paused, setPaused] = useState(false);
   const [table, setTable] = useState(false);
   const small = useIsMobile();
-  const wide = !useMatches(NARROW);
-  const medium = useMatches(`${NARROW}, (max-height: 719px)`);
+  const wide = !useMatches(TIGHT_WINDOW);
   const tight = useMatches('(max-width: 1599px)') && picked !== undefined;
-  const most = LIMITS[small ? 'small' : medium ? 'medium' : tight ? 'beside' : 'large'];
+  const most = LIMITS[small ? 'small' : !wide ? 'medium' : tight ? 'beside' : 'large'];
   const [filters, setFilters] = useState<PageFilters>({ writtenBy: 'all' });
 
   const groupPages = groupId === undefined ? undefined : groupQuery(groupId, most.agents);
@@ -273,15 +272,17 @@ export function KnowledgeMap({ className }: { className?: string }) {
     <AgentLooks.Provider value={looks}>
       <div
         className={cn(
-          'flex min-h-dvh w-full flex-col lg:grid lg:h-dvh lg:min-h-[600px] lg:grid-rows-[minmax(0,1fr)]',
+          'flex min-h-full w-full flex-col lg:grid lg:h-full lg:min-h-[560px] lg:grid-rows-[auto_minmax(0,1fr)]',
           (selected || listOpen || agentOpen) && wide
-            ? 'lg:grid-cols-[272px_minmax(0,1fr)_400px]'
-            : 'lg:grid-cols-[272px_minmax(0,1fr)]',
+            ? 'lg:grid-cols-[minmax(0,1fr)_380px]'
+            : 'lg:grid-cols-[minmax(0,1fr)]',
           className,
         )}
       >
-        <div className="flex min-h-0 min-w-0 flex-col gap-1.5 pt-3 lg:gap-3 lg:border-r lg:pt-4 lg:pb-3">
-          <MapHeader />
+        <div className="flex min-h-0 min-w-0 flex-col gap-2 pt-3 lg:col-span-full lg:flex-row lg:items-center lg:gap-3 lg:border-b lg:py-2.5">
+          <header className="flex shrink-0 items-center px-4 max-md:h-9 md:group-data-[list=shown]/frame:absolute lg:pr-0">
+            <PageName>Knowledge</PageName>
+          </header>
           {Boolean(totals?.pages) && (
             <AgentList
               agents={agents}

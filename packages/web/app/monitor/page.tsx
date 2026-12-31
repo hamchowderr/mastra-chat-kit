@@ -1,11 +1,14 @@
-import { AgentMonitor } from '@/components/monitor/agent-monitor';
+import { AgentsPage } from '@/components/app/agents-page';
+import { AppFrame } from '@/components/app/app-frame';
 
 export const metadata = { title: 'Agents' };
 
 export default function MonitorPage() {
   return (
     <main className="flex flex-1 flex-col">
-      <AgentMonitor />
+      <AppFrame current="agents">
+        <AgentsPage />
+      </AppFrame>
     </main>
   );
 }

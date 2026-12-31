@@ -84,6 +84,7 @@ export function AgentControllerSidebar({
   fill = false,
   agentsHref,
   knowledgeHref,
+  current,
 }: {
   activeThreadId: string | null;
   onSelect: (id: string) => void;
@@ -97,6 +98,8 @@ export function AgentControllerSidebar({
   agentsHref?: string;
   /** The knowledge map's page; without it there is no link. */
   knowledgeHref?: string | undefined;
+  /** The page that is open, when it isn't a chat. */
+  current?: 'agents' | 'knowledge';
 }) {
   const [showArchived, setShowArchived] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<ThreadItem | null>(null);
@@ -253,9 +256,21 @@ export function AgentControllerSidebar({
           {specialists.length >= 2 ? (
             <NavRow icon={UsersIcon} label="New group" onClick={() => setGroupOpen(true)} />
           ) : null}
-          {agentsHref ? <NavRow icon={ActivityIcon} label="Agents" href={agentsHref} /> : null}
+          {agentsHref ? (
+            <NavRow
+              icon={ActivityIcon}
+              label="Agents"
+              href={agentsHref}
+              current={current === 'agents'}
+            />
+          ) : null}
           {knowledgeHref ? (
-            <NavRow icon={BookOpenIcon} label="Knowledge" href={knowledgeHref} />
+            <NavRow
+              icon={BookOpenIcon}
+              label="Knowledge"
+              href={knowledgeHref}
+              current={current === 'knowledge'}
+            />
           ) : null}
         </nav>
 
@@ -381,11 +396,13 @@ function NavRow({
   label,
   onClick,
   href,
+  current = false,
 }: {
   icon: React.ComponentType<{ className?: string }>;
   label: string;
   onClick?: () => void;
   href?: string;
+  current?: boolean;
 }) {
   const className =
     'flex h-9 w-full items-center gap-3 rounded-lg px-2.5 text-left text-sm text-sidebar-foreground transition-[scale,background-color] hover:bg-sidebar-accent active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-ring max-md:h-11';
@@ -396,7 +413,11 @@ function NavRow({
     </>
   );
   return href ? (
-    <a href={href} className={className}>
+    <a
+      href={href}
+      aria-current={current ? 'page' : undefined}
+      className={cn(className, current && 'bg-sidebar-accent font-medium')}
+    >
       {body}
     </a>
   ) : (

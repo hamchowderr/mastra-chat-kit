@@ -2,6 +2,9 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import { covered } from './covered';
 
+// A card opens beside the map from this size on; in a smaller window it lies over it.
+test.use({ viewport: { width: 1440, height: 800 } });
+
 /**
  * The knowledge map (/knowledge), end-to-end on AIMock: the chat opens a page while the map
  * is on screen, and the dotted line reaches it without a reload. The pages are the sample
@@ -68,21 +71,37 @@ test('the sidebar links to the map, which has no axe violations and fits a phone
     await page.emulateMedia({ colorScheme });
     await expectNoViolations(page);
   }
-  // The chat and the monitor are one click away, on a phone too.
-  for (const [name, url] of [
-    ['Chat', /\/$/],
-    ['Monitor', /\/monitor$/],
+  // The same side list as the chat, with the open page marked, on both pages.
+  for (const [name, path] of [
+    ['Knowledge', '/knowledge'],
+    ['Agents', '/monitor'],
   ] as const) {
-    await page.goto('/knowledge');
-    await page.getByRole('link', { name, exact: true }).click();
-    await expect(page).toHaveURL(url);
+    await page.setViewportSize({ width: 1440, height: 800 });
+    await page.goto(path);
+    await expect(page.locator('a[aria-current="page"]')).toHaveText(name);
+    const heading = page.getByRole('heading', { name, exact: true, level: 1 });
+    const width = async () => (await heading.boundingBox())?.width ?? 0;
+    expect(await width()).toBeLessThanOrEqual(1);
+    await page.getByRole('button', { name: 'Hide conversations' }).click();
+    await expect.poll(width).toBeGreaterThan(40);
+    await page.getByRole('button', { name: 'Show conversations' }).click();
+    await expect.poll(width).toBeLessThanOrEqual(1);
+
+    // On a phone the list opens from the same button.
+    await page.setViewportSize({ width: 320, height: 640 });
+    await expect.poll(width).toBeGreaterThan(40);
+    await page.getByRole('button', { name: 'Show conversations' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'New chat' }).click();
+    await expect(page).toHaveURL(/\/$/);
   }
-  await page.setViewportSize({ width: 320, height: 640 });
   await page.goto('/knowledge');
-  await expect(page.getByRole('link', { name: 'Chat', exact: true })).toBeInViewport();
-  await expect(page.getByRole('link', { name: 'Monitor', exact: true })).toBeInViewport();
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  await expect(page.getByRole('button', { name: /^Chat on the map/ })).toBeVisible();
+  const overflow = await page.evaluate(() =>
+    Math.max(
+      ...[document.documentElement, ...document.querySelectorAll('#panel')].map(
+        (el) => el.scrollWidth - el.clientWidth,
+      ),
+    ),
   );
   expect(overflow).toBeLessThanOrEqual(0);
 });
@@ -100,7 +119,7 @@ for (const viewport of [
     // Marks and names glide to their places.
     await expect.poll(() => covered(page)).toEqual([]);
     await page.getByRole('button', { name: /^Tool approvals\./ }).click();
-    await expect(page.getByRole('complementary')).toBeVisible();
+    await expect(page.getByRole('complementary', { name: /^Page: / })).toBeVisible();
     await page.mouse.move(0, 0);
     await expect.poll(() => covered(page)).toEqual([]);
   });

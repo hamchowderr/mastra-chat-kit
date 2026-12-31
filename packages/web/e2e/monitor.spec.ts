@@ -27,7 +27,7 @@ async function startWeatherTurn(page: Page) {
 
 /** The first card on the monitor, which is always the one waiting on the person. */
 function firstCard(monitor: Page) {
-  return monitor.getByRole('listitem').first();
+  return monitor.locator('li[data-thread-id]').first();
 }
 
 test('approve from the monitor: the agent waits, is approved there, and finishes', async ({
@@ -114,8 +114,11 @@ test('keyboard and screen reader: hear the wait, reach Approve by Tab, approve w
     .analyze();
   expect(results.violations).toEqual([]);
 
-  // Keyboard only: Tab from the top of the page until Approve has focus, then Enter.
+  // Keyboard only: past the side list, then Tab until Approve has focus, then Enter.
   await monitor.locator('body').focus();
+  await monitor.keyboard.press('Tab');
+  await expect(monitor.getByRole('link', { name: 'Skip the side list' })).toBeFocused();
+  await monitor.keyboard.press('Enter');
   let reached = '';
   for (let i = 0; i < 15 && !reached.startsWith('Approve, '); i += 1) {
     await monitor.keyboard.press('Tab');
@@ -146,8 +149,12 @@ test('the monitor has no axe violations, works on a phone and at 400% zoom', asy
 
   // 400% zoom of a 1280px window is a 320px-wide layout: nothing scrolls sideways.
   await page.setViewportSize({ width: 320, height: 640 });
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  const overflow = await page.evaluate(() =>
+    Math.max(
+      ...[document.documentElement, ...document.querySelectorAll('#panel')].map(
+        (el) => el.scrollWidth - el.clientWidth,
+      ),
+    ),
   );
   expect(overflow).toBeLessThanOrEqual(0);
   // Every button is at least 24 by 24 pixels.
@@ -173,7 +180,7 @@ test("a long title gives way to the agent's name", async ({ page }) => {
 
   await page.goto('/monitor');
   const card = page
-    .getByRole('listitem')
+    .locator('li[data-thread-id]')
     .filter({ hasText: title.slice(0, 40) })
     .first();
   await expect(card).toBeVisible();
