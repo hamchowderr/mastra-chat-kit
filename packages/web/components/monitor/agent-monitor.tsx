@@ -185,8 +185,9 @@ function AgentCard({
         still={still}
       />
       <div className="min-w-0 flex-1">
-        <p className="flex min-w-0 items-baseline gap-2">
-          <span className="truncate font-medium">{card.agentName}</span>
+        {/* The name always shows in full: the title gives way, on its own line on a phone. */}
+        <p className="flex min-w-0 flex-wrap items-baseline gap-x-2 sm:flex-nowrap">
+          <span className="break-words font-medium sm:shrink-0">{card.agentName}</span>
           {unread && (
             <span className="flex shrink-0 items-center gap-1 font-medium text-blue-700 text-xs dark:text-blue-400">
               <span aria-hidden className="size-2 rounded-full bg-current" />
@@ -196,7 +197,9 @@ function AgentCard({
           <span className="shrink-0 rounded border px-1.5 py-0.5 text-xs text-zinc-700 dark:text-zinc-300">
             {role}
           </span>
-          <span className="min-w-0 truncate text-muted-foreground text-sm">{card.title}</span>
+          <span className="w-full min-w-0 truncate text-muted-foreground text-sm sm:w-auto">
+            {card.title}
+          </span>
         </p>
         <p className="text-sm">
           <span className="font-medium">{STATUS_LABEL[card.status]}</span>

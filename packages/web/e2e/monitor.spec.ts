@@ -159,3 +159,37 @@ test('the monitor has no axe violations, works on a phone and at 400% zoom', asy
     }
   }
 });
+
+test("a long title gives way to the agent's name", async ({ page }) => {
+  const title = 'Name the spring newsletter for every customer in the northwest region';
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New group' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Reviewer', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Writer', exact: true }).click();
+  await dialog.getByRole('textbox').fill(title);
+  await dialog.getByRole('button', { name: 'Start group' }).click();
+  await expect(dialog).toBeHidden();
+
+  await page.goto('/monitor');
+  const card = page
+    .getByRole('listitem')
+    .filter({ hasText: title.slice(0, 40) })
+    .first();
+  await expect(card).toBeVisible();
+  const cut = (el: Element) => el.scrollWidth > el.clientWidth;
+  for (const width of [1280, 700, 390, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    const name = card.getByText(/^(Reviewer|Writer)$/).first();
+    await expect(name).toBeVisible();
+    expect(await name.evaluate(cut)).toBe(false);
+    const shown = card.getByText(title.slice(0, 40)).first();
+    // The title keeps its line, shortened where it doesn't fit.
+    expect((await shown.boundingBox())?.width).toBeGreaterThan(100);
+    if (width <= 390) expect(await shown.evaluate(cut)).toBe(true);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+  }
+});
