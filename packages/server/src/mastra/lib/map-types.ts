@@ -106,6 +106,16 @@ export type MapPageList = {
   looks: Record<MapLook, number>;
 };
 
+/** What a search of the map found. */
+export type MapFound = {
+  /** The pages with every word in their name, text or notes: by name first, then most read. */
+  matches: { id: string; name: string }[];
+  /** Pages without the words that are near in meaning, the nearest first. */
+  related: { id: string; name: string }[];
+  /** There are too many pages with the words to look through all. */
+  more?: true;
+};
+
 /** What changed. */
 export type KnowledgeMapUpdate = {
   /** New and changed pages, whole. */
