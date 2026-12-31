@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { createChatAgentController } from '../../src/mastra/lib/agent-controller';
-import { createDefaultMemory, getSharedStore } from '../../src/mastra/lib/memory';
+import { createDefaultMemory } from '../../src/mastra/lib/memory';
+import { getSharedStore } from '../../src/mastra/lib/storage';
 
 /**
  * Memory reaches ACROSS threads for one resource (the kit's two resource-scoped

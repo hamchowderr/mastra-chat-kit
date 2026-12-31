@@ -29,28 +29,9 @@
  */
 
 import { fastembed } from '@mastra/fastembed';
-import { LibSQLStore, LibSQLVector } from '@mastra/libsql';
 import { Memory } from '@mastra/memory';
 import { env } from '../../lib/env';
-
-// ONE shared libSQL store instance for the whole server — the Mastra instance,
-// every agent's Memory, AND the AgentController all use THIS so
-// threads/messages land in a single DB. Passing it explicitly (rather than
-// letting Memory fall back to its own relative `file:mastra.db`) is what keeps
-// the agent's writes and the controller's `session.thread.list()` reads in the same
-// file — otherwise they split (the agent writes to src/mastra/public/mastra.db
-// under `mastra dev` while the controller reads the absolutized ./mastra.db).
-let sharedStore: LibSQLStore | null = null;
-export function getSharedStore(): LibSQLStore {
-  if (!sharedStore) {
-    sharedStore = new LibSQLStore({
-      id: 'mastra-storage',
-      url: env.TURSO_DATABASE_URL,
-      ...(env.TURSO_AUTH_TOKEN ? { authToken: env.TURSO_AUTH_TOKEN } : {}),
-    });
-  }
-  return sharedStore;
-}
+import { getSharedStore, getSharedVector } from './storage';
 
 /** Default working-memory scratchpad. Short, focused labels per Mastra's guidance. */
 export const DEFAULT_WORKING_MEMORY_TEMPLATE = `# User Profile
@@ -68,21 +49,8 @@ export const DEFAULT_WORKING_MEMORY_TEMPLATE = `# User Profile
 - Open items:
 `;
 
-// One shared libSQL vector index across all agents (same DB as the main store).
-let sharedVector: LibSQLVector | null = null;
-export function getSharedVector(): LibSQLVector {
-  if (!sharedVector) {
-    sharedVector = new LibSQLVector({
-      id: 'mastra-vector',
-      url: env.TURSO_DATABASE_URL,
-      ...(env.TURSO_AUTH_TOKEN ? { authToken: env.TURSO_AUTH_TOKEN } : {}),
-    });
-  }
-  return sharedVector;
-}
-
 /**
- * The PgVector index name Mastra uses for message embeddings with the fastembed
+ * The vector index name Mastra uses for message embeddings with the fastembed
  * `bge-small` model (384 dims). The chat-search route queries this directly.
  */
 export const MESSAGE_VECTOR_INDEX = 'memory_messages_384';

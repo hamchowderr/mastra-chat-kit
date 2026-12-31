@@ -146,7 +146,8 @@ packages/server/
 │       ├── lib/
 │       │   ├── agent-controller.ts # AgentController + Session — the engine
 │       │   ├── workspace.ts        # Filesystem + shell sandbox + browser
-│       │   ├── memory.ts           # Shared Memory: LibSQLVector + fastembed recall
+│       │   ├── storage.ts          # The one database: libSQL, or Postgres with DATABASE_URL
+│       │   ├── memory.ts           # Shared Memory: vector + fastembed recall
 │       │   ├── dolt.ts             # Optional versioned data, Git-style (mysql2)
 │       │   ├── firecrawl.ts        # Optional web search: Firecrawl's MCP server (search + scrape)
 │       │   ├── aimock.ts           # Routes LLM calls to AIMock when USE_AIMOCK=true
@@ -161,7 +162,6 @@ packages/server/
 ├── scripts/firecrawl-mock.ts       # Firecrawl's MCP server, mocked (tests + local runs)
 ├── scripts/capture-firecrawl-tools.ts # Refreshes fixtures/firecrawl-mcp-tools.json
 ├── prompts/                        # Parameterized prompts for AI coding agents
-├── supabase/config.toml            # Only for the optional Postgres path — see docs/postgres.md
 ├── Dockerfile                      # Multi-stage; build context is the REPO ROOT
 ├── docker-compose.yml              # Production compose (+ .override / compose.dev.yml)
 ├── aimock.json                     # AIMock server config (pnpm dev:mock)
@@ -215,7 +215,7 @@ curl http://localhost:4111/health
 ```
 
 The compose stack keeps the libSQL DB on the `libsqldata` volume, so no host
-database is involved. Prefer Postgres for storage instead? See `docs/postgres.md`.
+database is involved. Prefer Postgres? Set `DATABASE_URL`; see `docs/postgres.md`.
 
 ---
 
@@ -253,6 +253,7 @@ See `.env.example` for the full list with comments. Minimum required:
 
 - `APP_SECRET` — min 32 chars, generate with `openssl rand -hex 32`
 - `TURSO_DATABASE_URL` — storage; defaults to `file:./mastra.db` for local dev (set a `libsql://` URL + `TURSO_AUTH_TOKEN` for Turso in prod)
+- `DATABASE_URL` — Postgres instead of libSQL, when set (`docs/postgres.md`)
 - At least one of: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`
 
 Optional switches turn parts of the agent off — `WORKSPACE_SANDBOX`, `WORKSPACE_BROWSER`, `BROWSER_PROVIDER` (which browser), `SUBAGENT_CODE` / `_RESEARCH` / `_WRITER` /

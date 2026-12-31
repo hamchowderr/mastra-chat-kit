@@ -792,6 +792,8 @@ export function createWorkThreads(config: WorkThreadsConfig) {
    * opened them. Threads the process has already opened are left alone.
    */
   async function recover(): Promise<void> {
+    // The first read of a start, so on an empty database it makes the tables.
+    await config.storage.init();
     const store = await memory();
     const { threads } = await store.listThreads({ perPage: false });
     for (const thread of threads) {

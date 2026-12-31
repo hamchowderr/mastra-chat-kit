@@ -147,18 +147,17 @@ Tools used only by one agent live inline in that agent's file. Shared tools go i
 
 ## Storage
 
-The Mastra instance runs on **libSQL/Turso**. A `LibSQLStore` serves the
-default/editor/memory domains, and `LibSQLVector` (see `src/mastra/lib/memory.ts`)
-backs semantic recall (native vector search, no pgvector). Observability alone uses
-DuckDB (OLAP) via a `MastraCompositeStore` — Studio's Metrics/Logs need it.
+`src/mastra/lib/storage.ts` is the only file that opens a database: **libSQL/Turso** by
+default (`TURSO_DATABASE_URL`: `file:./mastra.db` for local dev, a `libsql://` Turso URL
+with `TURSO_AUTH_TOKEN` in prod), **Postgres** when `DATABASE_URL` is set
+(`docs/postgres.md`). Take `getSharedStore()`, `getSharedVector()` or
+`getSharedDatabase()` from there; never construct a store elsewhere. Observability alone
+uses DuckDB (OLAP) via a `MastraCompositeStore` — Studio's Metrics/Logs need it.
 
-```typescript
-new LibSQLStore({ id: 'mastra-storage', url: env.TURSO_DATABASE_URL })
-```
-
-`url` is `file:./mastra.db` for local dev (no server, no Docker) and a `libsql://`
-Turso URL (with `TURSO_AUTH_TOKEN`) in prod. Both `LibSQLStore` and `LibSQLVector`
-require an explicit `id`. To switch the kit to Postgres, see `docs/postgres.md`.
+The kit's own tables (`page-opens.ts`, `copied-files.ts`) go through `lib/database.ts`,
+one statement for both databases. Keep a new table in Mastra's schema (`table()`), use
+`BIGINT` for times, and test it with `tests/helpers/database.ts`, which CI runs on libSQL
+and on Postgres.
 
 ---
 
@@ -188,7 +187,7 @@ The `MastraEditor` instance gives non-developers a way to iterate on agent promp
 - **Never read `process.env` directly** — use `env` from `src/lib/env.ts`
 - **Never construct an AI SDK client before `configureAIMock()`** — AIMock will be bypassed silently
 - **Never set `ANTHROPIC_BASE_URL = AIMOCK_URL` bare** — `@ai-sdk/anthropic` appends `/messages`, so set it to `${AIMOCK_URL}/v1` to land at `/v1/messages` (where AIMock actually listens)
-- **Never treat a `file:` libSQL DB as multi-writer** — a local `file:./mastra.db` is single-process; for prod / multi-process use a `libsql://` Turso URL (with `TURSO_AUTH_TOKEN`), or switch to Postgres (`docs/postgres.md`).
+- **Never treat a `file:` libSQL DB as multi-writer** — a local `file:./mastra.db` is single-process; for prod / multi-process use a `libsql://` Turso URL (with `TURSO_AUTH_TOKEN`), or set `DATABASE_URL` for Postgres (`docs/postgres.md`).
 - **Never add a new env var without updating `.env.example`** — new devs won't know it exists
 - **Never skip the Zod schema for a new env var** — process will start with undefined values silently
 - **Never import from `src/mastra/` in `src/lib/`** — creates circular dependency risk
@@ -203,7 +202,7 @@ Stop and confirm with the user before making these changes:
 
 - Changing the boot order in `src/mastra/index.ts`
 - Downgrading a Mastra package version
-- Switching the storage backend (libSQL ⇄ Postgres — see `docs/postgres.md`)
+- Changing which database is the default (libSQL)
 
 ---
 

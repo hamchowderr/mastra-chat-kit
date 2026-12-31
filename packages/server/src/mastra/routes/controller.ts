@@ -7,7 +7,7 @@
 // ──────────────────────────────────────────────────────────────────────────
 
 import { registerApiRoute } from '@mastra/core/server';
-import { SPEAKERS_KEY } from '../lib/group-threads';
+import { speakersOf } from '../lib/group-threads';
 import { toScheduleView } from '../lib/schedule-view';
 import { workThreadOf } from '../lib/work-thread-info';
 import { resourceIdOf } from './resource';
@@ -82,10 +82,8 @@ export const createControllerRoutes = (deps: ChatServerDeps, { agentSeats } = de
         const agent = deps.threadAgents?.find((a) => a.id === m.id);
         return agent ? [{ id: m.id, name: m.name, modeId: agent.modeId }] : [];
       });
-      const speakers = (stored?.metadata as Record<string, unknown> | undefined)?.[SPEAKERS_KEY];
-      const group = members.length
-        ? { members, ...(speakers && typeof speakers === 'object' ? { speakers } : {}) }
-        : {};
+      const speakers = Object.fromEntries(speakersOf(stored?.metadata));
+      const group = members.length ? { members, speakers } : {};
       // `work` tells the browser which Session to drive: `me::work:<threadId>` or `me`.
       if (!target.work) return c.json({ work: false, running: false, events: [], ...modeId });
       const state = target.session.displayState.get();

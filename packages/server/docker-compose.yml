@@ -4,8 +4,8 @@
 # Deploys as a single Coolify "Docker Compose" resource (only `mastra` gets a
 # public domain; dolt stays private on the internal network).
 #
-# Prefer Postgres + pgvector for storage instead? That's a code-level swap plus
-# a compose service — see docs/postgres.md.
+# Prefer Postgres for storage instead? Set DATABASE_URL in .env; docs/postgres.md
+# also has a Postgres service to add here.
 #
 # Secrets come from .env / Coolify env (never commit them):
 #   APP_SECRET, DOLT_PASSWORD, and an LLM key

@@ -1,26 +1,20 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
 import { createClient } from '@libsql/client';
-import { LibSQLStore } from '@mastra/libsql';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { libsqlDatabase } from '../../src/mastra/lib/database';
 import { createChatKnowledge } from '../../src/mastra/lib/knowledge';
 import { addTestData, removeTestData } from '../../src/mastra/lib/knowledge-test-data';
 import { createPageOpens, followPageChanges, openedPageId } from '../../src/mastra/lib/page-opens';
+import { createTestDatabase, type TestDatabase } from '../helpers/database';
 
-/** Saved page opens, over a libSQL file per case, beside real Knowledge pages. */
+/** Saved page opens, over a database per case, beside real Knowledge pages. */
 
-let dir: string;
-let url: string;
+let db: TestDatabase;
 beforeEach(async () => {
-  dir = await mkdtemp(path.join(tmpdir(), 'chat-kit-opens-'));
-  url = `file:${dir}/k.db`;
+  db = await createTestDatabase();
 });
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
-});
+afterEach(() => db.remove());
 
-const store = () => createPageOpens(createClient({ url }));
+const store = () => createPageOpens(db.tables());
 const open = (pageId: string, at = 1) => ({
   pageId,
   agentId: 'chat',
@@ -39,8 +33,10 @@ describe('page opens store', () => {
     expect(await second.list('a')).toEqual([open('a', 1)]);
   });
 
+  // Only a libSQL file has one lock for all writers, so this case always uses one.
   it('saves once another connection lets go of the write lock, without blocking it', async () => {
-    const opens = store();
+    const url = `file:${db.dir}/lock.db`;
+    const opens = createPageOpens(libsqlDatabase(createClient({ url })));
     await opens.record(open('a', 1));
     const lock = await createClient({ url }).transaction('write');
     const saving = opens.record(open('b', 2));
@@ -65,7 +61,7 @@ describe('page opens store', () => {
 
   it('removes a deleted page’s opens and moves a merged page’s', async () => {
     const knowledge = createChatKnowledge({
-      storage: new LibSQLStore({ id: path.basename(dir), url }),
+      storage: db.store(),
     });
     const opens = store();
     const onError = vi.fn();
@@ -90,7 +86,7 @@ describe('page opens store', () => {
 
   it('removes the opens of pages deleted with their scope', async () => {
     const knowledge = createChatKnowledge({
-      storage: new LibSQLStore({ id: path.basename(dir), url }),
+      storage: db.store(),
     });
     const opens = store();
     followPageChanges(knowledge, opens);

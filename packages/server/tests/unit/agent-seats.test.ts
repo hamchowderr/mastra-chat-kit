@@ -1,25 +1,20 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { LibSQLStore } from '@mastra/libsql';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAgentSeats, seatAgents } from '../../src/mastra/lib/agent-seats';
 import { createControllerRoutes } from '../../src/mastra/routes/controller';
+import { createTestDatabase, type TestDatabase } from '../helpers/database';
 import { ctx, deps, find } from '../helpers/route-harness';
 
-/** Saved agent seats (bead mastra-chat-kit-m7r.11), over a libSQL file per case. */
+/** Saved agent seats (bead mastra-chat-kit-m7r.11), over a database per case. */
 
-let dir: string;
+let db: TestDatabase;
 beforeEach(async () => {
-  dir = await mkdtemp(path.join(tmpdir(), 'chat-kit-seats-'));
+  db = await createTestDatabase();
 });
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
-});
+afterEach(() => db.remove());
 
 /** A new store each time, as after a restart. */
 const memory = async () => {
-  const storage = new LibSQLStore({ id: 'seats', url: `file:${dir}/s.db` });
+  const storage = db.store();
   await storage.init();
   const store = await storage.getStore('memory');
   if (!store) throw new Error('no memory store');

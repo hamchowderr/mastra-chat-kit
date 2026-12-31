@@ -44,9 +44,18 @@ const envSchema = z
     LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
     APP_SECRET: z.string().min(32, 'APP_SECRET must be at least 32 chars'),
 
-    // Storage + vectors run on libSQL/Turso. Local dev uses a file: DB (no
-    // server, no Docker); prod points at a libsql:// Turso URL with an auth
-    // token. To switch the whole kit back to Postgres, see docs/postgres.md.
+    // Everything the kit saves goes to Postgres when this is set (Supabase, Neon, RDS, your
+    // own), and to libSQL when it isn't. See docs/postgres.md. Empty counts as not set.
+    DATABASE_URL: z
+      .union([
+        z.literal(''),
+        z.string().regex(/^postgres(ql)?:\/\//, 'Must start with postgres:// or postgresql://'),
+      ])
+      .optional()
+      .transform((url) => url || undefined),
+
+    // libSQL. Local dev uses a file: DB (no server, no Docker); prod points at a libsql://
+    // Turso URL with an auth token.
     TURSO_DATABASE_URL: z.string().default('file:./mastra.db').transform(absoluteFileUrl),
     TURSO_AUTH_TOKEN: z.string().optional(),
 

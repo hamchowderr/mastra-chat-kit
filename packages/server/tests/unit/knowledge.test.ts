@@ -1,9 +1,6 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createClient } from '@libsql/client';
-import { LibSQLStore } from '@mastra/libsql';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { packageRelative } from '../../src/lib/env';
 import { createCopiedFiles } from '../../src/mastra/lib/copied-files';
@@ -15,29 +12,24 @@ import {
   splitFrontmatter,
   toPage,
 } from '../../src/mastra/lib/knowledge';
+import { createTestDatabase, type TestDatabase } from '../helpers/database';
 
 /**
  * The env-free Knowledge pieces (lib/knowledge.ts): documents → pages, the folder
  * source, and copying a source's documents into a scope once. Each case gets its own
- * libSQL file, so no state leaks between them or into the shared test database.
+ * database, so no state leaks between them or into the shared test database.
  */
 
 const SAMPLES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../knowledge');
 const SCOPE = 'org:test';
 
+let db: TestDatabase;
 let dir: string;
 beforeEach(async () => {
-  dir = await mkdtemp(path.join(tmpdir(), 'chat-kit-knowledge-'));
+  db = await createTestDatabase();
+  dir = db.dir;
 });
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
-});
-
-function knowledgeIn(file: string) {
-  return createChatKnowledge({
-    storage: new LibSQLStore({ id: `k-${path.basename(file)}`, url: `file:${file}` }),
-  });
-}
+afterEach(() => db.remove());
 
 async function pageNames(knowledge: ReturnType<typeof createChatKnowledge>): Promise<string[]> {
   const storage = await knowledge.getStorage();
@@ -111,17 +103,12 @@ describe('copyNotes', () => {
     await mkdir(path.join(root, 'guides'), { recursive: true });
     await writeFile(path.join(root, 'guides/a.md'), '# A\nretainer');
     await writeFile(path.join(root, 'b.md'), '# B');
-    knowledge = knowledgeIn(path.join(dir, 'k.db'));
+    knowledge = createChatKnowledge({ storage: db.store() });
   });
 
   /** A server start: what was copied is read from the database, not from memory. */
   const start = () =>
-    copyNotes(
-      knowledge,
-      SCOPE,
-      folderSource(root),
-      createCopiedFiles(createClient({ url: `file:${path.join(dir, 'k.db')}` })),
-    );
+    copyNotes(knowledge, SCOPE, folderSource(root), createCopiedFiles(db.tables()));
   const bodyOf = async (at: string) => {
     const storage = await knowledge.getStorage();
     const [scope] = await storage.getScopesByAddress([SCOPE]);

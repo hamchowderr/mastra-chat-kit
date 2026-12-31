@@ -1,7 +1,7 @@
 import type { AgentController } from '@mastra/core/agent-controller';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createChatAgentController } from '../../src/mastra/lib/agent-controller';
-import { getSharedStore } from '../../src/mastra/lib/memory';
+import { getSharedStore } from '../../src/mastra/lib/storage';
 import { WORK_THREAD_KEY } from '../../src/mastra/lib/work-thread-info';
 import { createThreadRoutes } from '../../src/mastra/routes/threads';
 import { ctx, deps, find } from '../helpers/route-harness';

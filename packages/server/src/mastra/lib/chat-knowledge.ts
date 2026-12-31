@@ -10,7 +10,6 @@
  * one user asks the agent to keep for themselves goes in their resource scope.
  */
 
-import { createClient } from '@libsql/client';
 import { fastembed } from '@mastra/fastembed';
 import { env } from '../../lib/env';
 import { createCopiedFiles } from './copied-files';
@@ -18,8 +17,8 @@ import { copyNotes, createChatKnowledge, folderSource } from './knowledge';
 import { createKnowledgeEdits } from './knowledge-edits';
 import { createKnowledgeMap } from './knowledge-map';
 import { addTestData, removeTestData, TEST_DATA_SCOPE, testOpens } from './knowledge-test-data';
-import { getSharedStore, getSharedVector } from './memory';
 import { createPageOpens, followPageChanges } from './page-opens';
+import { getSharedDatabase, getSharedStore, getSharedVector } from './storage';
 
 /** The org scope every chat run holds, where the shared pages live. */
 export const KNOWLEDGE_SCOPE = 'org:chat-kit';
@@ -30,14 +29,8 @@ export const chatKnowledge = createChatKnowledge({
   embedder: fastembed,
 });
 
-/** For the kit's own tables, in the same database as the pages: Mastra's store keeps its client private. */
-const client = createClient({
-  url: env.TURSO_DATABASE_URL,
-  ...(env.TURSO_AUTH_TOKEN ? { authToken: env.TURSO_AUTH_TOKEN } : {}),
-});
-
 /** Which agent opened which page (lib/page-opens.ts). */
-export const chatPageOpens = createPageOpens(client);
+export const chatPageOpens = createPageOpens(getSharedDatabase());
 followPageChanges(chatKnowledge, chatPageOpens);
 
 /** What the knowledge map shows (lib/knowledge-map.ts). */
@@ -70,7 +63,7 @@ export function copyChatKnowledge() {
     chatKnowledge,
     KNOWLEDGE_SCOPE,
     folderSource(env.KNOWLEDGE_DIR),
-    createCopiedFiles(client),
+    createCopiedFiles(getSharedDatabase()),
   );
 }
 

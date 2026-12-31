@@ -1,5 +1,4 @@
-import type { Client } from '@libsql/client';
-import { whenFree } from './when-free';
+import type { Database } from './database';
 
 /**
  * Which source files were copied into Knowledge (bead mastra-chat-kit-m7r.7). A file is copied
@@ -12,30 +11,24 @@ export interface CopiedFiles {
   add(sourceId: string, path: string): Promise<void>;
 }
 
-const CREATE = `CREATE TABLE IF NOT EXISTS chat_kit_copied_files (
-  source_id TEXT NOT NULL,
-  path TEXT NOT NULL,
-  copied_at INTEGER NOT NULL,
-  PRIMARY KEY (source_id, path)
-)`;
-
 /** Kept in a table of the kit's own, made on first use. */
-export function createCopiedFiles(client: Client): CopiedFiles {
+export function createCopiedFiles(db: Database): CopiedFiles {
+  const table = db.table('chat_kit_copied_files');
   return {
     async list(sourceId) {
-      await whenFree(() => client.execute(CREATE));
-      const { rows } = await client.execute({
-        sql: 'SELECT path FROM chat_kit_copied_files WHERE source_id = ?',
-        args: [sourceId],
-      });
+      await db.run(`CREATE TABLE IF NOT EXISTS ${table} (
+        source_id TEXT NOT NULL,
+        path TEXT NOT NULL,
+        copied_at BIGINT NOT NULL,
+        PRIMARY KEY (source_id, path)
+      )`);
+      const rows = await db.run(`SELECT path FROM ${table} WHERE source_id = ?`, [sourceId]);
       return new Set(rows.map((r) => String(r.path)));
     },
     async add(sourceId, path) {
-      await whenFree(() =>
-        client.execute({
-          sql: 'INSERT OR IGNORE INTO chat_kit_copied_files (source_id, path, copied_at) VALUES (?, ?, ?)',
-          args: [sourceId, path, Date.now()],
-        }),
+      await db.run(
+        `INSERT INTO ${table} (source_id, path, copied_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`,
+        [sourceId, path, Date.now()],
       );
     },
   };

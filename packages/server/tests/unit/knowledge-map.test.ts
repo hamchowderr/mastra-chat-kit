@@ -1,8 +1,3 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { createClient } from '@libsql/client';
-import { LibSQLStore } from '@mastra/libsql';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createChatKnowledge } from '../../src/mastra/lib/knowledge';
 import { createKnowledgeEdits } from '../../src/mastra/lib/knowledge-edits';
@@ -16,10 +11,11 @@ import {
 import { addTestData, TEST_DATA_SCOPE, testOpens } from '../../src/mastra/lib/knowledge-test-data';
 import { createPageOpens } from '../../src/mastra/lib/page-opens';
 import { createKnowledgeMapRoutes } from '../../src/mastra/routes/knowledge-map';
+import { createTestDatabase, type TestDatabase } from '../helpers/database';
 import { ctx, find } from '../helpers/route-harness';
 
 /**
- * The knowledge map's routes over real Knowledge pages in a libSQL file: what each user
+ * The knowledge map's routes over real Knowledge pages in a database of its own: what each user
  * sees, one page's details, and the live feed.
  */
 
@@ -30,19 +26,16 @@ const THREADS: Record<string, { owner: string; title: string }> = {
   't-bob': { owner: 'bob', title: 'Secret plans' },
 };
 
-let dir: string;
+let db: TestDatabase;
 let knowledge: ReturnType<typeof createChatKnowledge>;
 let opens: ReturnType<typeof createPageOpens>;
 
 beforeEach(async () => {
-  dir = await mkdtemp(path.join(tmpdir(), 'chat-kit-map-'));
-  const url = `file:${dir}/k.db`;
-  knowledge = createChatKnowledge({ storage: new LibSQLStore({ id: path.basename(dir), url }) });
-  opens = createPageOpens(createClient({ url }));
+  db = await createTestDatabase();
+  knowledge = createChatKnowledge({ storage: db.store() });
+  opens = createPageOpens(db.tables());
 });
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
-});
+afterEach(() => db.remove());
 
 const write = async (scope: string, at: string, body = at, author = 'agent:chat') =>
   (await knowledge.upsertPage({ scope, path: at, name: `The ${at} page`, body, author })).page;

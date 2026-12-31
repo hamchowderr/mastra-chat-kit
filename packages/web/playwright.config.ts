@@ -52,6 +52,7 @@ const serverEnv: Record<string, string> = {
   AIMOCK_URL,
   PORT: String(SERVER_PORT),
   TURSO_DATABASE_URL: DB_URL,
+  DATABASE_URL: '',
   APP_SECRET: 'e2e-app-secret-at-least-32-characters-long-xx',
   ANTHROPIC_API_KEY: 'mock',
   OPENAI_API_KEY: 'mock',
