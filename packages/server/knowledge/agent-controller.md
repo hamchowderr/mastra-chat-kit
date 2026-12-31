@@ -7,7 +7,7 @@ The AgentController (announced by Mastra as the Agent Harness) wraps one agent w
 orchestration a plain model stream can't carry:
 
 - **Sessions and threads**: each user gets a Session, and each conversation is a thread
-  stored in libSQL.
+  stored in the database.
 - **Modes**: Chat mode does the work; Plan mode can only read, write a plan file and call
   `submit_plan`.
 - **Subagents**: the chat agent delegates to code, research, writer, review and data

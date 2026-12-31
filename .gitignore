@@ -45,7 +45,6 @@ packages/server/SPEC/
 package-lock.json
 yarn.lock
 
-# Supabase is not part of this kit — storage is libSQL. `docs/postgres.md`
-# tells anyone who wants Postgres to run `supabase init` themselves, which
-# recreates this directory locally as CLI scratch.
+# The kit ships no Supabase project. `docs/postgres.md` tells anyone who wants a
+# local one to run `supabase init` here, which makes this folder.
 packages/server/supabase/

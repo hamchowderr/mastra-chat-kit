@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { createChatAgentController } from '../../src/mastra/lib/agent-controller';
-import { getSharedStore } from '../../src/mastra/lib/memory';
+import { getSharedStore } from '../../src/mastra/lib/storage';
 
 /**
  * One Session per user (resource id) on one AgentController, on AIMock. This is what

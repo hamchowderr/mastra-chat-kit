@@ -49,6 +49,9 @@ export default defineConfig({
       // env.ts requirements (only used if a test imports the full Mastra index).
       APP_SECRET: 'test-app-secret-at-least-32-characters-long',
       TURSO_DATABASE_URL: 'file:./mastra-test.db',
+      // The same tests on Postgres: TEST_DATABASE_URL=postgresql://… pnpm test. Never the
+      // DATABASE_URL a developer's shell or .env carries: the tests write to it.
+      DATABASE_URL: process.env.TEST_DATABASE_URL ?? '',
     },
   },
 });

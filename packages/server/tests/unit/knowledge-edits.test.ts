@@ -1,19 +1,15 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { createClient } from '@libsql/client';
 import { Knowledge, knowledgeMemoryScopes } from '@mastra/core/knowledge';
-import { LibSQLStore } from '@mastra/libsql';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createKnowledgeEdits } from '../../src/mastra/lib/knowledge-edits';
 import { createKnowledgeMap, type MapPageDetails } from '../../src/mastra/lib/knowledge-map';
 import { createPageOpens } from '../../src/mastra/lib/page-opens';
 import { createKnowledgeMapRoutes } from '../../src/mastra/routes/knowledge-map';
+import { createTestDatabase, type TestDatabase } from '../helpers/database';
 import { ctx, find } from '../helpers/route-harness';
 
 /**
  * A person's changes from the knowledge map (bead mastra-chat-kit-m7r.7), through the routes
- * and over real Knowledge pages in a libSQL file. `restart` opens the same file afresh.
+ * and over real Knowledge pages in a database of its own. `start` again opens the same data afresh.
  */
 
 const ORG = 'org:chat-kit';
@@ -21,12 +17,11 @@ const ORG = 'org:chat-kit';
 const READ_ONLY = 'handbook:all';
 const PAGE = '/agent-controller/knowledge/pages/:id';
 
-let dir: string;
+let db: TestDatabase;
 let knowledge: Knowledge;
 let routes: ReturnType<typeof createKnowledgeMapRoutes>;
 
 function start() {
-  const url = `file:${dir}/k.db`;
   knowledge = new Knowledge({
     id: 'knowledge',
     name: 'Knowledge',
@@ -35,13 +30,13 @@ function start() {
       ...knowledgeMemoryScopes(),
       'handbook:$name': { access: [{ principal: 'self', role: 'viewer' }] },
     },
-    storage: new LibSQLStore({ id: `${path.basename(dir)}-${Math.random()}`, url }),
+    storage: db.store(),
   });
   routes = createKnowledgeMapRoutes({
     source: createKnowledgeMap({
       knowledge,
       orgScope: ORG,
-      opens: createPageOpens(createClient({ url })),
+      opens: createPageOpens(db.tables()),
       getThread: async () => undefined,
       testData: { scope: READ_ONLY, opens: [] },
     }),
@@ -55,10 +50,10 @@ function start() {
 }
 
 beforeEach(async () => {
-  dir = await mkdtemp(path.join(tmpdir(), 'chat-kit-edits-'));
+  db = await createTestDatabase();
   start();
 });
-afterEach(() => rm(dir, { recursive: true, force: true }));
+afterEach(() => db.remove());
 
 type Method = 'GET' | 'PATCH' | 'POST' | 'DELETE';
 async function call(

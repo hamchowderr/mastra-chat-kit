@@ -5,7 +5,7 @@ description: Threads, working memory, semantic recall and observational memory i
 
 Every agent in the kit shares one memory policy (`createDefaultMemory`):
 
-- **Threads**: message history per conversation, stored in libSQL. Each new thread gets
+- **Threads**: message history per conversation, stored in the database (libSQL, or Postgres when `DATABASE_URL` is set). Each new thread gets
   an auto-generated title for the history sidebar.
 - **Working memory**: a Markdown scratchpad per user (resource scope) with their profile
   and session state, kept across all of their threads.

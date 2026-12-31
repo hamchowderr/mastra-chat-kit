@@ -1,125 +1,114 @@
-# Use Postgres instead of libSQL/Turso
+# Run the kit on Postgres
 
-mastra-chat-kit ships on **libSQL/Turso** by default: storage, threads,
-observability, and vector search all run on a single `LibSQLStore` +
-`LibSQLVector`, from a local `file:` DB with no server and no Docker. That's the
-zero-friction path.
-
-If you'd rather run **Postgres + pgvector** (e.g. you already operate Supabase/
-Neon/RDS, or want Postgres tooling), it's a small, self-contained swap. Nothing
-else in the kit depends on the storage backend.
-
-## 1. Install the Postgres packages
+The kit saves to **libSQL** by default: a local file, with no server and no Docker. Set
+`DATABASE_URL` and it saves to **Postgres** instead: Supabase, Neon, RDS or your own. No
+code changes.
 
 ```bash
-pnpm --filter @mastra-chat-kit/server add @mastra/pg
-```
-
-## 2. Point storage at Postgres — `src/mastra/index.ts`
-
-Replace the libSQL store with a Postgres one:
-
-```diff
--import { LibSQLStore } from '@mastra/libsql';
-+import { PostgresStore } from '@mastra/pg';
-
--const storage = new LibSQLStore({
--  id: 'mastra-storage',
--  url: env.TURSO_DATABASE_URL,
--  ...(env.TURSO_AUTH_TOKEN ? { authToken: env.TURSO_AUTH_TOKEN } : {}),
--});
-+const storage = new PostgresStore({
-+  id: 'mastra-storage',
-+  connectionString: env.DATABASE_URL,
-+});
-```
-
-`PostgresStore` serves every Mastra domain (default, editor, observability), so
-the single `storage` binding on the `Mastra` instance is all you need — no
-composite store required.
-
-## 3. Point vectors at pgvector — `src/mastra/lib/memory.ts`
-
-```diff
--import { LibSQLVector } from '@mastra/libsql';
-+import { PgVector } from '@mastra/pg';
-
--    sharedVector = new LibSQLVector({
--      id: 'mastra-vector',
--      url: env.TURSO_DATABASE_URL,
--      ...(env.TURSO_AUTH_TOKEN ? { authToken: env.TURSO_AUTH_TOKEN } : {}),
--    });
-+    sharedVector = new PgVector({
-+      id: 'mastra-vector',
-+      connectionString: env.DATABASE_URL,
-+    });
-```
-
-Semantic recall (fastembed `bge-small`, 384-dim) is unchanged — only the vector
-store swaps. pgvector needs the `vector` extension (Supabase enables it; for a
-local Postgres use a `pgvector/pgvector` image).
-
-## 4. Swap the env var — `src/lib/env.ts`
-
-```diff
--    TURSO_DATABASE_URL: z.string().default('file:./mastra.db'),
--    TURSO_AUTH_TOKEN: z.string().optional(),
-+    DATABASE_URL: z
-+      .string()
-+      .url()
-+      .refine((v) => v.startsWith('postgres'), 'Must be a postgres:// connection string'),
-```
-
-Then set `DATABASE_URL` in `.env`, e.g.:
-
-```bash
-# Local (via `npx supabase start` — Postgres + pgvector on shifted ports):
+# packages/server/.env
 DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres
-# Hosted: use the Supabase/Neon session-pooler connection string.
 ```
 
-## 5. Local Postgres for dev
+`TURSO_DATABASE_URL` is not read while `DATABASE_URL` is set. Remove `DATABASE_URL` to go
+back to libSQL. The two are separate databases: switching copies nothing from one to the
+other.
 
-Either use the Supabase CLI. `supabase start` needs a project in the current
-directory, and this repo ships none — it runs on libSQL — so initialise one
-first:
+## What is saved where
+
+| | With `DATABASE_URL` |
+|---|---|
+| Conversations, messages, memory, schedules | Postgres |
+| Knowledge pages, notes, links, which agent read what | Postgres |
+| Search by meaning (messages and pages) | Postgres, with `pgvector` |
+| Measurements and traces in Studio | DuckDB, a file on the server's disk, as with libSQL |
+
+At its first start the server makes the schema `chat_kit` with every table in it, and turns
+on the `vector` extension if the database doesn't have it on yet. The database user needs the
+right to do both; on Supabase `postgres` has it.
+
+### Why not the `public` schema
+
+Supabase serves the `public` schema over the web to anyone with the project's public key,
+unless each table has row level security. The kit's tables have none, so they stay in a
+schema that is not served. Don't add `chat_kit` to **Exposed schemas** in Supabase's Data API
+settings.
+
+## A local database
+
+Any Postgres with `pgvector` works.
+
+**Supabase, with Docker.** This repo ships no Supabase project, so make one first:
 
 ```bash
-npx supabase init    # writes supabase/config.toml (defaults are fine)
-npx supabase start   # Postgres + pgvector in Docker
+cd packages/server
+npx supabase init     # writes supabase/, which git ignores
+npx supabase start    # Postgres on port 54322
 ```
 
-That gives you Postgres on `54322`, which is the connection string in step 4.
+**Supabase, without Docker (Linux).** The Supabase CLI can run its services as normal
+programs. This is experimental; checked with CLI 3.8.0.
 
-…or bring your own `pgvector/pgvector:pg16` container and point `DATABASE_URL`
-at it — nothing here depends on the Supabase CLI.
+```bash
+export SUPABASE_EXPERIMENTAL_STACK_ENABLED=1
+npx supabase init
+npx supabase start --runtime native    # prints DB_URL: use it as DATABASE_URL
+npx supabase stack destroy --yes       # stops it and deletes its data
+```
 
-## 6. Docker Compose deploy (optional)
+As root (in a container) Postgres refuses to run, so give it a user of its own first:
 
-The default `packages/server/docker-compose.yml` runs storage on libSQL, so it has
-no Postgres service. If you've switched the code to Postgres and deploy via
-Compose, add the service back (the init script that enables the `vector`
-extension is still shipped at `packages/server/docker/postgres-init/`):
+```bash
+useradd --system --user-group supabase-postgres
+export SUPABASE_NATIVE_POSTGRES_USER=supabase-postgres
+```
+
+**Plain Postgres, with Docker.**
+
+```bash
+docker run -d --name chat-kit-pg -p 5432:5432 -e POSTGRES_PASSWORD=postgres pgvector/pgvector:pg17
+# DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres
+```
+
+## A hosted database
+
+Copy the connection string from your provider and set it as `DATABASE_URL` where the server
+runs. On Supabase it is under **Connect**:
+
+- **Direct connection** when the server can reach IPv6.
+- **Session pooler** (port 5432) when it only has IPv4.
+- Not the **transaction pooler** (port 6543): vector search sets an option on its connection
+  that has to last, and that pooler hands the connection to somebody else between queries.
+
+Add `?uselibpqcompat=true&sslmode=require` to the end so the connection is encrypted. To also
+check the server's certificate, use `?sslmode=verify-full&sslrootcert=<file>` with the
+certificate from your provider.
+
+The server opens up to 12 connections (`src/mastra/lib/storage.ts`). Raise or lower the two
+numbers there if your plan allows more or fewer.
+
+Keep the volume for `/app/data` in a container: Studio's measurements are still a file.
+
+## Docker Compose
+
+`packages/server/docker-compose.yml` passes `DATABASE_URL` from `.env` to the server. To run
+Postgres beside it, add:
 
 ```yaml
 services:
   mastra:
     environment:
-      # replaces TURSO_DATABASE_URL for a Postgres build
-      - DATABASE_URL=postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/postgres
+      - DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/postgres
     depends_on:
       postgres:
         condition: service_healthy
 
   postgres:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:pg17
     restart: unless-stopped
     environment:
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
-      - POSTGRES_DB=postgres
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./docker/postgres-init:/docker-entrypoint-initdb.d:ro # enables `vector`
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 10s
@@ -131,9 +120,12 @@ volumes:
   pgdata: {}
 ```
 
-You can drop the `libsqldata` volume + its mount and the `TURSO_DATABASE_URL`
-env from the `mastra` service, since a Postgres build no longer reads them. Set
-`POSTGRES_PASSWORD` in `.env`.
+## Tests
 
-That's the whole switch. `pnpm --filter @mastra-chat-kit/server typecheck` and
-`test` should stay green.
+The server tests run on libSQL. To run the same tests on Postgres, as CI also does, give them
+a database they may write to:
+
+```bash
+TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres \
+  pnpm --filter @mastra-chat-kit/server test
+```

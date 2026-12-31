@@ -3,7 +3,7 @@ description: How the chat kit's knowledge base is filled, searched and edited.
 ---
 # Knowledge
 
-The chat agent's knowledge base is Mastra Knowledge: markdown pages stored in libSQL next
+The chat agent's knowledge base is Mastra Knowledge: markdown pages stored in the database next
 to memory, in the `org:chat-kit` scope.
 
 - **Search and read**: the agent calls `knowledge_search`, then `knowledge_read` for the

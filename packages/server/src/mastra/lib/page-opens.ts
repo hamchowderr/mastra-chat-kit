@@ -1,8 +1,7 @@
-import type { Client } from '@libsql/client';
 import type { AgentController, Session } from '@mastra/core/agent-controller';
 import type { Knowledge } from '@mastra/core/knowledge';
+import type { Database } from './database';
 import { MODE_PREFIX } from './specialist-modes';
-import { whenFree } from './when-free';
 
 // Which agent opened which Knowledge page, when, and in which conversation (bead
 // mastra-chat-kit-m7r.2). Mastra stores changes to pages, not reads, and the knowledge map
@@ -35,50 +34,49 @@ export type OpenSummary = { pageId: string; agentId: string; last: number; count
 /** One agent's opens of one page in one conversation. `last` is epoch ms. */
 export type ThreadOpen = { threadId: string; pageId: string; agentId: string; last: number };
 
-const CREATE = [
-  `CREATE TABLE IF NOT EXISTS chat_kit_page_opens (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    page_id TEXT NOT NULL,
-    agent_id TEXT NOT NULL,
-    resource_id TEXT NOT NULL,
-    thread_id TEXT NOT NULL,
-    opened_at INTEGER NOT NULL
-  )`,
-  'CREATE INDEX IF NOT EXISTS chat_kit_page_opens_page ON chat_kit_page_opens (page_id, opened_at)',
-];
-
 /** The saved opens, in a table of the kit's own. The table is made on first use. */
-export function createPageOpens(client: Client) {
+export function createPageOpens(database: Database) {
+  const table = database.table('chat_kit_page_opens');
   const listeners = new Set<() => void>();
   const changed = () => {
     for (const listener of listeners) listener();
   };
-  let ready: Promise<unknown> | undefined;
-  const db = async () => {
-    ready ??= whenFree(() => client.batch(CREATE, 'write')).catch((error: unknown) => {
+  const create = async () => {
+    await database.run(`CREATE TABLE IF NOT EXISTS ${table} (
+      id ${database.counter},
+      page_id TEXT NOT NULL,
+      agent_id TEXT NOT NULL,
+      resource_id TEXT NOT NULL,
+      thread_id TEXT NOT NULL,
+      opened_at BIGINT NOT NULL
+    )`);
+    await database.run(
+      `CREATE INDEX IF NOT EXISTS chat_kit_page_opens_page ON ${table} (page_id, opened_at)`,
+    );
+  };
+  let ready: Promise<void> | undefined;
+  const run: Database['run'] = async (sql, values) => {
+    ready ??= create().catch((error: unknown) => {
       ready = undefined;
       throw error;
     });
     await ready;
-    return client;
+    return database.run(sql, values);
   };
   return {
     async record(open: PageOpen): Promise<void> {
-      const table = await db();
-      await whenFree(() =>
-        table.execute({
-          sql: 'INSERT INTO chat_kit_page_opens (page_id, agent_id, resource_id, thread_id, opened_at) VALUES (?, ?, ?, ?, ?)',
-          args: [open.pageId, open.agentId, open.resourceId, open.threadId, open.at],
-        }),
+      await run(
+        `INSERT INTO ${table} (page_id, agent_id, resource_id, thread_id, opened_at) VALUES (?, ?, ?, ?, ?)`,
+        [open.pageId, open.agentId, open.resourceId, open.threadId, open.at],
       );
       changed();
     },
     /** Every open, or one page's, newest first. */
     async list(pageId?: string): Promise<PageOpen[]> {
-      const { rows } = await (await db()).execute({
-        sql: `SELECT * FROM chat_kit_page_opens ${pageId ? 'WHERE page_id = ?' : ''} ORDER BY opened_at DESC, id DESC`,
-        args: pageId ? [pageId] : [],
-      });
+      const rows = await run(
+        `SELECT * FROM ${table} ${pageId ? 'WHERE page_id = ?' : ''} ORDER BY opened_at DESC, id DESC`,
+        pageId ? [pageId] : [],
+      );
       return rows.map((r) => ({
         pageId: String(r.page_id),
         agentId: String(r.agent_id),
@@ -89,30 +87,18 @@ export function createPageOpens(client: Client) {
     },
     /** A page was deleted: its opens go too. */
     async removePage(pageId: string): Promise<void> {
-      const table = await db();
-      await whenFree(() =>
-        table.execute({
-          sql: 'DELETE FROM chat_kit_page_opens WHERE page_id = ?',
-          args: [pageId],
-        }),
-      );
+      await run(`DELETE FROM ${table} WHERE page_id = ?`, [pageId]);
       changed();
     },
     /** A page was merged into another: its opens count for that one. */
     async mergePage(fromId: string, intoId: string): Promise<void> {
-      const table = await db();
-      await whenFree(() =>
-        table.execute({
-          sql: 'UPDATE chat_kit_page_opens SET page_id = ? WHERE page_id = ?',
-          args: [intoId, fromId],
-        }),
-      );
+      await run(`UPDATE ${table} SET page_id = ? WHERE page_id = ?`, [intoId, fromId]);
       changed();
     },
     /** Each page's last open and number of opens, per agent. */
     async summary(): Promise<OpenSummary[]> {
-      const { rows } = await (await db()).execute(
-        'SELECT page_id, agent_id, MAX(opened_at) AS last, COUNT(*) AS count FROM chat_kit_page_opens GROUP BY page_id, agent_id',
+      const rows = await run(
+        `SELECT page_id, agent_id, MAX(opened_at) AS last, COUNT(*) AS count FROM ${table} GROUP BY page_id, agent_id`,
       );
       return rows.map((r) => ({
         pageId: String(r.page_id),
@@ -123,10 +109,10 @@ export function createPageOpens(client: Client) {
     },
     /** A user's opens by conversation, each page's last one per agent. */
     async byThread(resourceId: string): Promise<ThreadOpen[]> {
-      const { rows } = await (await db()).execute({
-        sql: 'SELECT thread_id, page_id, agent_id, MAX(opened_at) AS last FROM chat_kit_page_opens WHERE resource_id = ? GROUP BY thread_id, page_id, agent_id',
-        args: [resourceId],
-      });
+      const rows = await run(
+        `SELECT thread_id, page_id, agent_id, MAX(opened_at) AS last FROM ${table} WHERE resource_id = ? GROUP BY thread_id, page_id, agent_id`,
+        [resourceId],
+      );
       return rows.map((r) => ({
         threadId: String(r.thread_id),
         pageId: String(r.page_id),

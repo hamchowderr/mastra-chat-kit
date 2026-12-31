@@ -379,7 +379,8 @@ packages/
 │        ├─ agents/           chat · code · research · writer · reviewer · data  (spawned as specialists)
 │        ├─ lib/
 │        │  ├─ agent-controller.ts  AgentController + Session
-│        │  ├─ memory.ts        shared Memory: LibSQLVector + fastembed recall
+│        │  ├─ storage.ts       the one database: libSQL, or Postgres with DATABASE_URL
+│        │  ├─ memory.ts        shared Memory: vector + fastembed recall
 │        │  └─ dolt.ts          optional versioned data, Git-style (mysql2)
 │        └─ tools/            agent tools (getWeather, dolt, image, schedules …)
 └─ web/                      Next.js 16 App Router + AI Elements (:3000)
@@ -422,7 +423,7 @@ Memory, threads, and the vector index for semantic recall live in **libSQL** (na
 | **Local dev** | `file:./mastra.db` (default) | nothing — no server, no Docker |
 | **Production** | `libsql://<db>-<org>.turso.io` + `TURSO_AUTH_TOKEN` | a [Turso](https://turso.tech) database |
 
-Prefer Postgres (Supabase / Neon / RDS)? It's a small, self-contained swap — see **[`docs/postgres.md`](docs/postgres.md)**.
+Prefer Postgres (Supabase / Neon / RDS / your own)? Set **`DATABASE_URL`** and everything above except the DuckDB traces goes there — see **[`docs/postgres.md`](docs/postgres.md)**.
 
 ---
 
@@ -546,7 +547,7 @@ Yes. The engine (`chat-engine`) is UI-free — it owns the SSE transport, the tr
 <details>
 <summary><b>Do I need Docker, Postgres, or a vector service?</b></summary>
 
-None of them. Storage, threads, observability, and vector search all run on libSQL — a local `file:` database in dev. Embeddings run locally via `fastembed`, so there's no embedding API either. Postgres is a documented opt-in ([`docs/postgres.md`](docs/postgres.md)), and Dolt is optional and off by default.
+None of them. Storage, threads, observability, and vector search all run on libSQL — a local `file:` database in dev. Embeddings run locally via `fastembed`, so there's no embedding API either. Postgres is one setting away ([`docs/postgres.md`](docs/postgres.md)), and Dolt is optional and off by default.
 </details>
 
 ---

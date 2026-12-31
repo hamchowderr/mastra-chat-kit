@@ -1,7 +1,3 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { LibSQLStore } from '@mastra/libsql';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createChatKnowledge, READ_ONLY_TOOLS } from '../../src/mastra/lib/knowledge';
 import {
@@ -10,17 +6,18 @@ import {
   TEST_DATA_SCOPE,
   testOpens,
 } from '../../src/mastra/lib/knowledge-test-data';
+import { createTestDatabase, type TestDatabase } from '../helpers/database';
 
-/** The knowledge map's sample pages (KNOWLEDGE_TEST_DATA), over a libSQL file per case. */
+/** The knowledge map's sample pages (KNOWLEDGE_TEST_DATA), over a database per case. */
 
 const REAL_SCOPE = 'org:chat-kit';
-let dir: string;
+let db: TestDatabase;
 let knowledge: ReturnType<typeof createChatKnowledge>;
 
 beforeEach(async () => {
-  dir = await mkdtemp(path.join(tmpdir(), 'chat-kit-test-data-'));
+  db = await createTestDatabase();
   knowledge = createChatKnowledge({
-    storage: new LibSQLStore({ id: path.basename(dir), url: `file:${dir}/k.db` }),
+    storage: db.store(),
   });
   await knowledge.upsertPage({
     scope: REAL_SCOPE,
@@ -29,9 +26,7 @@ beforeEach(async () => {
     body: 'Our own returns rule.',
   });
 });
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
-});
+afterEach(() => db.remove());
 
 async function pagesIn(address: string) {
   const storage = await knowledge.getStorage();

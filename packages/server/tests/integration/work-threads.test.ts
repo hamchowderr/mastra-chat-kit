@@ -6,8 +6,8 @@ import {
   createChatAgentController,
   getWorkThreads,
 } from '../../src/mastra/lib/agent-controller';
-import { SPEAKERS_KEY } from '../../src/mastra/lib/group-threads';
-import { getSharedStore } from '../../src/mastra/lib/memory';
+import { speakersOf } from '../../src/mastra/lib/group-threads';
+import { getSharedStore } from '../../src/mastra/lib/storage';
 import { WORK_THREAD_KEY, workThreadOf } from '../../src/mastra/lib/work-thread-info';
 import {
   LIST_THREADS_TOOL,
@@ -31,6 +31,9 @@ import { createWorkThreads, REPORT_SOURCE, workSessionId } from '../../src/mastr
  */
 
 const unique = (name: string) => `${name}-${globalThis.crypto.randomUUID().slice(0, 8)}`;
+/** A thread's id, the same all through this run: the database may hold an earlier run's. */
+const RUN = unique('run');
+const runId = (name: string) => `${name}-${RUN}`;
 
 /** A stored message's text: a saved reply's text parts, or a signal's. */
 function textOf(m: { content: { parts?: unknown[] } }): string {
@@ -236,9 +239,8 @@ describe('work threads (AIMock)', () => {
       members: [helper, planner],
     });
     const speakers = async () =>
-      Object.values(
-        ((await memory.getThreadById({ threadId: started.threadId }))?.metadata?.[SPEAKERS_KEY] ??
-          {}) as Record<string, string>,
+      speakersOf((await memory.getThreadById({ threadId: started.threadId }))?.metadata).map(
+        ([, agentId]) => agentId,
       );
     await waitFor(async () => workThreadOf((await threads())[0])?.status === 'done');
     // Planner was named first, so it answered first; then Helper, as the message asked.
@@ -273,10 +275,7 @@ describe('work threads (AIMock)', () => {
     const meta = (await memory.getThreadById({ threadId: started.threadId }))?.metadata;
     // The lead answered and passed to Planner. Plan mode's allowlist has no pass_turn, so
     // Planner's reply ends it.
-    expect(Object.values((meta?.[SPEAKERS_KEY] ?? {}) as Record<string, string>)).toEqual([
-      'helper',
-      'planner',
-    ]);
+    expect(speakersOf(meta).map(([, agentId]) => agentId)).toEqual(['helper', 'planner']);
   });
 
   it('stops a group at the reply cap, however many members were named', async () => {
@@ -300,9 +299,7 @@ describe('work threads (AIMock)', () => {
     });
     await waitFor(async () => workThreadOf((await threads())[0])?.status === 'done');
     const meta = (await memory.getThreadById({ threadId: started.threadId }))?.metadata;
-    expect(Object.values((meta?.[SPEAKERS_KEY] ?? {}) as Record<string, string>)).toEqual([
-      'planner',
-    ]);
+    expect(speakersOf(meta).map(([, agentId]) => agentId)).toEqual(['planner']);
   });
 
   it('opens a thread from before agents in the first agent offered', async () => {
@@ -311,7 +308,7 @@ describe('work threads (AIMock)', () => {
     const now = new Date();
     await memory.saveThread({
       thread: {
-        id: 'legacy',
+        id: runId('legacy'),
         resourceId,
         title: 'Old work',
         createdAt: now,
@@ -327,7 +324,7 @@ describe('work threads (AIMock)', () => {
       agent: chatAgent,
       agents: [{ id: 'planner', name: 'Planner', description: 'Plans.', modeId: 'plan' }],
     });
-    const session = await workThreads.sessionForThread('legacy', resourceId);
+    const session = await workThreads.sessionForThread(runId('legacy'), resourceId);
     expect(session?.mode.get()).toBe('plan');
   });
 
@@ -336,9 +333,9 @@ describe('work threads (AIMock)', () => {
     const { mainThreadId, threads, controller, storage, memory } = await setup(resourceId);
     const now = new Date();
     for (const [id, status] of [
-      ['w-working', 'working'],
-      ['w-waiting', 'needs_you'],
-      ['w-done', 'done'],
+      [runId('w-working'), 'working'],
+      [runId('w-waiting'), 'needs_you'],
+      [runId('w-done'), 'done'],
     ] as const) {
       await memory.saveThread({
         thread: {
@@ -359,7 +356,11 @@ describe('work threads (AIMock)', () => {
     const statuses = Object.fromEntries(
       (await threads()).map((t) => [t.id, workThreadOf(t)?.status]),
     );
-    expect(statuses).toEqual({ 'w-working': 'stopped', 'w-waiting': 'stopped', 'w-done': 'done' });
+    expect(statuses).toEqual({
+      [runId('w-working')]: 'stopped',
+      [runId('w-waiting')]: 'stopped',
+      [runId('w-done')]: 'done',
+    });
   });
 
   it('queues a thread past the limit and starts it when a slot frees', async () => {
@@ -370,7 +371,7 @@ describe('work threads (AIMock)', () => {
     const busy = { parentThreadId: mainThreadId, title: 'Busy', status: 'working' };
     await memory.saveThread({
       thread: {
-        id: 'w-busy',
+        id: runId('w-busy'),
         resourceId,
         title: 'Busy',
         createdAt: now,
@@ -402,7 +403,7 @@ describe('work threads (AIMock)', () => {
     expect((await queued())?.status).toBe('queued');
 
     await memory.updateThreadMetadata({
-      id: 'w-busy',
+      id: runId('w-busy'),
       update: () => ({ [WORK_THREAD_KEY]: { ...busy, status: 'done' } }),
     });
     await workThreads.drain(resourceId);
@@ -500,7 +501,7 @@ describe('work threads (AIMock)', () => {
     await memory.saveMessages({
       messages: [
         {
-          id: 'w-reply',
+          id: runId('w-reply'),
           role: 'assistant',
           threadId,
           resourceId,

@@ -30,6 +30,7 @@ process.env.NODE_ENV = 'test';
 process.env.USE_AIMOCK = 'false';
 process.env.CHAT_MODEL ??= 'vercel/anthropic/claude-sonnet-4.6';
 process.env.TURSO_DATABASE_URL = `file:${path.join(scratch, 'eval.db').replace(/\\/g, '/')}`;
+process.env.DATABASE_URL = '';
 process.env.APP_SECRET ??= randomBytes(32).toString('hex');
 
 const model = process.env.CHAT_MODEL;

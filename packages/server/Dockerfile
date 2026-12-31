@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 
-# Storage runs on libSQL/Turso; observability uses DuckDB, whose native binaries
+# Storage runs on libSQL/Turso (or a Postgres elsewhere, docs/postgres.md); observability uses DuckDB, whose native binaries
 # need glibc (they segfault on musl). So node:22-slim (Debian, glibc) is required
 # here — do NOT switch to node:22-alpine.
 # ─── Stage 1: build ───────────────────────────────────────────────

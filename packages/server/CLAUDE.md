@@ -73,7 +73,7 @@ Mastra + Hono on :4111. `src/mastra/index.ts` boots env → AIMock → Mastra an
 registers the AgentController route contract; `src/mastra/lib/agent-controller.ts`
 wires the controller and its Session over `chatAgent`, with code/research/writer/
 reviewer/data subagents and a workspace (filesystem + shell + browser). Storage,
-threads, observability and semantic recall all run on libSQL; embeddings are
+threads, observability and semantic recall all run on libSQL (Postgres with `DATABASE_URL`); embeddings are
 local via fastembed. Dolt versioned data is optional and off by default.
 
 ## Conventions & Patterns

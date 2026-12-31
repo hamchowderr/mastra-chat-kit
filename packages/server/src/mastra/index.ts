@@ -44,8 +44,9 @@ import { doltConfigured, ensureDatabase } from './lib/dolt';
 import { features } from './lib/features';
 import { getImage } from './lib/image-store';
 import { createMcpServer } from './lib/mcp';
-import { getSharedStore, getSharedVector, MESSAGE_VECTOR_INDEX } from './lib/memory';
+import { MESSAGE_VECTOR_INDEX } from './lib/memory';
 import { specialistModeId, threadAgentsFor } from './lib/specialist-modes';
+import { getSharedStore, getSharedVector } from './lib/storage';
 import { commandSystem } from './lib/workspace';
 import { readWorkspaceFile, readWorkspaceTree } from './lib/workspace-files';
 // The AgentController route contract, split by surface — see routes/. The modules
@@ -70,18 +71,9 @@ if (doltConfigured) {
 
 const mcpServer = createMcpServer();
 
-// libSQL is the primary store (default/editor/memory domains + vectors). Local dev
-// uses a file: DB — no server, no Docker; prod points TURSO_DATABASE_URL at a
-// libsql:// Turso URL with TURSO_AUTH_TOKEN. libSQL has native vector search (no
-// pgvector); only the observability OLAP domain uses DuckDB (see the composite
-// store below). To switch the whole kit to Postgres instead, see docs/postgres.md.
-// The ONE shared libSQL store — same instance the agents' Memory and the controller
-// AgentController use, so threads/messages never split across DB files.
-// libSQL serves the default/editor/memory domains + vectors; DuckDB serves ONLY
-// the observability (OLAP) domain that Studio's Metrics/Logs query — libSQL can't
-// back those views on core 1.52, so they'd read "not available". Memory + the
-// controller use the same LibSQLStore (getSharedStore) directly, and the composite's
-// `default` IS that instance, so threads/messages stay on one libSQL DB.
+// The one store the agents' Memory, the AgentController and Knowledge use too (lib/storage.ts:
+// libSQL, or Postgres with DATABASE_URL), so conversations never split across databases. Only
+// Studio's measurements go elsewhere: Metrics and Logs need DuckDB, a file on this machine.
 const storage = new MastraCompositeStore({
   id: 'composite-storage',
   default: getSharedStore(),

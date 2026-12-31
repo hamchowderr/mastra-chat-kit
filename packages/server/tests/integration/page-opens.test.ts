@@ -1,7 +1,3 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { createClient } from '@libsql/client';
 import type { AgentController } from '@mastra/core/agent-controller';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -14,10 +10,11 @@ import {
   copyChatKnowledge,
   KNOWLEDGE_SCOPE,
 } from '../../src/mastra/lib/chat-knowledge';
-import { getSharedStore } from '../../src/mastra/lib/memory';
 import { createPageOpens, type PageOpen, type PageOpens } from '../../src/mastra/lib/page-opens';
 import { specialistModeId } from '../../src/mastra/lib/specialist-modes';
+import { getSharedStore } from '../../src/mastra/lib/storage';
 import { workSessionId } from '../../src/mastra/lib/work-threads';
+import { createTestDatabase, type TestDatabase } from '../helpers/database';
 
 /**
  * Which agent opened which page, recorded from real runs (fixtures/chat.json, "PAGE
@@ -26,7 +23,7 @@ import { workSessionId } from '../../src/mastra/lib/work-threads';
  */
 
 const resourceId = `u-opens-${globalThis.crypto.randomUUID().slice(0, 8)}`;
-let dir: string;
+let db: TestDatabase;
 let opens: PageOpens;
 let pageId: string;
 let controller: AgentController;
@@ -34,7 +31,7 @@ let saved: PageOpen[] = [];
 let fail = false;
 
 beforeAll(async () => {
-  dir = await mkdtemp(path.join(tmpdir(), 'chat-kit-opens-'));
+  db = await createTestDatabase();
   await copyChatKnowledge();
   const storage = await chatKnowledge.getStorage();
   const [scope] = await storage.getScopesByAddress([KNOWLEDGE_SCOPE]);
@@ -47,7 +44,7 @@ beforeAll(async () => {
   if (!page) throw new Error('no Tool approvals page');
   pageId = page.id;
 
-  opens = createPageOpens(createClient({ url: `file:${dir}/opens.db` }));
+  opens = createPageOpens(db.tables());
   controller = createChatAgentController({
     storage: getSharedStore(),
     resourceId,
@@ -68,7 +65,7 @@ beforeEach(async () => {
 
 afterAll(async () => {
   await controller?.destroy();
-  await rm(dir, { recursive: true, force: true });
+  await db.remove();
 });
 
 /** The opens saved since the test began. */

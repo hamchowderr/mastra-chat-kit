@@ -22,6 +22,7 @@ process.env.NODE_ENV = 'test';
 process.env.USE_AIMOCK = 'false';
 process.env.CHAT_MODEL ??= 'vercel/anthropic/claude-haiku-4.5';
 process.env.TURSO_DATABASE_URL = `file:${path.join(scratch, 'cache.db').replace(/\\/g, '/')}`;
+process.env.DATABASE_URL = '';
 process.env.APP_SECRET ??= randomBytes(32).toString('hex');
 
 const model = process.env.CHAT_MODEL;

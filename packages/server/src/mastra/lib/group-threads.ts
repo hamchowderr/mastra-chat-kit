@@ -27,8 +27,18 @@ export const MAX_GROUP_REPLIES = 6;
 export const MIN_GROUP = 2;
 export const MAX_GROUP = 6;
 
-/** Thread metadata key: which member wrote each reply (message id → agent id). */
+/**
+ * Thread metadata key: which member wrote each reply, oldest first, as [message id, agent id].
+ * A list, because Postgres does not keep the order of an object's keys.
+ */
 export const SPEAKERS_KEY = 'chatKitSpeakers';
+
+/** The saved speakers of a thread. Threads from before the list hold an object. */
+export function speakersOf(metadata: unknown): [messageId: string, agentId: string][] {
+  const saved = (metadata as Record<string, unknown> | null | undefined)?.[SPEAKERS_KEY];
+  if (Array.isArray(saved)) return saved;
+  return saved && typeof saved === 'object' ? Object.entries(saved as Record<string, string>) : [];
+}
 
 /** How many replies' speakers a thread keeps. */
 const SPEAKERS_KEPT = 300;
@@ -136,11 +146,11 @@ export function createGroupRouter(config: {
     await store.updateThreadMetadata({
       id: threadId,
       update: (thread) => {
-        const meta = (thread.metadata ?? {}) as Record<string, unknown>;
-        const before = (meta[SPEAKERS_KEY] ?? {}) as Record<string, string>;
-        if (before[messageId] === agentId) return undefined;
-        const entries = Object.entries({ ...before, [messageId]: agentId }).slice(-SPEAKERS_KEPT);
-        return { [SPEAKERS_KEY]: Object.fromEntries(entries) };
+        const before = speakersOf(thread.metadata);
+        const known = before.find(([id]) => id === messageId);
+        if (known?.[1] === agentId) return undefined;
+        const others = before.filter((entry) => entry !== known);
+        return { [SPEAKERS_KEY]: [...others, [messageId, agentId]].slice(-SPEAKERS_KEPT) };
       },
     });
   }

@@ -169,7 +169,8 @@ Mastra as the **Agent Harness** — same thing).
   `lib/firecrawl-browser.ts`), Mastra's built-in AgentController session routes (scoped per user by
   `routes/controller-guard.ts`), and the kit's own routes for threads, work threads,
   schedules and the workspace. Storage, threads, observability and vector
-  recall all land in libSQL; embeddings run locally via fastembed.
+  recall all land in libSQL, or in Postgres when `DATABASE_URL` is set
+  (`docs/postgres.md`); embeddings run locally via fastembed.
 - **`packages/web`** — Next.js 16 App Router on :3000. Three skins (`chat`,
   `chat-minimal`, `chat-panel`) over one UI-free engine (`lib/agent-controller/`), rendering
   ~50 controller events onto AI Elements.
