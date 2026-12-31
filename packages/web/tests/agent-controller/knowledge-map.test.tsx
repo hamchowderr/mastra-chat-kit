@@ -308,17 +308,16 @@ describe('page details', () => {
 
 describe('the ask box', () => {
   const asked: string[] = [];
-  const answer = (hits: string[]) => {
+  const answer = (matches: string[], related: string[] = [], more?: true) => {
     asked.length = 0;
     const others = globalThis.fetch;
+    const named = (ids: string[]) => ids.map((id) => ({ id, name: id }));
     vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
-      const q = String(url).match(/knowledge\/search\?q=(.*)$/)?.[1];
+      const q = String(url).match(/knowledge\/find\?q=(.*)$/)?.[1];
       if (q === undefined) return others(url, init);
       asked.push(decodeURIComponent(q));
       return Promise.resolve(
-        Response.json({
-          hits: hits.map((id) => ({ pageId: id, name: id, excerpt: '', own: false, note: false })),
-        }),
+        Response.json({ matches: named(matches), related: named(related), more }),
       );
     });
   };
@@ -326,21 +325,20 @@ describe('the ask box', () => {
     fireEvent.change(screen.getByRole('searchbox', { name: 'Find a page' }), {
       target: { value: question },
     });
+  const listed = (name: string) =>
+    within(screen.getByRole('list', { name }))
+      .getAllByRole('button')
+      .map((b) => b.textContent);
 
-  it('lights up the pages the search returns, and dims the rest', async () => {
-    // The page itself and a note on it both matched: one page.
-    answer(['market', 'guides', 'market']);
+  it('lights up the pages with the words, and dims the rest', async () => {
+    answer(['market', 'guides']);
     openMap(PAGES);
     expect(ids('[data-found]')).toEqual([]);
-    ask('what do we sell?');
-    expect(await screen.findByText(/^2 pages found, the best match first/)).toBeInTheDocument();
-    expect(asked).toEqual(['what do we sell?']);
-    const list = screen.getByRole('list', { name: 'Pages found' });
-    expect(
-      within(list)
-        .getAllByRole('button')
-        .map((b) => b.textContent),
-    ).toEqual(['market', 'guides']);
+    ask('what we sell');
+    expect(await screen.findByText('2 pages found.')).toBeInTheDocument();
+    expect(asked).toEqual(['what we sell']);
+    expect(listed('Pages found')).toEqual(['market', 'guides']);
+    expect(screen.queryByRole('region', { name: 'Might be related' })).toBeNull();
     expect(ids('[data-found]')).toEqual(['guides', 'market']);
     expect(mark('loose')).toHaveAttribute('data-dim');
     expect(mark('market')).not.toHaveAttribute('data-dim');
@@ -354,26 +352,27 @@ describe('the ask box', () => {
     expect(ids('[data-found]')).toEqual([]);
   });
 
-  it('finds a page by its name first, also one the search leaves out', async () => {
-    answer(['guides']);
-    openMap([...PAGES, page('Refunds', { test: true })]);
+  it('lists pages that are only related apart, and does not light them up', async () => {
+    answer(['market'], ['guides']);
+    openMap(PAGES);
     ask('refund');
-    expect(await screen.findByText(/^2 pages found/)).toBeInTheDocument();
-    const list = screen.getByRole('list', { name: 'Pages found' });
-    expect(
-      within(list)
-        .getAllByRole('button')
-        .map((b) => b.textContent),
-    ).toEqual(['Refunds', 'guides']);
-    expect(ids('[data-found]')).toEqual(['Refunds', 'guides']);
+    expect(await screen.findByText('1 page found.')).toBeInTheDocument();
+    expect(listed('Pages found')).toEqual(['market']);
+    expect(screen.getByRole('region', { name: 'Might be related' })).toBeInTheDocument();
+    expect(listed('Pages that might be related')).toEqual(['guides']);
+    expect(ids('[data-found]')).toEqual(['market']);
+    expect(mark('guides')).toHaveAttribute('data-dim');
   });
 
-  it('says that no page was found', async () => {
+  it('says that no page was found, or that there may be more', async () => {
     answer([]);
     openMap(PAGES);
     ask('zebra');
-    expect(await screen.findByText(/^No page was found\./)).toBeInTheDocument();
+    expect(await screen.findByText(/^No page has that/)).toBeInTheDocument();
     expect(mark('guides')).toHaveAttribute('data-dim');
+    answer(['guides'], [], true);
+    ask('a');
+    expect(await screen.findByText(/There may be more/)).toBeInTheDocument();
   });
 });
 
@@ -411,9 +410,9 @@ describe('a large map', () => {
           }),
         );
       }
-      if (String(url).includes('knowledge/search')) {
-        const hit = { pageId: 'far', name: 'Far away', excerpt: '', own: false, note: false };
-        return Promise.resolve(Response.json({ hits: [hit] }));
+      if (String(url).includes('knowledge/find')) {
+        const matches = [{ id: 'far', name: 'Far away' }];
+        return Promise.resolve(Response.json({ matches, related: [] }));
       }
       return others(url, init);
     });
@@ -446,6 +445,8 @@ describe('a large map', () => {
     fireEvent.change(await screen.findByRole('searchbox', { name: 'Find a page' }), {
       target: { value: 'far' },
     });
+    // It is in one of the topics the map shows.
+    expect(await screen.findByText('1 page found.')).toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: 'Far away' }));
     const panel = await screen.findByRole('complementary', { name: 'Page: Far away' });
     expect(within(panel).getByRole('button', { name: 'Not on the map' })).toBeInTheDocument();
