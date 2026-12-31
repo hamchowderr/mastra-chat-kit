@@ -7,7 +7,7 @@ import { PageMark } from '@/components/knowledge/page-marks';
 import { small } from '@/components/knowledge/page-style';
 import { topicClass } from '@/components/knowledge/topic-colors';
 import { WriterFace } from '@/components/knowledge/writer-face';
-import { AgentFace } from '@/components/monitor/agent-avatar';
+import { AgentFace } from '@/components/monitor/agent-face';
 import { pageIdOf, withPageLinks } from '@/lib/agent-controller/knowledge-pages';
 import { topicColors } from '@/lib/agent-controller/knowledge-topics';
 import type { Draft } from '@/lib/agent-controller/page-edits';

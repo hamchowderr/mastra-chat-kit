@@ -15,7 +15,8 @@ import {
 import { HowToRead, Lead } from '@/components/knowledge/map-words';
 import { PageDetailsView, when } from '@/components/knowledge/page-details';
 import { PageSheet } from '@/components/knowledge/page-sheet';
-import { AgentAvatar, agentLook, BODY_COLORS } from '@/components/monitor/agent-avatar';
+import { AgentAvatar } from '@/components/monitor/agent-avatar';
+import { agentLook, BODY_COLORS } from '@/components/monitor/agent-face';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { circleOf, NO_TOPIC, openPage, runsOf } from '@/lib/agent-controller/knowledge-circle';
 import { linksAround, mostLinked, neighborsOf } from '@/lib/agent-controller/knowledge-links';

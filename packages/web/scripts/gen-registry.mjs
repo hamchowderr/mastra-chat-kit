@@ -416,6 +416,22 @@ const TOOL_VIEW_FILES = [
   });
 }
 
+// 4b) agent-face: each agent's own shape, color and face, shared by the chat's pickers and
+// speaker labels and the agent monitor.
+{
+  const files = ['components/monitor/agent-face.tsx'];
+  const c = classify(files);
+  items.push({
+    name: 'agent-face',
+    type: 'registry:component',
+    title: 'Agent Face',
+    description: "Each agent's own shape, color and face, to show beside its name.",
+    dependencies: c.npm,
+    registryDependencies: regDeps(c, 'agent-face'),
+    files: files.map((f) => ({ path: f, type: 'registry:component', target: f })),
+  });
+}
+
 // 5) chat: the headline block — the canonical full shell (sidebar │ chat │ workbench).
 const CHAT_FILES = [
   'components/chat/chat-switcher.tsx',
@@ -446,7 +462,7 @@ const CHAT_FILES = [
     // - chat-routes: the UI calls those endpoints via fetch, not import.
     // - sonner: the shell calls toast() but the styled <Toaster/> is ui/sonner.tsx,
     //   which the app mounts in its layout — ship it so consumers have it.
-    registryDependencies: [...regDeps(c, 'chat'), 'sonner', NS('chat-routes')],
+    registryDependencies: [...regDeps(c, 'chat'), 'sonner', NS('chat-routes'), NS('agent-face')],
     files: CHAT_FILES.map((f) => ({ path: f, type: 'registry:component', target: f })),
     docs: RADIX_NOTICE,
   });
@@ -495,7 +511,7 @@ const PROJECT_FILES = [
     description:
       "One chat that starts threads for pieces of work, with a panel beside it: a Threads tab (grouped by what each needs) and the host's own tabs. Each thread shows as a row with its status, opens into its own conversation in the panel (approvals, questions, replies), and reports back to the chat when it finishes or needs you. Both boxes are the kit's full composer (attachments, screenshot, dictation, usage). Tool calls fold into one steps line. Needs the chat-server's work threads (start_thread).",
     dependencies: c.npm,
-    registryDependencies: [...regDeps(c, 'chat-project'), NS('chat-routes')],
+    registryDependencies: [...regDeps(c, 'chat-project'), NS('chat-routes'), NS('agent-face')],
     files: PROJECT_FILES.map((f) => ({ path: f, type: 'registry:component', target: f })),
     docs: RADIX_NOTICE,
   });
@@ -518,7 +534,7 @@ const MONITOR_FILES = [
     description:
       "Every main chat and work thread of the signed-in user as a card with a status avatar and the tool in use, waiting ones first. Approve, decline and stop from the card; Open goes to the thread. Built on the chat-server's live status feed (Mastra's thread run status).",
     dependencies: c.npm,
-    registryDependencies: [...regDeps(c, 'chat-monitor'), NS('chat-routes')],
+    registryDependencies: [...regDeps(c, 'chat-monitor'), NS('chat-routes'), NS('agent-face')],
     files: MONITOR_FILES.map((f) => ({ path: f, type: 'registry:component', target: f })),
   });
 }

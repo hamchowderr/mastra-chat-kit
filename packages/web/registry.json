@@ -493,6 +493,23 @@
       ]
     },
     {
+      "name": "agent-face",
+      "type": "registry:component",
+      "title": "Agent Face",
+      "description": "Each agent's own shape, color and face, to show beside its name.",
+      "dependencies": [
+        "@meowsora/bloub-core"
+      ],
+      "registryDependencies": [],
+      "files": [
+        {
+          "path": "components/monitor/agent-face.tsx",
+          "type": "registry:component",
+          "target": "components/monitor/agent-face.tsx"
+        }
+      ]
+    },
+    {
       "name": "chat",
       "type": "registry:block",
       "title": "Mastra Chat",
@@ -522,7 +539,8 @@
         "https://ai-sdk.dev/elements/api/registry/task.json",
         "https://ai-sdk.dev/elements/api/registry/terminal.json",
         "sonner",
-        "@mastra-chat-kit/chat-routes"
+        "@mastra-chat-kit/chat-routes",
+        "@mastra-chat-kit/agent-face"
       ],
       "files": [
         {
@@ -623,7 +641,8 @@
         "https://ai-sdk.dev/elements/api/registry/conversation.json",
         "https://ai-sdk.dev/elements/api/registry/message.json",
         "https://ai-sdk.dev/elements/api/registry/shimmer.json",
-        "@mastra-chat-kit/chat-routes"
+        "@mastra-chat-kit/chat-routes",
+        "@mastra-chat-kit/agent-face"
       ],
       "files": [
         {
@@ -680,12 +699,12 @@
       "title": "Agent Monitor",
       "description": "Every main chat and work thread of the signed-in user as a card with a status avatar and the tool in use, waiting ones first. Approve, decline and stop from the card; Open goes to the thread. Built on the chat-server's live status feed (Mastra's thread run status).",
       "dependencies": [
-        "@meowsora/bloub-core",
         "lucide-react"
       ],
       "registryDependencies": [
         "@mastra-chat-kit/chat-engine",
-        "@mastra-chat-kit/chat-routes"
+        "@mastra-chat-kit/chat-routes",
+        "@mastra-chat-kit/agent-face"
       ],
       "files": [
         {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type AgentControllerTranscript, emptyTranscript } from '@/lib/agent-controller/events';
-import { firstSpeaker, namedMembers, speakerName } from '@/lib/agent-controller/group';
+import { firstSpeaker, namedMembers, speakerOf } from '@/lib/agent-controller/group';
 import { reduceAgentControllerEvent } from '@/lib/agent-controller/reduce';
 
 const members = [
@@ -29,13 +29,13 @@ describe('group threads', () => {
       type: 'message_start',
       message: { id: 'm1', role: 'assistant', content: [] },
     });
-    expect(speakerName(t, 'm1')).toBe('Reviewer');
+    expect(speakerOf(t, 'm1')?.name).toBe('Reviewer');
     // A later mode change does not relabel it.
     t = reduceAgentControllerEvent(t, { type: 'mode_changed', modeId: 'as-writer' });
     t = reduceAgentControllerEvent(t, {
       type: 'message_end',
       message: { id: 'm1', role: 'assistant', content: [] },
     });
-    expect(speakerName(t, 'm1')).toBe('Reviewer');
+    expect(speakerOf(t, 'm1')?.name).toBe('Reviewer');
   });
 });

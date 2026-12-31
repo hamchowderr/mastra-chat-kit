@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { AgentFace } from '@/components/monitor/agent-face';
 import {
   Dialog,
   DialogContent,
@@ -31,10 +32,28 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { useSpecialists } from '@/lib/agent-controller/specialists';
+import { type Specialist, useSpecialists } from '@/lib/agent-controller/specialists';
 import { type SearchHit, type ThreadItem, useThreads } from '@/lib/agent-controller/use-threads';
 import { cn } from '@/lib/utils';
 import { NewGroupDialog } from './new-group';
+
+/** Who a chat is with: the name on its tag, and the agents whose faces go in front of it. */
+type ChatPartner = { name: string; agentIds: string[] };
+
+/** The faces a group's tag has room for beside the title. */
+const TAG_FACES = 3;
+
+function chatPartner(
+  thread: ThreadItem,
+  specialists: readonly Specialist[],
+): ChatPartner | undefined {
+  if (thread.group) {
+    const ids = (thread.members ?? []).map((m) => m.id);
+    return { name: 'Group', agentIds: ids.slice(0, TAG_FACES) };
+  }
+  const one = specialists.find((p) => p.modeId === thread.modeId);
+  return one && { name: one.name, agentIds: [one.id] };
+}
 
 const DAY = 86_400_000;
 const GROUP_ORDER = ['Today', 'Yesterday', 'Previous 7 days', 'Previous 30 days', 'Older'] as const;
@@ -275,9 +294,7 @@ export function AgentControllerSidebar({
                       onClick={() => onSelect(t.id)}
                       onArchive={() => handleArchive(t, true)}
                       onRename={(title) => handleRename(t, title)}
-                      partner={
-                        t.group ? 'Group' : specialists.find((p) => p.modeId === t.modeId)?.name
-                      }
+                      partner={chatPartner(t, specialists)}
                       onDelete={() => setPendingDelete(t)}
                     />
                   ))}
@@ -303,9 +320,7 @@ export function AgentControllerSidebar({
                         onClick={() => onSelect(t.id)}
                         onArchive={() => handleArchive(t, false)}
                         onRename={(title) => handleRename(t, title)}
-                        partner={
-                          t.group ? 'Group' : specialists.find((p) => p.modeId === t.modeId)?.name
-                        }
+                        partner={chatPartner(t, specialists)}
                         onDelete={() => setPendingDelete(t)}
                         archivedRow
                       />
@@ -417,8 +432,8 @@ function ChatRow({
   partner,
 }: {
   thread: ThreadItem;
-  /** Who this chat is with, when not the main chat: a specialist's name, or "Group". */
-  partner?: string | undefined;
+  /** Who this chat is with, when not the main chat: a specialist, or a group. */
+  partner?: ChatPartner | undefined;
   isActive: boolean;
   onClick: () => void;
   onArchive: () => void;
@@ -486,8 +501,11 @@ function ChatRow({
       >
         <span className="truncate">{thread.title}</span>
         {partner && (
-          <span className="ml-2 shrink-0 rounded border px-1.5 text-xs text-zinc-700 dark:text-zinc-300">
-            {partner}
+          <span className="ml-2 flex shrink-0 items-center gap-1 rounded-full border bg-card py-0.5 pr-2 pl-1 text-xs text-zinc-700 dark:text-zinc-300">
+            {partner.agentIds.map((id) => (
+              <AgentFace key={id} agentId={id} className="size-4" />
+            ))}
+            <span>{partner.name}</span>
           </span>
         )}
       </button>

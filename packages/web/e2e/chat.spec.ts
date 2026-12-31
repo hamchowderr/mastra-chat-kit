@@ -65,7 +65,10 @@ test('runs a group thread: each named member replies, labelled with its name', a
   await send(page, 'Start a group with Writer and Reviewer to name the spring newsletter.');
   await expect(convo(page).getByText('Started a group with Writer and Reviewer.')).toBeVisible();
   // Open the group thread from the conversation list, where it is tagged as a group.
-  await page.getByRole('button', { name: 'Name the spring newsletter Group' }).first().click();
+  const listed = page.getByRole('button', { name: 'Name the spring newsletter Group' }).first();
+  // Its tag has the face of each member.
+  await expect(listed.locator('svg')).toHaveCount(2);
+  await listed.click();
   await expect(page.getByText('My pick is Spring Bloom.')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText("I'd keep Spring Bloom", { exact: false })).toBeVisible({
     timeout: 30_000,

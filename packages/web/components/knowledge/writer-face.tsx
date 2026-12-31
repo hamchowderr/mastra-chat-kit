@@ -1,5 +1,5 @@
 import { FolderIcon, UserIcon } from 'lucide-react';
-import { AgentFace } from '@/components/monitor/agent-avatar';
+import { AgentFace } from '@/components/monitor/agent-face';
 import { writerOf } from '@/lib/agent-controller/knowledge-pages';
 import { cn } from '@/lib/utils';
 
