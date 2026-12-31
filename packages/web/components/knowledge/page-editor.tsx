@@ -270,7 +270,7 @@ export function PageEditor({
           </div>
         </>
       ) : fromHeading.trim() ? (
-        <div className={cn(reading, '[&_a]:font-semibold [&_a]:text-(--topic-text)')}>
+        <div className={cn(reading, '[&_a]:font-semibold [&_a]:text-foreground')}>
           {markdown(fromHeading)}
         </div>
       ) : (

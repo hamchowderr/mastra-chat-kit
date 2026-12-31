@@ -15,24 +15,20 @@ export function writerOf(author: string): Writer {
 export type PageFilters = {
   /** Who wrote the page last. A page copied from a folder counts as a person's. */
   writtenBy: 'all' | 'agents' | 'people';
-  /** Opened by the agent in the middle, or changed, in the last this many days. */
+  /** Read by any agent, or changed, in the last this many days. */
   days?: number;
 };
 
 const DAY = 24 * 3_600_000;
 
-export function matches(
-  page: MapPage,
-  agentId: string,
-  now: number,
-  { writtenBy, days }: PageFilters,
-): boolean {
+export function matches(page: MapPage, now: number, { writtenBy, days }: PageFilters): boolean {
   if (writtenBy !== 'all') {
     const byAgent = writerOf(page.updatedBy).kind === 'agent';
     if (byAgent !== (writtenBy === 'agents')) return false;
   }
   if (days === undefined) return true;
-  return Math.max(page.updatedAt, page.opens[agentId]?.last ?? 0) >= now - days * DAY;
+  const used = [page.updatedAt, ...Object.values(page.opens).map((o) => o.last)];
+  return Math.max(...used) >= now - days * DAY;
 }
 
 /** The href a link to a page gets inside a page's text. */

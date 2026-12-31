@@ -1,6 +1,15 @@
 import { render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BODIES, BODY_COLORS, FACES, LOOKS, seatLook } from '@/components/monitor/agent-face';
+import { tintClass } from '@/components/knowledge/tint';
+import {
+  apartLooks,
+  BODIES,
+  BODY_COLORS,
+  type Color,
+  FACES,
+  LOOKS,
+  seatLook,
+} from '@/components/monitor/agent-face';
 
 // Agent shapes and colors that never repeat (bead mastra-chat-kit-m7r.11).
 
@@ -78,6 +87,26 @@ describe('looks', () => {
       const dozen = looks.slice(from, from + 12);
       expect(new Set(dozen.map((l) => l.shape)).size).toBe(12);
       expect(new Set(dozen.map((l) => l.color)).size).toBe(12);
+    }
+  });
+
+  it('repeats neither among twelve agents drawn together, whichever they are', () => {
+    for (let seed = 0; seed < 200; seed++) {
+      const some = Array.from({ length: 12 }, (_, i) => seatLook((seed * 37 + i * i * 13) % LOOKS));
+      const apart = apartLooks(some);
+      expect(new Set(apart.map((l) => l.shape)).size).toBe(12);
+      expect(new Set(apart.map((l) => l.color)).size).toBe(12);
+      // The first agent to have a color or shape keeps it.
+      some.forEach(({ shape, color }, i) => {
+        if (some.findIndex((l) => l.shape === shape) === i) expect(apart[i]?.shape).toBe(shape);
+        if (some.findIndex((l) => l.color === color) === i) expect(apart[i]?.color).toBe(color);
+      });
+    }
+  });
+
+  it('has the same colors for the surfaces of the knowledge page', () => {
+    for (const [name, { light, dark }] of Object.entries(BODY_COLORS)) {
+      expect(tintClass(name as Color)).toBe(`[--tint:${light}] dark:[--tint:${dark}]`);
     }
   });
 

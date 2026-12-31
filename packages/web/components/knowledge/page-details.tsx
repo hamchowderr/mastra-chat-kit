@@ -1,14 +1,15 @@
 'use client';
 
-import type { MouseEvent, ReactNode } from 'react';
+import { type MouseEvent, type ReactNode, useState } from 'react';
 import { ChatMarkdown } from '@/components/chat/chat-markdown';
 import { PageEditor } from '@/components/knowledge/page-editor';
-import { PageMark } from '@/components/knowledge/page-marks';
-import { small } from '@/components/knowledge/page-style';
-import { topicClass } from '@/components/knowledge/topic-colors';
+import { PageDot } from '@/components/knowledge/page-pie';
+import { quietButton, small } from '@/components/knowledge/page-style';
+import { tintClass } from '@/components/knowledge/tint';
 import { WriterFace } from '@/components/knowledge/writer-face';
-import { AgentFace } from '@/components/monitor/agent-face';
+import { AgentFace, useAgentLook } from '@/components/monitor/agent-face';
 import { pageIdOf, withPageLinks } from '@/lib/agent-controller/knowledge-pages';
+import { behindOn, readersOf } from '@/lib/agent-controller/knowledge-readers';
 import type { Draft } from '@/lib/agent-controller/page-edits';
 import type { MapPage, MapTopic } from '@/lib/agent-controller/use-knowledge-map';
 import type { MapThread, PageDetails } from '@/lib/agent-controller/use-page-details';
@@ -64,6 +65,70 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+/** One agent that read the page: how often, when last, and whether it knows the last change. */
+function Reader({
+  agentId,
+  name,
+  page,
+  most,
+}: {
+  agentId: string;
+  name: string;
+  page: MapPage;
+  /** The reads of the agent that read it most. */
+  most: number;
+}) {
+  const { color } = useAgentLook(agentId);
+  const { count, last } = page.opens[agentId] ?? { count: 0, last: 0 };
+  return (
+    <li className="grid grid-cols-[2rem_minmax(0,1fr)] gap-3 text-[15px]">
+      <AgentFace agentId={agentId} className="size-8" />
+      <div>
+        <p className="flex flex-wrap justify-between gap-x-3">
+          <b className="font-semibold">{name}</b>
+          <span className={small}>
+            {count === 1 ? 'once' : `${count.toLocaleString()} times`}, last {when(last)}
+          </span>
+        </p>
+        <span
+          aria-hidden
+          className={cn(tintClass(color), 'mt-0.5 block h-1.5 rounded-full bg-(--tint)')}
+          style={{ width: `${Math.max(4, (count / most) * 100)}%` }}
+        />
+        {behindOn(page).includes(agentId) && (
+          <p className="mt-1 text-sm">Has not read the last change</p>
+        )}
+      </div>
+    </li>
+  );
+}
+
+const FIRST = 6;
+
+function Readers({ page, nameOf }: { page: MapPage; nameOf: (author: string) => string }) {
+  const [all, setAll] = useState(false);
+  const readers = readersOf(page);
+  const shown = all || readers.length <= FIRST + 2 ? readers : readers.slice(0, FIRST);
+  const most = page.opens[readers[0] ?? '']?.count ?? 1;
+  return (
+    <Section title={readers.length ? 'Who reads it' : 'No agent has read this page'}>
+      {readers.length > 0 && (
+        <ul className="flex flex-col gap-3">
+          {shown.map((id) => (
+            <Reader key={id} agentId={id} name={nameOf(`agent:${id}`)} page={page} most={most} />
+          ))}
+        </ul>
+      )}
+      {shown.length < readers.length && (
+        <button type="button" onClick={() => setAll(true)} className={cn(quietButton, 'mt-2')}>
+          See all {readers.length} agents
+        </button>
+      )}
+      {page.test && <p className={cn(small, 'mt-2')}>This page is made up.</p>}
+    </Section>
+  );
+}
+
 /**
  * One page, opened from the map (bead mastra-chat-kit-m7r.5): its text, notes, links both
  * ways, and every change with who made it and the conversation it was made in.
@@ -74,9 +139,6 @@ export function PageDetailsView({
   failed,
   topics,
   pages: loaded,
-  colorOf,
-  agentId,
-  opened,
   nameOf,
   onSelect,
   draft,
@@ -91,12 +153,6 @@ export function PageDetailsView({
   topics: MapTopic[];
   /** The pages on the map. */
   pages: MapPage[];
-  /** From `topicColors`. */
-  colorOf: (topicId: string | undefined) => number;
-  /** The agent in the middle. */
-  agentId: string;
-  /** How that agent read it, in words. */
-  opened: string;
   /** "Writer", "A person", "A folder", for an author. */
   nameOf: (author: string) => string;
   onSelect: (id: string) => void;
@@ -125,19 +181,13 @@ export function PageDetailsView({
         const to = byId.get(id);
         return to
           ? [
-              <li key={id} className={topicClass(colorOf(to.topicId))}>
+              <li key={id}>
                 <button
                   type="button"
                   onClick={() => onSelect(id)}
-                  className="flex min-h-10 items-center gap-2 rounded-xl bg-[color-mix(in_oklab,var(--topic)_13%,var(--card))] py-1 pr-3.5 pl-3 text-left text-[15px] hover:bg-[color-mix(in_oklab,var(--topic)_22%,var(--card))] focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
+                  className="flex min-h-10 items-center gap-2 rounded-xl bg-zinc-100 py-1 pr-3.5 pl-3 text-left text-[15px] hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
                 >
-                  <svg aria-hidden="true" viewBox="-15 -15 30 30" className="size-3.5 shrink-0">
-                    <PageMark
-                      color={colorOf(to.topicId)}
-                      r={12}
-                      opened={Boolean(to.opens[agentId]?.count)}
-                    />
-                  </svg>
+                  <PageDot page={to} className="size-[18px] shrink-0" />
                   {to.name}
                 </button>
               </li>,
@@ -174,12 +224,7 @@ export function PageDetailsView({
             nameOf={nameOf}
             markdown={markdown}
           />
-          <div className="flex items-center gap-3 border-t pt-5 text-[15px]">
-            <AgentFace agentId={agentId} className="size-8" />
-            <p>
-              {opened}.{page.test && ' This page is made up.'}
-            </p>
-          </div>
+          <Readers page={page} nameOf={nameOf} />
           {details.notes.length > 0 && (
             <Section title="Notes">
               <ul className="flex flex-col gap-3.5">

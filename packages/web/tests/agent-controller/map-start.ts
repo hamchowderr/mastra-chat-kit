@@ -1,6 +1,5 @@
 import type {
   KnowledgeMapStart,
-  MapConversation,
   MapLink,
   MapPage,
   MapReader,
@@ -45,8 +44,8 @@ export function totalsOf(pages: MapPage[]): MapTotals {
 }
 
 /** What the server starts a small map with. */
-export const startOf = (
-  pages: MapPage[],
-  links: MapLink[] = [],
-  conversations: MapConversation[] = [],
-): KnowledgeMapStart => ({ totals: totalsOf(pages), pages, links, conversations });
+export const startOf = (pages: MapPage[], links: MapLink[] = []): KnowledgeMapStart => ({
+  totals: totalsOf(pages),
+  pages,
+  links,
+});

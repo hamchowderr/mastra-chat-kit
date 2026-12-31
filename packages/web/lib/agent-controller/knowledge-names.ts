@@ -2,8 +2,8 @@
 // mastra-chat-kit-m7r.9). A name never covers a mark or another name: one without room is
 // left out, and shows when its page is pointed at. Plain numbers, no UI.
 
-import type { Placed } from './knowledge-circle';
-
+/** A round mark in a drawing. */
+export type Placed = { x: number; y: number; r: number };
 export type Box = { left: number; top: number; right: number; bottom: number };
 
 export type PlacedName = {
@@ -18,6 +18,8 @@ export type PlacedName = {
 /** Half a line of 14px text. */
 const HALF = 9;
 const LONGEST = 24;
+/** Free space between two names on one line. */
+const BETWEEN = 8;
 
 export const short = (text: string, max: number) =>
   text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
@@ -78,7 +80,7 @@ export function placeNames(
       const box = { left, right: left + width, top: middle - HALF, bottom: middle + HALF };
       if (!fits(box) || taken.some((other) => cover(box, other))) continue;
       if (marks.some((mark) => onMark(box, mark))) continue;
-      taken.push(box);
+      taken.push({ ...box, left: left - BETWEEN, right: box.right + BETWEEN });
       names.push({ id, text, x: at, y: middle + 5, anchor });
       break;
     }

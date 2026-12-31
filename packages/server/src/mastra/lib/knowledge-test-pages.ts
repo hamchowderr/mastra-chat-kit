@@ -5,7 +5,7 @@
  */
 
 /** Who wrote a page or opened it: a kit agent's id, or `person`. */
-export type TestAgent = 'chat' | 'research' | 'writer';
+export type TestAgent = 'chat' | 'code' | 'research' | 'review' | 'writer';
 export type TestWriter = TestAgent | 'person';
 
 /** key, name, writer, body, and hours since each agent last opened it with how many opens. */
@@ -81,7 +81,7 @@ export const TEST_TOPICS: TestTopic[] = [
         name: 'Returns',
         by: 'person',
         body: 'Unused items can come back within 30 days. Refunds follow (orders/refunds).',
-        opens: { chat: [3, 26], writer: [100, 2] },
+        opens: { chat: [3, 26], writer: [100, 2], review: [30, 3] },
         note: ['chat', 'A bike that was ridden counts as used.'],
       },
       {
@@ -89,21 +89,21 @@ export const TEST_TOPICS: TestTopic[] = [
         name: 'Refunds',
         by: 'chat',
         body: 'Refunds go to the card used at checkout. Amounts over 500 need a person to approve them.',
-        opens: { chat: [5, 18] },
+        opens: { chat: [5, 18], review: [6, 5] },
       },
       {
         key: 'order-changes',
         name: 'Order changes',
         by: 'chat',
         body: 'An order can change until it is packed. After that it is a return: (orders/returns).',
-        opens: { chat: [28, 7] },
+        opens: { chat: [28, 7], code: [26, 4] },
       },
       {
         key: 'cancelled-orders',
         name: 'Cancelled orders',
         by: 'chat',
         body: 'Cancel before packing and the refund starts the same day. See (orders/refunds).',
-        opens: { chat: [130, 2] },
+        opens: { chat: [130, 2], code: [50, 3] },
       },
       {
         key: 'gift-orders',
@@ -131,7 +131,7 @@ export const TEST_TOPICS: TestTopic[] = [
         name: 'Size guide',
         by: 'person',
         body: 'Measure the inside leg, then read the frame size from the table.',
-        opens: { chat: [4, 22], writer: [31, 5] },
+        opens: { chat: [4, 22], writer: [31, 5], code: [90, 2] },
       },
       {
         key: 'city-bikes',
@@ -188,7 +188,7 @@ export const TEST_TOPICS: TestTopic[] = [
         name: 'Delivery times',
         by: 'chat',
         body: 'Accessories take 2 days. Bikes take 5 days, because they are built first.',
-        opens: { chat: [1, 28], writer: [170, 1] },
+        opens: { chat: [1, 28], writer: [170, 1], code: [8, 6] },
       },
       {
         key: 'batteries',
@@ -230,14 +230,14 @@ export const TEST_TOPICS: TestTopic[] = [
         name: 'Tone of voice',
         by: 'person',
         body: 'Friendly and short. No slang, no exclamation marks.',
-        opens: { writer: [1, 34], chat: [110, 2] },
+        opens: { writer: [1, 34], chat: [110, 2], review: [9, 6] },
       },
       {
         key: 'newsletter',
         name: 'Newsletter',
         by: 'writer',
         body: 'Goes out on the first Tuesday. One product, one tip. Follow (marketing/tone-of-voice).',
-        opens: { writer: [4, 16] },
+        opens: { writer: [4, 16], review: [12, 4] },
       },
       {
         key: 'spring-campaign',
@@ -273,7 +273,7 @@ export const TEST_TOPICS: TestTopic[] = [
         name: 'Discounts',
         by: 'person',
         body: 'Clubs get 10%. Discounts do not add up.',
-        opens: { chat: [15, 7] },
+        opens: { chat: [15, 7], review: [20, 3] },
       },
       {
         key: 'invoices',

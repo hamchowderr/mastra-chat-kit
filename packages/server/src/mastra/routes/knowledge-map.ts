@@ -4,7 +4,7 @@
 //   GET    /agent-controller/knowledge/map              the topics and agents, counted; a small
 //                                                       map has every page and link they may read
 //   GET    /agent-controller/knowledge/pages            some pages of a large map, most read first:
-//                                                       ?topic= or ?agent=, with offset and limit
+//                                                       all, or ?topic= or ?agent=; offset, limit
 //   GET    /agent-controller/knowledge/pages/:id        one page's text, notes, changes and opens
 //   PATCH  /agent-controller/knowledge/pages/:id        its text, or the topic it is under
 //   DELETE /agent-controller/knowledge/pages/:id
@@ -69,14 +69,19 @@ export const createKnowledgeMapRoutes = (deps: KnowledgeMapDeps | undefined) => 
         const agentId = c.req.query('agent');
         const offset = Number(c.req.query('offset') ?? 0);
         const limit = Number(c.req.query('limit') ?? MAX_LIST);
-        const of =
-          agentId !== undefined ? { agentId } : topicId !== undefined ? { topicId } : undefined;
         const inRange = (n: number, from: number, to: number) =>
           Number.isInteger(n) && n >= from && n <= to;
-        if (!of || !inRange(offset, 0, Number.MAX_SAFE_INTEGER) || !inRange(limit, 1, MAX_LIST)) {
+        if (!inRange(offset, 0, Number.MAX_SAFE_INTEGER) || !inRange(limit, 1, MAX_LIST)) {
           return answer(c, BAD_REQUEST);
         }
-        return c.json(await source.pages(userOf(c), { ...of, offset, limit }));
+        return c.json(
+          await source.pages(userOf(c), {
+            offset,
+            limit,
+            ...(topicId !== undefined ? { topicId } : {}),
+            ...(agentId !== undefined ? { agentId } : {}),
+          }),
+        );
       },
     }),
     registerApiRoute('/agent-controller/knowledge/pages/:id', {

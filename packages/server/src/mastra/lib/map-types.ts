@@ -1,4 +1,5 @@
-import type { MapConversation, MapThread } from './map-conversations';
+/** A conversation of the signed-in user's. */
+export type MapThread = { id: string; title: string };
 
 // What the knowledge map's routes answer (lib/knowledge-map.ts). The web app has the same
 // shapes in lib/agent-controller/use-knowledge-map.ts and use-page-details.ts.
@@ -66,13 +67,11 @@ export type MapTotals = {
   agents: MapReader[];
 };
 
-/** What the map starts with. The last three are there when the whole map is small enough. */
+/** What the map starts with. Its pages and links are there when the whole map is small enough. */
 export type MapStart = {
   totals: MapTotals;
   pages?: MapPage[];
   links?: MapLink[];
-  /** The signed-in user's own, newest first. */
-  conversations?: MapConversation[];
 };
 
 /** Some pages of a large map: a topic's, or those an agent has read. */
@@ -83,7 +82,6 @@ export type MapPageList = {
   total: number;
   /** The links between these pages. */
   links: MapLink[];
-  conversations: MapConversation[];
 };
 
 /** What changed. */
@@ -93,8 +91,6 @@ export type KnowledgeMapUpdate = {
   removed: string[];
   /** Every link that now goes out from the pages in `of`. */
   links?: { of: string[]; links: MapLink[] };
-  /** Every conversation, when any changed and the map started with them. */
-  conversations?: MapConversation[];
   /** The counts, the topics and agents that changed, and the ids of those that are gone. */
   totals?: MapTotals & { gone: { topics: string[]; agents: string[] } };
 };

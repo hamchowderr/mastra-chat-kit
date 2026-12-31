@@ -1,7 +1,8 @@
 'use client';
 
 import { SHAPES } from '@meowsora/bloub-core';
-import { useAgentSeat } from '@/lib/agent-controller/agent-seats';
+import { createContext, useContext } from 'react';
+import { useAgentSeat, useAgentSeats } from '@/lib/agent-controller/agent-seats';
 import { cn } from '@/lib/utils';
 
 type ShapeId = (typeof SHAPES)[number]['id'];
@@ -91,8 +92,8 @@ export const BODY_COLORS = {
 /** How strongly a dimmed body shows. */
 export const DIM = 0.72;
 
-type Color = keyof typeof BODY_COLORS;
-type Look = { shape: ShapeId; color: Color };
+export type Color = keyof typeof BODY_COLORS;
+export type Look = { shape: ShapeId; color: Color };
 
 const COLORS = Object.keys(BODY_COLORS) as Color[];
 
@@ -130,13 +131,47 @@ export function seatLook(seat: number): Look {
   };
 }
 
-/** An agent's look. One without a saved seat gets a steady pick from its id. */
-export function useAgentLook(agentId: string): Look {
-  const seat = useAgentSeat(agentId);
+/** A look from a saved seat; without one, a steady pick from the agent's id. */
+function lookOf(agentId: string, seat: number | undefined): Look {
   if (seat !== undefined) return seatLook(seat);
   let h = 0;
   for (const ch of agentId) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return seatLook(h % LOOKS);
+}
+
+/**
+ * Looks for agents drawn together, at most twelve: each keeps its own, and one whose shape
+ * or color an earlier agent already has takes a free one, so none repeats.
+ */
+export function apartLooks(looks: Look[]): Look[] {
+  const apart = <T,>(all: T[], own: T[]): T[] => {
+    const free = all.filter((one) => !own.includes(one));
+    return own.map((one, i) => (own.indexOf(one) === i ? one : (free.shift() ?? one)));
+  };
+  const colors = apart(
+    COLORS,
+    looks.map((l) => l.color),
+  );
+  return apart(
+    FORMS,
+    looks.map((l) => l.shape),
+  ).map((shape, i) => ({ shape, color: colors[i] as Color }));
+}
+
+/** Looks that count inside a screen, by agent id, before the agents' own. */
+export const AgentLooks = createContext<ReadonlyMap<string, Look>>(new Map());
+
+/** The looks of agents drawn together, for `AgentLooks`. */
+export function useApartLooks(agentIds: string[]): ReadonlyMap<string, Look> {
+  const seats = useAgentSeats(agentIds);
+  const looks = apartLooks(agentIds.map((id, i) => lookOf(id, seats[i])));
+  return new Map(agentIds.flatMap((id, i) => (looks[i] ? [[id, looks[i]]] : [])));
+}
+
+/** An agent's look: the screen's (`AgentLooks`), else its own. */
+export function useAgentLook(agentId: string): Look {
+  const seat = useAgentSeat(agentId);
+  return useContext(AgentLooks).get(agentId) ?? lookOf(agentId, seat);
 }
 
 /** Bloub's outlines as SVG paths, with the widest point at most 108 from the middle. */

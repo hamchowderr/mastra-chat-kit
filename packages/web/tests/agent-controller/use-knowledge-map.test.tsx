@@ -58,7 +58,6 @@ describe('useKnowledgeMap', () => {
     expect(result.current.connected).toBe(true);
     expect(result.current.map).toEqual({
       totals: totalsOf([page('a'), page('b')]),
-      conversations: [],
       pages: [page('a'), page('b')],
       links: [link],
     });
@@ -114,7 +113,7 @@ describe('useKnowledgeMap', () => {
     const fetched = vi.fn(async (url: string) => {
       if (url.includes('research') && fails) throw new Error('offline');
       const agentId = url.split('agent=')[1] ?? '';
-      return Response.json({ pages: [read('a', agentId)], links: [], conversations: [] });
+      return Response.json({ pages: [read('a', agentId)], links: [] });
     });
     vi.stubGlobal('fetch', fetched);
     const { result, rerender } = renderHook(({ agent }) => useKnowledgeMap(agent), {
