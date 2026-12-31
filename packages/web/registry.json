@@ -167,6 +167,11 @@
           "target": "lib/agent-controller/use-agent-monitor.ts"
         },
         {
+          "path": "lib/agent-controller/use-card-actions.ts",
+          "type": "registry:lib",
+          "target": "lib/agent-controller/use-card-actions.ts"
+        },
+        {
           "path": "lib/agent-controller/live-feed.ts",
           "type": "registry:lib",
           "target": "lib/agent-controller/live-feed.ts"

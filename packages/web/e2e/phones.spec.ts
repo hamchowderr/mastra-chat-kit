@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { expectOneScreen, openCrew, story } from './crew';
 
 /**
  * The main screens on every phone in playwright.config.ts (PHONES), by tap: send a
@@ -61,8 +62,8 @@ test('send a message, then open Agents and Knowledge from the side menu', async 
   await expectNoSidewaysScroll(page);
   await agents.tap();
   await expect(page).toHaveURL(/\/monitor$/);
-  const card = page.locator('li[data-thread-id]').first();
-  await expect(card.getByText('Chat', { exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(story(page).getByRole('heading', { level: 2 })).toBeInViewport({ ratio: 1 });
+  await expectOneScreen(page);
   await expectNoSidewaysScroll(page);
 
   await page.goto('/');
@@ -92,3 +93,19 @@ test('start a group', async ({ page }) => {
   await expectNoSidewaysScroll(page);
   await expectChatBoxFits(page);
 });
+
+for (const count of [6, 200]) {
+  test(`${count} agents on one screen: approve one, then open another`, async ({ page }) => {
+    const { sent } = await openCrew(page, count);
+    await expectOneScreen(page);
+    await story(page).getByRole('button', { name: 'Approve' }).tap();
+    await expect.poll(() => sent.filter((s) => s.url.endsWith('/tool-approval')).length).toBe(1);
+    await expectOneScreen(page);
+    const row = page.getByRole('list', { name: 'Agents' });
+    const chat = row.getByRole('button', { name: /^Chat, / });
+    await chat.scrollIntoViewIfNeeded();
+    await chat.tap();
+    await expect(story(page).getByRole('heading', { name: 'Chat' })).toBeInViewport();
+    await expectOneScreen(page);
+  });
+}

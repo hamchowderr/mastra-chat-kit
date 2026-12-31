@@ -11,16 +11,9 @@ import {
   SquareIcon,
   XIcon,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AgentAvatar } from '@/components/monitor/agent-avatar';
 import { StatusMark } from '@/components/monitor/status-marks';
-import {
-  controllerSession,
-  failureReason,
-  notTakenReason,
-  SELF_SESSION,
-  workSession,
-} from '@/lib/agent-controller/controller-session';
 import {
   costLine,
   isUnread,
@@ -40,6 +33,7 @@ import {
   type UseAgentMonitorOptions,
   useAgentMonitor,
 } from '@/lib/agent-controller/use-agent-monitor';
+import { useCardActions } from '@/lib/agent-controller/use-card-actions';
 import { cn } from '@/lib/utils';
 
 /** "3 min", "45 s", "2 h" since `since`. */
@@ -52,7 +46,7 @@ export function elapsed(since: number, now: number): string {
 }
 
 /** Whether the system asks for reduced motion. */
-function useReducedMotion(): boolean {
+export function useReducedMotion(): boolean {
   const [reduced, setReduced] = useState(false);
   useEffect(() => {
     const query = window.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -94,72 +88,8 @@ function AgentCard({
   /** After Resume: read the schedules and threads again. */
   onChanged: () => void;
 }) {
-  const [busy, setBusy] = useState(false);
-  const session = () => controllerSession(card.work ? workSession(card.threadId) : SELF_SESSION);
+  const { busy, decide, stop, resume } = useCardActions({ onError, onChanged });
   const who = card.agentName === 'Chat' ? card.title : card.agentName;
-
-  const decide = async (approve: boolean) => {
-    if (!card.toolCallId) return;
-    setBusy(true);
-    try {
-      const ack = (await session().approveTool(card.toolCallId, approve)) as {
-        ok: boolean;
-        reason?: string;
-      };
-      if (!ack.ok) onError(notTakenReason(ack.reason));
-    } catch (err) {
-      onError(failureReason(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const stop = async () => {
-    setBusy(true);
-    try {
-      await session().abort();
-    } catch (err) {
-      onError(failureReason(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  // Resume what is on hold. A goal: Mastra's goal API on the thread's Session (the main chat
-  // switches to the thread first), with a spent budget raised by one more round (Mastra's
-  // docs-harness-goals.md: "Raise maxRuns, then resume the objective"), then one turn so the
-  // agent carries on. A schedule: Mastra's schedules.resume through the kit's route.
-  const resume = async () => {
-    const held = card.paused;
-    if (!held) return;
-    setBusy(true);
-    try {
-      if (held.kind === 'schedule') {
-        const res = await fetch(
-          `/api/agent-controller/schedules/${encodeURIComponent(held.scheduleId)}/resume`,
-          { method: 'POST' },
-        );
-        if (!res.ok) throw new Error(`Could not resume the schedule (${res.status}).`);
-      } else {
-        const s = session();
-        if (!card.work) {
-          const state = await s.state();
-          if (state.threadId !== card.threadId) await s.switchThread(card.threadId);
-        }
-        const budget = held.maxRuns ?? 50;
-        await s.updateGoal({
-          status: 'active',
-          ...(held.runsUsed >= budget ? { maxRuns: held.runsUsed + budget } : {}),
-        });
-        await s.sendMessage('Continue toward the goal.');
-      }
-      onChanged();
-    } catch (err) {
-      onError(failureReason(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const running = card.status === 'working' || card.status === 'quiet';
   const approval = card.status === 'needs-you' && card.waitingOn === 'approval' && card.toolCallId;
   const role = card.agentName === 'Chat' ? 'Main chat' : 'Work thread';
@@ -241,7 +171,7 @@ function AgentCard({
             <button
               type="button"
               disabled={busy}
-              onClick={() => decide(true)}
+              onClick={() => decide(card, true)}
               aria-label={`Approve, ${who}`}
               title="Approve"
               className={cn(iconButton, 'bg-primary text-primary-foreground')}
@@ -251,7 +181,7 @@ function AgentCard({
             <button
               type="button"
               disabled={busy}
-              onClick={() => decide(false)}
+              onClick={() => decide(card, false)}
               aria-label={`Decline, ${who}`}
               title="Decline"
               className={cn(iconButton, 'border bg-background')}
@@ -264,7 +194,7 @@ function AgentCard({
           <button
             type="button"
             disabled={busy}
-            onClick={resume}
+            onClick={() => resume(card)}
             aria-label={`Resume ${card.paused.kind}, ${who}`}
             className={cn(button, 'bg-primary text-primary-foreground')}
           >
@@ -276,7 +206,7 @@ function AgentCard({
           <button
             type="button"
             disabled={busy}
-            onClick={stop}
+            onClick={() => stop(card)}
             aria-label={`Stop, ${who}`}
             title="Stop"
             className={cn(iconButton, 'border bg-background')}
@@ -323,14 +253,6 @@ function CountChip({ count }: { count: SummaryCount }) {
   );
 }
 
-/** What the monitor knows, for a page that shows more above the rows. */
-export type MonitorView = {
-  cards: MonitorCard[];
-  connected: boolean;
-  /** Nothing moves: the person paused it, or their system asks for less motion. */
-  still: boolean;
-};
-
 /**
  * Every agent of the signed-in user as a row, waiting ones first, with approve, decline
  * and stop on the cards that need them (bead mastra-chat-kit-0z6.5). A question is
@@ -339,16 +261,8 @@ export type MonitorView = {
  */
 export function AgentMonitor({
   className,
-  title,
-  top,
   ...options
-}: UseAgentMonitorOptions & {
-  className?: string;
-  /** The heading over the rows, on a page with a name of its own. */
-  title?: string;
-  /** Shown above the heading. */
-  top?: (monitor: MonitorView) => ReactNode;
-}) {
+}: UseAgentMonitorOptions & { className?: string }) {
   const { cards, connected, system, announcement, now, refreshThreads, refreshSignal } =
     useAgentMonitor(options);
   const seen = useSeen();
@@ -390,13 +304,8 @@ export function AgentMonitor({
 
   return (
     <div className={cn('mx-auto flex w-full max-w-3xl flex-col gap-4 p-4 sm:p-6', className)}>
-      {top?.({ cards, connected, still })}
       <header className="flex flex-wrap items-center justify-between gap-2">
-        {title ? (
-          <h2 className="font-semibold text-lg">{title}</h2>
-        ) : (
-          <h1 className="font-semibold text-xl">Agents</h1>
-        )}
+        <h1 className="font-semibold text-xl">Agents</h1>
         <div className="flex flex-wrap gap-2">
           {alerts !== 'unsupported' && (
             <button

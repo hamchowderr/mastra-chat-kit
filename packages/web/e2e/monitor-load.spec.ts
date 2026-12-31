@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 /**
- * The agent monitor with 50 agents at once (bead mastra-chat-kit-0z6.6, load half).
+ * The Agents page with 50 agents at once (bead mastra-chat-kit-0z6.6, load half).
  * Opt-in: MONITOR_LOAD=1. Prints frame rate, memory and update delay as JSON.
  *
  * The page is the real /monitor build. Its two inputs are fed from the test so the rate
@@ -32,6 +32,7 @@ test('the monitor stays smooth and usable with 50 agents updating', async ({ pag
           updatedAt: now,
           parentThreadId: 'main',
           status: 'working',
+          agent: { id, name: `Load ${i + 1}` },
         })),
       },
     }),
@@ -48,6 +49,8 @@ test('the monitor stays smooth and usable with 50 agents updating', async ({ pag
       onerror: ((e: Event) => void) | null = null;
       constructor(public url: string) {
         super();
+        // The page's other feed, the knowledge map, stays silent.
+        if (!url.includes('/monitor')) return;
         (window as unknown as { __source: TestEventSource }).__source = this;
       }
       close() {}
@@ -78,7 +81,8 @@ test('the monitor stays smooth and usable with 50 agents updating', async ({ pag
       })),
     });
   }, ids);
-  await expect(page.locator('[data-thread-id]')).toHaveCount(AGENTS);
+  // The chat is there as well.
+  await expect(page.locator('[data-agent-id]')).toHaveCount(AGENTS + 1);
 
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Performance.enable');
@@ -115,9 +119,9 @@ test('the monitor stays smooth and usable with 50 agents updating', async ({ pag
           const threadId = list[i] as string;
           const tool = tools[n % tools.length] as string;
           const sent = performance.now();
-          const card = document.querySelector(`[data-thread-id="${threadId}"]`);
+          const card = document.querySelector(`[data-agent-id="${threadId}"]`);
           if (card) {
-            // The first change React commits to this card is the update reaching the screen.
+            // The first change React commits to this agent is the update reaching the screen.
             const seen = new MutationObserver(() => {
               delays.push(performance.now() - sent);
               seen.disconnect();
@@ -151,14 +155,10 @@ test('the monitor stays smooth and usable with 50 agents updating', async ({ pag
   );
   const heapAfter = await heap();
 
-  // Still usable while updates arrive: scroll, then approve a waiting agent.
-  await page.mouse.wheel(0, 2000);
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
-  await page
-    .getByRole('button', { name: /^Approve, / })
-    .first()
-    .click();
-  await expect.poll(() => approvals.length).toBeGreaterThan(0);
+  // Still usable while updates arrive: approve a waiting agent, then go on to the next.
+  const before = approvals.length;
+  await page.getByRole('button', { name: 'Approve' }).click();
+  await expect.poll(() => approvals.length).toBeGreaterThan(before);
 
   const sorted = [...result.delays].sort((a, b) => a - b);
   const pct = (p: number) => Math.round(sorted[Math.floor((sorted.length - 1) * p)] ?? 0);

@@ -323,7 +323,7 @@ export function useAgentMonitor(options: UseAgentMonitorOptions = {}) {
   const [system, setSystem] = useState<CommandSystem>();
   const [now, setNow] = useState(() => Date.now());
   const [refreshSignal, setRefreshSignal] = useState(0);
-  const { threads } = useThreads({ refreshSignal });
+  const { threads, loaded } = useThreads({ refreshSignal });
   const known = useRef(new Set<string>());
   const [schedules, setSchedules] = useState<MonitorSchedule[]>([]);
 
@@ -403,5 +403,15 @@ export function useAgentMonitor(options: UseAgentMonitorOptions = {}) {
 
   const refreshThreads = useCallback(() => setRefreshSignal((n) => n + 1), []);
 
-  return { cards, connected, system, announcement, now, refreshThreads, refreshSignal };
+  return {
+    cards,
+    /** The conversations' titles and agents are here. */
+    loaded,
+    connected,
+    system,
+    announcement,
+    now,
+    refreshThreads,
+    refreshSignal,
+  };
 }
