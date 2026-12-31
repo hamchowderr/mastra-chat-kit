@@ -161,17 +161,17 @@ function spread(marks: (Placed & { ring: number })[]) {
 
 /**
  * The Circle for one agent. An angle depends only on the pages and conversations shown, so
- * picking another agent moves marks nearer or farther, never around. `all` names the topics
+ * picking another agent moves marks nearer or farther, never around. `topicNames` has the topics
  * whose own page is not shown.
  */
 export function circleOf(
   pages: MapPage[],
   agentId: string,
   now: number,
-  all: MapPage[] = pages,
+  topicNames: { id: string; name: string }[] = pages,
   conversations: MapConversation[] = [],
 ): Circle {
-  const names = new Map(all.map((p) => [p.id, p.name]));
+  const names = new Map(topicNames.map((t) => [t.id, t.name]));
   const groups = new Map<string | undefined, MapPage[]>();
   for (const page of pages) {
     const group = groups.get(page.topicId);

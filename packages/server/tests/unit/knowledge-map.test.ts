@@ -1,14 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createChatKnowledge } from '../../src/mastra/lib/knowledge';
 import { createKnowledgeEdits } from '../../src/mastra/lib/knowledge-edits';
-import {
-  createKnowledgeMap,
-  type KnowledgeMap,
-  type KnowledgeMapUpdate,
-  type MapPageDetails,
-  mapUpdate,
-} from '../../src/mastra/lib/knowledge-map';
+import { createKnowledgeMap } from '../../src/mastra/lib/knowledge-map';
 import { addTestData, TEST_DATA_SCOPE, testOpens } from '../../src/mastra/lib/knowledge-test-data';
+import type { KnowledgeMapUpdate, MapPageDetails, MapStart } from '../../src/mastra/lib/map-types';
 import { createPageOpens } from '../../src/mastra/lib/page-opens';
 import { createKnowledgeMapRoutes } from '../../src/mastra/routes/knowledge-map';
 import { createTestDatabase, type TestDatabase } from '../helpers/database';
@@ -63,7 +58,7 @@ function routes(over: { testData?: boolean; heartbeatMs?: number; onError?: () =
 async function mapFor(resourceId?: string, options?: Parameters<typeof routes>[0]) {
   const call = ctx(resourceId ? { resourceId } : {});
   await find(routes(options), '/agent-controller/knowledge/map', 'GET').handler(call.c);
-  return call.captured.body as KnowledgeMap;
+  return call.captured.body as Required<MapStart>;
 }
 
 async function detailsFor(id: string, resourceId: string) {
@@ -245,7 +240,10 @@ describe('GET /agent-controller/knowledge/feed', () => {
     await vi.waitFor(() => {
       const updates = live.of('update') as KnowledgeMapUpdate[];
       expect(updates.flatMap((u) => u.pages.map((p) => p.id))).toEqual([added.id]);
-      expect(updates.at(-1)?.links).toHaveLength(1);
+      expect(updates.at(-1)?.links).toEqual({
+        of: [added.id],
+        links: [{ from: added.id, to: page.id, kind: 'body' }],
+      });
     });
 
     await opens.record({
@@ -325,16 +323,5 @@ describe('conversations on the map', () => {
     await writeIn('t-alice', 'refunds');
     await knowledge.removePage({ scope: ORG, path: 'refunds', author: 'user:alice' });
     expect((await mapFor('alice')).conversations).toEqual([]);
-  });
-
-  it('sends the conversations again only when they changed', () => {
-    const map: KnowledgeMap = { pages: [], links: [], conversations: [] };
-    const conversations = [{ id: 't', title: 'New', pages: [] }];
-    expect(mapUpdate(map, { ...map })).toBeUndefined();
-    expect(mapUpdate(map, { ...map, conversations })).toEqual({
-      pages: [],
-      removed: [],
-      conversations,
-    });
   });
 });

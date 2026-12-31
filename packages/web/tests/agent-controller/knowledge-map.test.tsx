@@ -5,6 +5,7 @@ import { KnowledgeMap } from '@/components/knowledge/knowledge-map';
 import type { AgentStatusRecord } from '@/lib/agent-controller/use-agent-monitor';
 import type { MapConversation, MapLink, MapPage } from '@/lib/agent-controller/use-knowledge-map';
 import { fakeController } from './fake-controller';
+import { startOf, totalsOf } from './map-start';
 
 // The knowledge map's page (bead mastra-chat-kit-m7r.4), fed by the map's and the monitor's
 // live feeds.
@@ -56,7 +57,10 @@ const openMap = (
 ) => {
   render(<KnowledgeMap />);
   emit('monitor', 'snapshot', { records: [], heartbeatMs: 60_000 });
-  emit('knowledge', 'snapshot', { pages, links, conversations, heartbeatMs: 60_000 });
+  emit('knowledge', 'snapshot', {
+    ...startOf(pages, links, conversations),
+    heartbeatMs: 60_000,
+  });
 };
 const mark = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}\\.`) });
 /** Picks an option behind the Filter button, and closes it again. */
@@ -162,7 +166,11 @@ describe('KnowledgeMap', () => {
   it('says when test data is shown, and only then', () => {
     openMap([page('a'), page('b', { test: true })]);
     expect(screen.getByText(/Showing test data: 1 of these 2 pages/)).toBeInTheDocument();
-    emit('knowledge', 'update', { pages: [], removed: ['b'] });
+    emit('knowledge', 'update', {
+      pages: [],
+      removed: ['b'],
+      totals: { ...totalsOf([page('a')]), gone: { topics: [], agents: [] } },
+    });
     expect(screen.queryByText(/test data/)).toBeNull();
   });
 
@@ -197,6 +205,8 @@ const DETAILS: Record<string, unknown> = {
     mentions: [{ id: 'n2', text: 'See guides', by: 'user:me', at: now, pageId: 'loose' }],
     linksTo: ['market'],
     linkedFrom: [],
+    linkedFromTotal: 0,
+    related: [],
     changes: [
       { id: 'c2', action: 'page-updated', by: 'user:me', at: now },
       {
@@ -478,5 +488,82 @@ describe('conversations', () => {
     expect(talks()).toHaveLength(2);
     filter('People');
     expect(talks().map((t) => t.dataset.threadId)).toEqual(['t/1']);
+  });
+});
+
+describe('a large map', () => {
+  const asked: string[] = [];
+  const LISTS: Record<string, MapPage[]> = {
+    chat: [page('guides', { topicId: 'guides', opens: { chat: { last: now, count: 3 } } })],
+    research: [],
+  };
+  beforeEach(() => {
+    asked.length = 0;
+    const others = globalThis.fetch;
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+      const [, agent, id] = String(url).match(/knowledge\/pages(?:\?agent=(.+)|\/(.+))$/) ?? [];
+      if (agent) {
+        asked.push(agent);
+        return Promise.resolve(
+          Response.json({ pages: LISTS[agent], total: 1, links: [], conversations: [] }),
+        );
+      }
+      if (id === 'far') {
+        const far = page('far', { topicId: 'guides', name: 'Far away' });
+        const near = page('near', { name: 'Not on the map' });
+        return Promise.resolve(
+          Response.json({
+            ...(DETAILS.guides as object),
+            page: { ...far, version: 1, body: 'Text' },
+            linksTo: [],
+            linkedFrom: ['near'],
+            linkedFromTotal: 1_201,
+            related: [near],
+          }),
+        );
+      }
+      if (String(url).includes('knowledge/search')) {
+        const hit = { pageId: 'far', name: 'Far away', excerpt: '', own: false, note: false };
+        return Promise.resolve(Response.json({ hits: [hit] }));
+      }
+      return others(url, init);
+    });
+    render(<KnowledgeMap />);
+    emit('monitor', 'snapshot', { records: [], heartbeatMs: 60_000 });
+    const totals = {
+      ...totalsOf([
+        ...(LISTS.chat ?? []),
+        page('m', {
+          opens: { zed: { last: 1, count: 1 }, research: { last: 1, count: 1 } },
+        }),
+      ]),
+      pages: 10_000,
+    };
+    emit('knowledge', 'snapshot', { totals, heartbeatMs: 60_000 });
+  });
+
+  it('loads the pages of the agent in the middle, and says how many there are in all', async () => {
+    expect(screen.getByText('Loading the pages Chat has read…')).toBeInTheDocument();
+    expect(await screen.findByText(/^Showing the 1 pages Chat reads most/)).toHaveTextContent(
+      'of 10,000 in all.',
+    );
+    expect(ids()).toEqual(['guides']);
+    // Agents come from the totals, not from the pages that happen to be loaded.
+    expect(screen.getByRole('button', { name: /Zed$/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Research$/ }));
+    expect(
+      await screen.findByText('Research has not read any of the 10,000 pages yet.'),
+    ).toBeInTheDocument();
+    expect(asked).toEqual(['chat', 'research']);
+  });
+
+  it('opens a page that is not loaded, with the names of the pages linked to it', async () => {
+    fireEvent.change(await screen.findByRole('searchbox', { name: 'Find a page' }), {
+      target: { value: 'far' },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Far away' }));
+    const panel = await screen.findByRole('complementary', { name: 'Page: Far away' });
+    expect(within(panel).getByRole('button', { name: 'Not on the map' })).toBeInTheDocument();
+    expect(within(panel).getByText(/And 1,200 more that link to this page/)).toBeInTheDocument();
   });
 });

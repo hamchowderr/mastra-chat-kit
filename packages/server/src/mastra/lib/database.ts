@@ -19,10 +19,18 @@ export type Database = {
   readonly counter: string;
 };
 
+/** `client` is for the kit's own tables only: it opens its connection again when it was refused. */
 export function libsqlDatabase(client: Client): Database {
   return {
     run: async (sql, values = []) =>
-      (await whenFree(() => client.execute({ sql, args: values }))).rows,
+      (
+        await whenFree(
+          () => client.execute({ sql, args: values }),
+          // A refused statement stays half open on its connection (@libsql/client 0.18.0),
+          // which can then be refused for good, long after the lock is gone.
+          () => client.reconnect(),
+        )
+      ).rows,
     table: (name) => name,
     counter: 'INTEGER PRIMARY KEY AUTOINCREMENT',
   };

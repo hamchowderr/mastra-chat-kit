@@ -25,7 +25,11 @@ export type PageDetails = {
   /** Notes on other pages that mention this one. */
   mentions: (MapNote & { pageId: string })[];
   linksTo: string[];
+  /** The most read ones, when there are many. */
   linkedFrom: string[];
+  linkedFromTotal: number;
+  /** The pages named above, which a large map may not have loaded. */
+  related: MapPage[];
   /** Newest first. */
   changes: PageChange[];
   opens: { agentId: string; at: number; thread?: MapThread }[];

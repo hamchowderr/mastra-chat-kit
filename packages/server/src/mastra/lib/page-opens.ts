@@ -34,12 +34,34 @@ export type OpenSummary = { pageId: string; agentId: string; last: number; count
 /** One agent's opens of one page in one conversation. `last` is epoch ms. */
 export type ThreadOpen = { threadId: string; pageId: string; agentId: string; last: number };
 
-/** The saved opens, in a table of the kit's own. The table is made on first use. */
+/** How long single opens are kept, for a page's history. The counts are kept for good. */
+const HISTORY_MS = 90 * 24 * 3_600_000;
+const DAY_MS = 24 * 3_600_000;
+
+/**
+ * The saved opens, in two tables of the kit's own, made on first use: one row per agent and
+ * page with the count and the last time, and each single open of the last 90 days.
+ *
+ * The writes are single statements, in an order that a stop halfway cannot spoil.
+ */
 export function createPageOpens(database: Database) {
   const table = database.table('chat_kit_page_opens');
-  const listeners = new Set<() => void>();
-  const changed = () => {
-    for (const listener of listeners) listener();
+  const totals = database.table('chat_kit_page_reads');
+  const listeners = new Set<(pageIds: string[]) => void>();
+  const changed = (...pageIds: string[]) => {
+    for (const listener of listeners) listener(pageIds);
+  };
+  /** Adds rows to the totals: a pair already there gets the counts together, and the later time. */
+  const add = (rows: string) => `INSERT INTO ${totals} AS t (page_id, agent_id, opens, last_at)
+    ${rows} ON CONFLICT (page_id, agent_id) DO UPDATE SET
+      opens = t.opens + excluded.opens,
+      last_at = CASE WHEN excluded.last_at > t.last_at THEN excluded.last_at ELSE t.last_at END`;
+
+  let pruned = 0;
+  const prune = async (now: number) => {
+    if (now - pruned < DAY_MS) return;
+    pruned = now;
+    await database.run(`DELETE FROM ${table} WHERE opened_at < ?`, [now - HISTORY_MS]);
   };
   const create = async () => {
     await database.run(`CREATE TABLE IF NOT EXISTS ${table} (
@@ -53,6 +75,19 @@ export function createPageOpens(database: Database) {
     await database.run(
       `CREATE INDEX IF NOT EXISTS chat_kit_page_opens_page ON ${table} (page_id, opened_at)`,
     );
+    await database.run(`CREATE TABLE IF NOT EXISTS ${totals} (
+      page_id TEXT NOT NULL,
+      agent_id TEXT NOT NULL,
+      opens BIGINT NOT NULL,
+      last_at BIGINT NOT NULL,
+      PRIMARY KEY (page_id, agent_id)
+    )`);
+    // Opens from before the totals are counted in once, before the old ones are deleted.
+    await database.run(`INSERT INTO ${totals} (page_id, agent_id, opens, last_at)
+      SELECT page_id, agent_id, COUNT(*), MAX(opened_at) FROM ${table}
+      WHERE NOT EXISTS (SELECT 1 FROM ${totals})
+      GROUP BY page_id, agent_id ON CONFLICT DO NOTHING`);
+    await prune(Date.now());
   };
   let ready: Promise<void> | undefined;
   const run: Database['run'] = async (sql, values) => {
@@ -69,13 +104,15 @@ export function createPageOpens(database: Database) {
         `INSERT INTO ${table} (page_id, agent_id, resource_id, thread_id, opened_at) VALUES (?, ?, ?, ?, ?)`,
         [open.pageId, open.agentId, open.resourceId, open.threadId, open.at],
       );
-      changed();
+      await run(add('VALUES (?, ?, 1, ?)'), [open.pageId, open.agentId, open.at]);
+      changed(open.pageId);
+      await prune(Date.now());
     },
-    /** Every open, or one page's, newest first. */
-    async list(pageId?: string): Promise<PageOpen[]> {
+    /** The single opens of the last 90 days, or one page's, newest first. */
+    async list(pageId?: string, limit = 1000): Promise<PageOpen[]> {
       const rows = await run(
-        `SELECT * FROM ${table} ${pageId ? 'WHERE page_id = ?' : ''} ORDER BY opened_at DESC, id DESC`,
-        pageId ? [pageId] : [],
+        `SELECT * FROM ${table} ${pageId ? 'WHERE page_id = ?' : ''} ORDER BY opened_at DESC, id DESC LIMIT ?`,
+        [...(pageId ? [pageId] : []), limit],
       );
       return rows.map((r) => ({
         pageId: String(r.page_id),
@@ -88,23 +125,31 @@ export function createPageOpens(database: Database) {
     /** A page was deleted: its opens go too. */
     async removePage(pageId: string): Promise<void> {
       await run(`DELETE FROM ${table} WHERE page_id = ?`, [pageId]);
-      changed();
+      await run(`DELETE FROM ${totals} WHERE page_id = ?`, [pageId]);
+      changed(pageId);
     },
     /** A page was merged into another: its opens count for that one. */
     async mergePage(fromId: string, intoId: string): Promise<void> {
       await run(`UPDATE ${table} SET page_id = ? WHERE page_id = ?`, [intoId, fromId]);
-      changed();
+      await run(
+        add(`SELECT CAST(? AS TEXT), agent_id, opens, last_at FROM ${totals} WHERE page_id = ?`),
+        [intoId, fromId],
+      );
+      await run(`DELETE FROM ${totals} WHERE page_id = ?`, [fromId]);
+      changed(fromId, intoId);
     },
-    /** Each page's last open and number of opens, per agent. */
-    async summary(): Promise<OpenSummary[]> {
+    /** Each page's last open and number of opens, per agent: every page's, or these pages'. */
+    async summary(pageIds?: string[]): Promise<OpenSummary[]> {
+      if (pageIds?.length === 0) return [];
       const rows = await run(
-        `SELECT page_id, agent_id, MAX(opened_at) AS last, COUNT(*) AS count FROM ${table} GROUP BY page_id, agent_id`,
+        `SELECT page_id, agent_id, opens, last_at FROM ${totals} ${pageIds ? `WHERE page_id IN (${pageIds.map(() => '?').join(', ')})` : ''}`,
+        pageIds,
       );
       return rows.map((r) => ({
         pageId: String(r.page_id),
         agentId: String(r.agent_id),
-        last: Number(r.last),
-        count: Number(r.count),
+        last: Number(r.last_at),
+        count: Number(r.opens),
       }));
     },
     /** A user's opens by conversation, each page's last one per agent. */
@@ -120,8 +165,8 @@ export function createPageOpens(database: Database) {
         last: Number(r.last),
       }));
     },
-    /** Called when the saved opens changed. Returns an unsubscribe. */
-    onChange(listener: () => void): () => void {
+    /** Called with the pages whose saved opens changed. Returns an unsubscribe. */
+    onChange(listener: (pageIds: string[]) => void): () => void {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },

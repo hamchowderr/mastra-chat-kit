@@ -1,0 +1,125 @@
+import type { MapConversation, MapThread } from './map-conversations';
+
+// What the knowledge map's routes answer (lib/knowledge-map.ts). The web app has the same
+// shapes in lib/agent-controller/use-knowledge-map.ts and use-page-details.ts.
+
+/** One agent's opens of a page. `last` is epoch ms. */
+export type MapOpens = { last: number; count: number };
+
+export type MapPage = {
+  id: string;
+  name: string;
+  description?: string;
+  /** The page's address inside its scope (`guides/memory`), when every step has a key. */
+  path?: string;
+  /** The top page this one belongs under; a topic is its own. Missing: no topic yet. */
+  topicId?: string;
+  /** Epoch ms. */
+  createdAt: number;
+  updatedAt: number;
+  /** Who made the last change: `agent:<id>`, `user:<id>`, `sync:<source>` or `host`. */
+  updatedBy: string;
+  notes: number;
+  /** By agent id. */
+  opens: Record<string, MapOpens>;
+  /** The signed-in user's own page, not a shared one. */
+  own?: true;
+  /** Made up (KNOWLEDGE_TEST_DATA). */
+  test?: true;
+};
+
+/** A link in a page's text, or in a note on it. */
+export type MapLink = { from: string; to: string; kind: 'body' | 'note' };
+
+export type MapTopic = {
+  /** The top page's id; empty for the pages without a topic. */
+  id: string;
+  name: string;
+  createdAt: number;
+  /** How many pages it has, its own included. */
+  pages: number;
+  /** The agents that read it most, by agent id. Missing where there are too many topics. */
+  readers?: Record<string, MapOpens>;
+  own?: true;
+  test?: true;
+};
+
+export type MapReader = {
+  /** The agent's id. */
+  id: string;
+  /** How many pages it has read, how often in all, and when last. */
+  pages: number;
+  count: number;
+  last: number;
+  /** The topic it reads most. */
+  topicId: string;
+};
+
+/** The map without its pages: small, however many pages there are. */
+export type MapTotals = {
+  pages: number;
+  /** How many of them are made up. */
+  test: number;
+  /** Most pages first. */
+  topics: MapTopic[];
+  /** Most reads first. */
+  agents: MapReader[];
+};
+
+/** What the map starts with. The last three are there when the whole map is small enough. */
+export type MapStart = {
+  totals: MapTotals;
+  pages?: MapPage[];
+  links?: MapLink[];
+  /** The signed-in user's own, newest first. */
+  conversations?: MapConversation[];
+};
+
+/** Some pages of a large map: a topic's, or those an agent has read. */
+export type MapPageList = {
+  /** Most read first. */
+  pages: MapPage[];
+  /** How many there are in all. */
+  total: number;
+  /** The links between these pages. */
+  links: MapLink[];
+  conversations: MapConversation[];
+};
+
+/** What changed. */
+export type KnowledgeMapUpdate = {
+  /** New and changed pages, whole. */
+  pages: MapPage[];
+  removed: string[];
+  /** Every link that now goes out from the pages in `of`. */
+  links?: { of: string[]; links: MapLink[] };
+  /** Every conversation, when any changed and the map started with them. */
+  conversations?: MapConversation[];
+  /** The counts, the topics and agents that changed, and the ids of those that are gone. */
+  totals?: MapTotals & { gone: { topics: string[]; agents: string[] } };
+};
+
+export type MapNote = {
+  id: string;
+  text: string;
+  by: string;
+  at: number;
+  thread?: MapThread;
+};
+
+export type MapPageDetails = {
+  page: MapPage & { body: string; version: number };
+  notes: MapNote[];
+  /** Notes on other pages that mention this one. */
+  mentions: (MapNote & { pageId: string })[];
+  linksTo: string[];
+  /** The most read ones, when there are many. */
+  linkedFrom: string[];
+  linkedFromTotal: number;
+  /** The pages named above, for a map that has not loaded them. */
+  related: MapPage[];
+  /** Newest first. */
+  changes: { id: string; action: string; by: string; at: number; thread?: MapThread }[];
+  /** Newest first. */
+  opens: { agentId: string; at: number; thread?: MapThread }[];
+};
