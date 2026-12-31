@@ -49,6 +49,8 @@ export function turnText(content: AgentControllerContentPart[]): string {
 /**
  * The actions under an assistant reply: Copy (its text, without tool calls) and, when the
  * skin passes `onBranch`, Branch (a new conversation that keeps the history up to here).
+ * They show on hover, so the row takes no height of its own: it hangs in the space before the
+ * next message (`gap-8` in ConversationContent, as tall as the buttons).
  */
 export function CopyTurn({
   content,
@@ -58,7 +60,7 @@ export function CopyTurn({
   onBranch?: (() => void) | undefined;
 }) {
   return (
-    <MessageActions>
+    <MessageActions className="-mt-2 -mb-8">
       <MessageAction
         tooltip="Copy"
         label="Copy"

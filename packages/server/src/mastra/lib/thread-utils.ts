@@ -1,4 +1,4 @@
-import { START_THREAD_TOOL } from './work-thread-info';
+import { groupTitle, START_THREAD_TOOL, workThreadOf } from './work-thread-info';
 
 /**
  * Helpers for the chat-history sidebar thread routes. Mastra message content is
@@ -89,7 +89,7 @@ export function firstUserText(messages: any[]): string {
 export function threadTitle(thread: any, firstUserMessage?: string): string {
   const title = typeof thread?.title === 'string' ? thread.title.trim() : '';
   if (title) {
-    return title;
+    return groupTitle(title, workThreadOf(thread)?.members ?? []);
   }
   const fm = (firstUserMessage ?? '').trim();
   if (fm) {

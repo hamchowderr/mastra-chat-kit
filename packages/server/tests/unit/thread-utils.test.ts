@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { firstUserText, isShownMessage } from '../../src/mastra/lib/thread-utils';
+import { firstUserText, isShownMessage, threadTitle } from '../../src/mastra/lib/thread-utils';
+import { WORK_THREAD_KEY } from '../../src/mastra/lib/work-thread-info';
 
 /** A stored signal as @mastra/core's signalToDBMessage writes it. */
 function signal(type: string, text: string, attributes?: Record<string, string>) {
@@ -45,5 +46,32 @@ describe('firstUserText', () => {
       signal('user', 'Plan the launch'),
     ];
     expect(firstUserText(msgs)).toBe('Plan the launch');
+  });
+});
+
+describe('threadTitle', () => {
+  const members = [
+    { id: 'writer', name: 'Writer' },
+    { id: 'review', name: 'Reviewer' },
+  ];
+  const group = (title: string) =>
+    threadTitle({
+      title,
+      metadata: { [WORK_THREAD_KEY]: { parentThreadId: 'm', status: 'done', members } },
+    });
+
+  it('titles a group without the @ of its members', () => {
+    expect(group('@Writer @Reviewer Name the newsletter.')).toBe('Name the newsletter.');
+    expect(group('@writer and @review, name the newsletter')).toBe('Name the newsletter');
+    expect(group('Ask @Writer for a name')).toBe('Ask Writer for a name');
+    expect(group('@Writer @Reviewer')).toBe('Writer Reviewer');
+  });
+
+  it('keeps any other @', () => {
+    expect(group('Update @mastra/core and mail me@writer.com')).toBe(
+      'Update @mastra/core and mail me@writer.com',
+    );
+    expect(group('@Writers guild')).toBe('@Writers guild');
+    expect(threadTitle({ title: '@Writer hello' })).toBe('@Writer hello');
   });
 });

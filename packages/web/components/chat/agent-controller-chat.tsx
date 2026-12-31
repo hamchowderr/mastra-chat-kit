@@ -261,7 +261,7 @@ export function AgentControllerChat({
         </div>
       ) : (
         <Conversation className="flex-1">
-          <ConversationContent className="mx-auto w-full max-w-3xl pt-10">
+          <ConversationContent className="mx-auto w-full max-w-3xl pt-10 pb-8">
             {/* Goal card pinned above the conversation — the live judge verdict for the
                 active objective (updates as goal_evaluation events stream in). */}
             {goal && <GoalCard goal={goal} onClear={clearGoal} />}

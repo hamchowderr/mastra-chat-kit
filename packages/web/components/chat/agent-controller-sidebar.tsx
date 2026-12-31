@@ -4,7 +4,7 @@ import {
   ActivityIcon,
   ArchiveIcon,
   ArchiveRestoreIcon,
-  CircleDotIcon,
+  BookOpenIcon,
   MoreHorizontalIcon,
   PanelLeftIcon,
   PencilIcon,
@@ -255,7 +255,7 @@ export function AgentControllerSidebar({
           ) : null}
           {agentsHref ? <NavRow icon={ActivityIcon} label="Agents" href={agentsHref} /> : null}
           {knowledgeHref ? (
-            <NavRow icon={CircleDotIcon} label="Knowledge" href={knowledgeHref} />
+            <NavRow icon={BookOpenIcon} label="Knowledge" href={knowledgeHref} />
           ) : null}
         </nav>
 
