@@ -376,6 +376,11 @@
           "target": "src/mastra/routes/controller-guard.ts"
         },
         {
+          "path": "../server/src/mastra/routes/request-checks.ts",
+          "type": "registry:file",
+          "target": "src/mastra/routes/request-checks.ts"
+        },
+        {
           "path": "../server/src/mastra/lib/agent-seats.ts",
           "type": "registry:file",
           "target": "src/mastra/lib/agent-seats.ts"

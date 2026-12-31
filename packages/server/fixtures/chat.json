@@ -1,6 +1,59 @@
 {
   "fixtures": [
     {
+      "_comment": "THE SINGLE AGENT (agents/assistant.ts, tests/integration/assistant.test.ts). save_note waits for approval; the reply after it is the same for approve and decline, so tests read the tool's own output.",
+      "match": { "userMessage": "Save a note: buy oat milk.", "hasToolResult": false },
+      "response": {
+        "toolCalls": [
+          { "id": "toolu_note_save", "name": "save_note", "arguments": { "text": "buy oat milk" } }
+        ]
+      }
+    },
+    {
+      "match": { "toolCallId": "toolu_note_save" },
+      "response": { "content": "That is settled." }
+    },
+    {
+      "match": { "userMessage": "Which notes do I have?", "hasToolResult": false },
+      "response": {
+        "toolCalls": [{ "id": "toolu_note_list", "name": "list_notes", "arguments": {} }]
+      }
+    },
+    {
+      "match": { "toolCallId": "toolu_note_list" },
+      "response": { "content": "Those are your notes." }
+    },
+    {
+      "_comment": "The helper sees the user's message too, so its own instructions tell its model call apart from the assistant's.",
+      "match": { "systemMessage": "You tidy saved notes.", "hasToolResult": false },
+      "response": {
+        "toolCalls": [
+          { "id": "toolu_note_delete", "name": "delete_note", "arguments": { "id": "1" } }
+        ]
+      }
+    },
+    {
+      "_comment": "The helper: the assistant hands the task over, and the helper's delete_note waits in the assistant's conversation.",
+      "match": { "userMessage": "Tidy up my notes.", "hasToolResult": false },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_note_tidy",
+            "name": "agent-noteKeeper",
+            "arguments": { "prompt": "Remove the oat milk reminder." }
+          }
+        ]
+      }
+    },
+    {
+      "match": { "toolCallId": "toolu_note_delete" },
+      "response": { "content": "The helper is finished." }
+    },
+    {
+      "match": { "toolCallId": "toolu_note_tidy" },
+      "response": { "content": "Your notes are tidy." }
+    },
+    {
       "_comment": "MONITOR TRUTH AUDIT (tests/integration/agent-status.test.ts): a model call that fails, so a crashed run can be checked.",
       "match": { "userMessage": "Monitor audit: crash this run." },
       "response": {

@@ -17,6 +17,7 @@ import { PinoLogger } from '@mastra/loggers';
 import { MastraStorageExporter, Observability, SensitiveDataFilter } from '@mastra/observability';
 import { KNOWLEDGE_ROUTES, MASTRA_KNOWLEDGE_PRINCIPALS_KEY } from '@mastra/server/server-adapter';
 import { embed } from 'ai';
+import { assistantAgent } from './agents/assistant';
 import { chatAgent } from './agents/chat';
 import {
   CHAT_RESOURCE_ID,
@@ -55,6 +56,7 @@ import { readWorkspaceFile, readWorkspaceTree } from './lib/workspace-files';
 // web layer speaks), everything below is this repo's reference implementation.
 // Handlers reach the Mastra instance through the Hono context (`c.get('mastra')`),
 // never by importing it from here, which would be circular.
+import { agentGuard } from './routes/agent-guard';
 import { createControllerRoutes } from './routes/controller';
 import { controllerGuard } from './routes/controller-guard';
 import { createKnowledgeRoutes } from './routes/knowledge';
@@ -199,6 +201,13 @@ const serverConfig = {
         ...specialists(features).map((s) => specialistModeId(s.id)),
       ]),
     }),
+    // Mastra's own agent routes, for a chat with one plain agent (agents/assistant.ts).
+    ...agentGuard({
+      agentIds: new Set(['assistant']),
+      defaultResourceId: CHAT_RESOURCE_ID,
+      auth,
+      modelAllowlist: chatServerDeps.modelAllowlist,
+    }),
     {
       path: '/api/knowledge/*',
       handler: async (c: KnowledgeRouteContext, next: () => Promise<void>) => {
@@ -216,7 +225,7 @@ const serverConfig = {
 
 export const mastra = new Mastra({
   server: serverConfig,
-  agents: { chat: chatAgent },
+  agents: { chat: chatAgent, assistant: assistantAgent },
   // Registered so the controller runs on THIS Mastra (and its observability). Left
   // unregistered, its init() moves chatAgent onto an internal Mastra with no
   // tracing, and no run creates spans (mastra-chat-kit-9m3).
