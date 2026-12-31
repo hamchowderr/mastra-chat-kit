@@ -136,6 +136,45 @@ describe('GET /agent-controller/knowledge/map', () => {
   });
 });
 
+describe('GET /agent-controller/knowledge/table', () => {
+  const ask = async (query: Record<string, string>) => {
+    const call = ctx({ resourceId: 'me', query });
+    await find(routes(), '/agent-controller/knowledge/table', 'GET').handler(call.c);
+    return call.captured;
+  };
+
+  it('counts the pages every agent asked for has read', async () => {
+    const page = await write(ORG, 'returns');
+    await write(ORG, 'bikes');
+    for (const agentId of ['chat', 'a,b']) {
+      await opens.record({
+        pageId: page.id,
+        agentId,
+        resourceId: 'me',
+        threadId: 't-alice',
+        at: 1,
+      });
+    }
+    const row = { topicId: '', name: '', pages: 2 };
+    // An id with a comma in it is still one column.
+    expect(await ask({ columns: 'chat,a%2Cb,data' })).toEqual({
+      status: 200,
+      body: { rows: [{ ...row, by: { chat: 1, 'a,b': 1 } }] },
+    });
+    expect((await ask({ groups: '1' })).body).toEqual({ rows: [{ ...row, by: { 'g:': 1 } }] });
+    expect((await ask({ groups: '0', look: 'nobody' })).body).toEqual({
+      rows: [{ ...row, pages: 1, by: {} }],
+    });
+  });
+
+  it.each<Record<string, string>>([
+    {},
+    { groups: 'x' },
+    { columns: '%' },
+    { groups: '1', by: 'me' },
+  ])('refuses %o', async (query) => expect((await ask(query)).status).toBe(400));
+});
+
 describe('GET /agent-controller/knowledge/pages', () => {
   const ask = async (query: Record<string, string>) => {
     const call = ctx({ resourceId: 'me', query });
@@ -177,6 +216,10 @@ describe('GET /agent-controller/knowledge/pages', () => {
     { groupsAfter: 'x' },
     { since: '1.5' },
     { by: 'me' },
+    { look: 'new' },
+    { with: 'chat' },
+    { order: 'latest' },
+    { agent: 'chat', order: 'name' },
   ])('refuses %o', async (query) => expect((await ask(query)).status).toBe(400));
 });
 

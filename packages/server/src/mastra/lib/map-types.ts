@@ -78,6 +78,18 @@ export type MapStart = {
   links?: MapLink[];
 };
 
+/**
+ * What a page can stand out by: changed since an agent read it, read by three or more, by only
+ * one, or by nobody.
+ */
+export type MapLook = 'behind' | 'shared' | 'one' | 'nobody';
+
+/** How many pages of each topic the table's columns have read, by an agent's or group's id. */
+export type MapTable = {
+  /** Most pages first. */
+  rows: { topicId: string; name: string; pages: number; by: Record<string, number> }[];
+};
+
 /** Some pages of a large map, and what is in all of those asked for. */
 export type MapPageList = {
   /** Most read first. */
@@ -90,6 +102,8 @@ export type MapPageList = {
   topics?: MapTopic[];
   /** The agents that read the most of them. */
   agents: MapReader[];
+  /** How many there are of each, whichever one was asked for. */
+  looks: Record<MapLook, number>;
 };
 
 /** What changed. */

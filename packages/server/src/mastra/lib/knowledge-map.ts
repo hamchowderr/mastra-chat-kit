@@ -19,7 +19,8 @@ import {
   type KnowledgeIndex,
   type Reader,
 } from './knowledge-index';
-import { groupsOf, totalsOf } from './map-totals';
+import { inScope, type MapColumns, type MapScope, tableOf } from './map-scope';
+import { totalsOf } from './map-totals';
 import type {
   KnowledgeMapUpdate,
   MapNote,
@@ -27,6 +28,7 @@ import type {
   MapPageDetails,
   MapPageList,
   MapStart,
+  MapTable,
   MapThread,
 } from './map-types';
 import type { PageOpen } from './page-opens';
@@ -72,22 +74,12 @@ export type MapWatcher = {
   failed: (error: unknown) => void;
 };
 
-/** Which pages of a large map. Each of these leaves some out; with none it is all of them. */
-export type MapListQuery = {
+/** Which pages of a large map, and which part of them. */
+export type MapListQuery = MapScope & {
   offset: number;
   limit: number;
-  /** Empty for the pages without a topic. */
-  topicId?: string;
-  /** Pages this agent has read. */
-  agentId?: string;
-  /** Pages read by any agent that reads this topic most. */
-  group?: string;
-  /** The same for every group after this many of the largest. */
-  groupsAfter?: number;
-  /** Who wrote the page last: agents, or people and folders. */
-  writtenBy?: 'agents' | 'people';
-  /** Read or changed since then, epoch ms. */
-  since?: number;
+  /** The ones the agent read last come first, not those it read most. */
+  latest?: true;
 };
 
 type Held = {
@@ -229,38 +221,34 @@ export function createKnowledgeMap(config: KnowledgeMapConfig) {
   /** Some pages of the map, the most read first. */
   const pages = (resourceId: string, query: MapListQuery): Promise<MapPageList> =>
     using(resourceId, (index) => {
-      const { agentId, topicId, group, groupsAfter, writtenBy, since } = query;
       const { agents } = index.totals();
-      const members =
-        group === undefined && groupsAfter === undefined
-          ? undefined
-          : groupsOf(agents).flatMap(([id, ids], i) =>
-              id === group || (groupsAfter !== undefined && i >= groupsAfter) ? ids : [],
-            );
-      const found = [...index.views.values()].filter(
-        (page) =>
-          (agentId === undefined || page.opens[agentId]) &&
-          (topicId === undefined || (page.topicId ?? '') === topicId) &&
-          (!members || members.some((id) => page.opens[id])) &&
-          (!writtenBy || page.updatedBy.startsWith('agent:') === (writtenBy === 'agents')) &&
-          (since === undefined ||
-            page.updatedAt >= since ||
-            Object.values(page.opens).some(({ last }) => last >= since)),
-      );
+      const { found, looks, asked } = inScope(index.views.values(), agents, query);
       const totals = totalsOf(new Map(found.map((p) => [p.id, p])), {
         all: index.views,
         mainTopics: new Map(agents.map((a) => [a.id, a.topicId])),
-        asked: agentId === undefined ? members : [agentId],
+        asked,
       });
-      const list = byReads(found, agentId).slice(query.offset, query.offset + query.limit);
+      const { agentId, topicId, offset, limit, latest } = query;
+      const list = byReads(found, agentId, latest).slice(offset, offset + limit);
       const ids = new Set(list.map((p) => p.id));
       return {
         pages: list,
         total: found.length,
         links: [...ids].flatMap((id) => index.linksFrom(id).filter((l) => ids.has(l.to))),
         ...(topicId === undefined ? { topics: totals.topics } : {}),
-        agents: totals.agents.sort((a, b) => b.pages - a.pages).slice(0, MAX_READERS),
+        agents: totals.agents
+          .sort((a, b) => b.pages - a.pages || (a.id < b.id ? -1 : 1))
+          .slice(0, MAX_READERS),
+        looks,
       };
+    });
+
+  /** How many pages of each topic every agent, or group of agents, has read. */
+  const table = (resourceId: string, scope: MapScope, columns: MapColumns): Promise<MapTable> =>
+    using(resourceId, (index) => {
+      const { agents } = index.totals();
+      const { found } = inScope(index.views.values(), agents, scope);
+      return tableOf(found, index.views, agents, columns);
     });
 
   /** One page with its text, notes, links, changes and opens; undefined when it can't be read. */
@@ -341,17 +329,19 @@ export function createKnowledgeMap(config: KnowledgeMapConfig) {
       };
     });
 
-  return { map, pages, details, watch };
+  return { map, pages, table, details, watch };
 }
 
 export type KnowledgeMapSource = ReturnType<typeof createKnowledgeMap>;
 
-/** The most read first, by one agent or by all; then by name. */
-function byReads(pages: MapPage[], agentId?: string): MapPage[] {
-  const reads = (page: MapPage) =>
-    agentId === undefined
-      ? Object.values(page.opens).reduce((sum, { count }) => sum + count, 0)
-      : (page.opens[agentId]?.count ?? 0);
+/** The most read first, by one agent or by all; or the ones it read last. Then by name. */
+function byReads(pages: MapPage[], agentId?: string, latest?: true): MapPage[] {
+  const reads = (page: MapPage) => {
+    if (agentId === undefined) {
+      return Object.values(page.opens).reduce((sum, { count }) => sum + count, 0);
+    }
+    return page.opens[agentId]?.[latest ? 'last' : 'count'] ?? 0;
+  };
   const counted = pages.map((page) => ({ page, reads: reads(page) }));
   counted.sort((a, b) => b.reads - a.reads || a.page.name.localeCompare(b.page.name));
   return counted.map(({ page }) => page);

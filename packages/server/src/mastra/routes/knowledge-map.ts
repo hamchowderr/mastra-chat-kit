@@ -4,8 +4,12 @@
 //   GET    /agent-controller/knowledge/map              the topics and agents, counted; a small
 //                                                       map has every page and link they may read
 //   GET    /agent-controller/knowledge/pages            some pages of a large map, most read first:
-//                                                       all, or by ?topic= ?agent= ?group=
-//                                                       ?by= ?since=; offset, limit
+//                                                       all, or by ?topic= ?agent= ?with=
+//                                                       ?group= ?by= ?since= ?look=; offset,
+//                                                       limit, order=latest
+//   GET    /agent-controller/knowledge/table            how many pages of each topic every agent of
+//                                                       ?columns= or each of ?groups= has read;
+//                                                       the same pages can be asked for
 //   GET    /agent-controller/knowledge/pages/:id        one page's text, notes, changes and opens
 //   PATCH  /agent-controller/knowledge/pages/:id        its text, or the topic it is under
 //   DELETE /agent-controller/knowledge/pages/:id
@@ -21,6 +25,8 @@
 import { registerApiRoute } from '@mastra/core/server';
 import type { EditResult, KnowledgeEdits } from '../lib/knowledge-edits';
 import { type KnowledgeMapSource, MAX_LIST } from '../lib/knowledge-map';
+import type { MapColumns, MapScope } from '../lib/map-scope';
+import type { MapLook } from '../lib/map-types';
 import { DEFAULT_HEARTBEAT_MS, eventStream } from './event-stream';
 import { resourceIdOf } from './resource';
 
@@ -45,6 +51,60 @@ const jsonOf = async (c: any): Promise<Record<string, unknown>> => {
 };
 const isVersion = (value: unknown): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value > 0;
+const inRange = (n: number, from: number, to: number) =>
+  Number.isInteger(n) && n >= from && n <= to;
+const LOOKS: readonly MapLook[] = ['behind', 'shared', 'one', 'nobody'];
+/** The most columns of a table: a screen has 12. */
+const MAX_COLUMNS = 40;
+
+/** The pages a request asks for; undefined when it can't be read. */
+// biome-ignore lint/suspicious/noExplicitAny: the Hono context type is Mastra-internal
+function scopeOf(c: any): MapScope | undefined {
+  const text = (name: string): string | undefined => c.req.query(name);
+  const [topicId, agentId, withId, group] = ['topic', 'agent', 'with', 'group'].map(text);
+  const [groupsAfter, since] = ['groupsAfter', 'since'].map((name) => {
+    const value = text(name);
+    return value === undefined ? undefined : Number(value);
+  });
+  const by = text('by');
+  const look = LOOKS.find((l) => l === text('look'));
+  const most = Number.MAX_SAFE_INTEGER;
+  if (
+    !inRange(groupsAfter ?? 0, 0, most) ||
+    !inRange(since ?? 0, 0, most) ||
+    (by !== undefined && by !== 'agents' && by !== 'people') ||
+    (withId !== undefined && agentId === undefined) ||
+    (text('look') !== undefined && !look)
+  ) {
+    return undefined;
+  }
+  return {
+    ...(topicId !== undefined ? { topicId } : {}),
+    ...(agentId !== undefined ? { agentId } : {}),
+    ...(withId !== undefined ? { withId } : {}),
+    ...(group !== undefined ? { group } : {}),
+    ...(groupsAfter !== undefined ? { groupsAfter } : {}),
+    ...(by ? { writtenBy: by } : {}),
+    ...(since !== undefined ? { since } : {}),
+    ...(look ? { look } : {}),
+  };
+}
+
+/** `?columns=` has agent ids, each encoded, with commas between them. */
+// biome-ignore lint/suspicious/noExplicitAny: the Hono context type is Mastra-internal
+function columnsOf(c: any): MapColumns | undefined {
+  const [ids, count] = [c.req.query('columns'), c.req.query('groups')];
+  if (ids !== undefined) {
+    try {
+      const agents: string[] = ids.split(',').map(decodeURIComponent);
+      return agents.length > MAX_COLUMNS ? undefined : { agents };
+    } catch {
+      return undefined;
+    }
+  }
+  const groups = Number(count ?? Number.NaN);
+  return inRange(groups, 0, MAX_COLUMNS) ? { groups } : undefined;
+}
 const BAD_REQUEST: EditResult = { status: 400, error: 'Bad request' };
 
 export const createKnowledgeMapRoutes = (deps: KnowledgeMapDeps | undefined) => {
@@ -66,40 +126,34 @@ export const createKnowledgeMapRoutes = (deps: KnowledgeMapDeps | undefined) => 
     registerApiRoute('/agent-controller/knowledge/pages', {
       method: 'GET',
       handler: async (c) => {
-        const [topic, agent, group, by] = ['topic', 'agent', 'group', 'by'].map((k) =>
-          c.req.query(k),
-        );
-        const number = (name: string) => {
-          const text = c.req.query(name);
-          return text === undefined ? undefined : Number(text);
-        };
-        const [groupsAfter, since] = [number('groupsAfter'), number('since')];
+        const scope = scopeOf(c);
         const offset = Number(c.req.query('offset') ?? 0);
         const limit = Number(c.req.query('limit') ?? MAX_LIST);
-        const inRange = (n: number, from: number, to: number) =>
-          Number.isInteger(n) && n >= from && n <= to;
-        const most = Number.MAX_SAFE_INTEGER;
+        const order = c.req.query('order');
         if (
-          !inRange(offset, 0, most) ||
+          !scope ||
+          !inRange(offset, 0, Number.MAX_SAFE_INTEGER) ||
           !inRange(limit, 1, MAX_LIST) ||
-          !inRange(groupsAfter ?? 0, 0, most) ||
-          !inRange(since ?? 0, 0, most) ||
-          (by !== undefined && by !== 'agents' && by !== 'people')
+          (order !== undefined && (order !== 'latest' || scope.agentId === undefined))
         ) {
           return answer(c, BAD_REQUEST);
         }
         return c.json(
           await source.pages(userOf(c), {
+            ...scope,
             offset,
             limit,
-            ...(topic !== undefined ? { topicId: topic } : {}),
-            ...(agent !== undefined ? { agentId: agent } : {}),
-            ...(group !== undefined ? { group } : {}),
-            ...(groupsAfter !== undefined ? { groupsAfter } : {}),
-            ...(by ? { writtenBy: by } : {}),
-            ...(since !== undefined ? { since } : {}),
+            ...(order ? { latest: true } : {}),
           }),
         );
+      },
+    }),
+    registerApiRoute('/agent-controller/knowledge/table', {
+      method: 'GET',
+      handler: async (c) => {
+        const [scope, columns] = [scopeOf(c), columnsOf(c)];
+        if (!scope || !columns) return answer(c, BAD_REQUEST);
+        return c.json(await source.table(userOf(c), scope, columns));
       },
     }),
     registerApiRoute('/agent-controller/knowledge/pages/:id', {
