@@ -27,6 +27,7 @@
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.19",
     "@ai-sdk/openai": "^4.0.20",
+    "@chat-adapter/slack": "4.44.0",
     "@libsql/client": "0.18.0",
     "@mastra/agent-browser": "0.8.1",
     "@mastra/ai-sdk": "1.12.4",

@@ -1304,6 +1304,28 @@
     },
 
     {
+      "_comment": "SLACK (tests/integration/slack-channel.test.ts): a question asked in plain text, its answer, and a tool that fails.",
+      "match": { "userMessage": "Slack test: which city?" },
+      "response": { "content": "Which city do you mean?" }
+    },
+    {
+      "match": { "userMessage": "Slack test: Oslo" },
+      "response": { "content": "Oslo it is." }
+    },
+    {
+      "match": { "userMessage": "Slack test: read a missing file", "hasToolResult": false },
+      "response": {
+        "toolCalls": [
+          { "name": "mastra_workspace_read_file", "arguments": { "path": "missing/secret.txt" } }
+        ]
+      }
+    },
+    {
+      "match": { "userMessage": "Slack test: read a missing file", "hasToolResult": true },
+      "response": { "content": "I couldn't read it." }
+    },
+
+    {
       "match": { "userMessage": "Workspace test: overwrite notes.txt", "hasToolResult": false },
       "response": {
         "toolCalls": [

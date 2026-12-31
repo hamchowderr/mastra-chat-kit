@@ -216,3 +216,27 @@ export const FORKED_RUN_TOOLS: readonly string[] = [
     ...READ_TOOLS.filter((name) => name !== 'browser_goto'),
   ]),
 ];
+
+/**
+ * Tools left out of a conversation in a chat app such as Slack (lib/tool-scope.ts),
+ * because what they show or start never reaches the person there:
+ * - ask_user, submit_plan: the question or plan can't be answered, and the conversation
+ *   then stays silent. The agent asks in its reply instead.
+ * - the thread tools: a work thread's approvals and report show only in the web chat.
+ * - the schedule tools: a scheduled run answers into the web chat's stored thread only.
+ * - generateImage: its image is shown by the web chat, from the kit's own address.
+ */
+export const CHANNEL_HIDDEN_TOOLS: readonly string[] = [
+  'ask_user',
+  'submit_plan',
+  SUGGEST_THREADS_TOOL,
+  START_THREAD_TOOL,
+  LIST_THREADS_TOOL,
+  READ_THREAD_TOOL,
+  MESSAGE_THREAD_TOOL,
+  PASS_TURN_TOOL,
+  'start_schedule',
+  'stop_schedule',
+  'list_schedules',
+  'generateImage',
+];
