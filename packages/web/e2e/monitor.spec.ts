@@ -169,18 +169,25 @@ test("a long title and the agent's name both show in full", async ({ page }) => 
   await expect(dialog).toBeHidden();
 
   await page.goto('/monitor');
-  const face = page.getByRole('button', { name: /^(Reviewer|Writer), (Working|Done)/ }).first();
-  await face.click();
   const name = story(page).getByRole('heading', { level: 2 });
-  await expect(name).toHaveText(/^(Reviewer|Writer)$/);
+  // The group is with the agent that spoke last, and the other one may have older groups.
+  const sheet = story(page).locator('[data-sheet]').getByText(title.slice(0, 40)).first();
+  await expect(page.getByText(/^0 of \d+ working$/)).toBeVisible();
+  await expect(async () => {
+    for (const agent of ['Reviewer', 'Writer']) {
+      await page.getByRole('button', { name: new RegExp(`^${agent}, `) }).click();
+      await expect(name).toHaveText(agent);
+      if (await sheet.isVisible()) return;
+    }
+    throw new Error('neither agent has the group');
+  }).toPass();
   const cut = (el: Element) => el.scrollWidth > el.clientWidth;
   for (const width of [1280, 700, 390, 320]) {
     await page.setViewportSize({ width, height: 800 });
     await expect(name).toBeInViewport({ ratio: 1 });
     // The whole title is on the sheet, on as many lines as it takes.
-    const shown = story(page).locator('[data-sheet]').getByText(title.slice(0, 40)).first();
-    await expect(shown).toBeVisible();
-    expect(await shown.evaluate(cut)).toBe(false);
+    await expect(sheet).toBeVisible();
+    expect(await sheet.evaluate(cut)).toBe(false);
     await expectOneScreen(page);
   }
 });

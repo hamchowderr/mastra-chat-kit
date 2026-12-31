@@ -100,6 +100,9 @@ for (const count of [6, 200]) {
     await expectOneScreen(page);
     await story(page).getByRole('button', { name: 'Approve' }).tap();
     await expect.poll(() => sent.filter((s) => s.url.endsWith('/tool-approval')).length).toBe(1);
+    await expect(story(page).getByText('Approved')).toBeVisible();
+    // The chat stays one tap away.
+    await expect(story(page).getByRole('link', { name: /^Plan the week of / })).toHaveCount(1);
     await expectOneScreen(page);
     const row = page.getByRole('list', { name: 'Agents' });
     const chat = row.getByRole('button', { name: /^Chat, / });

@@ -251,7 +251,12 @@ export function AgentStory({
                 <Actions card={card} own={Boolean(own)} actions={actions} onAnswer={onAnswer} />
               )}
               {card && !asksOk && (
-                <Go href={threadLink(card.threadId)} onClick={() => markThreadSeen(card.threadId)}>
+                <Go
+                  href={threadLink(card.threadId)}
+                  onClick={() => markThreadSeen(card.threadId)}
+                  // Beside a way on there is no room for both in a narrow story: the sheet's title opens the chat.
+                  className={answered && nextWaiting ? '@max-sm/story:hidden' : undefined}
+                >
                   {card.status === 'needs-you' && card.waitingOn === 'question' && !answered
                     ? 'Answer in the chat'
                     : 'Open chat'}
@@ -287,14 +292,16 @@ const quiet = cn(
 function Go({
   href,
   onClick,
+  className,
   children,
 }: {
   href: string;
   onClick?: () => void;
+  className?: string | undefined;
   children: ReactNode;
 }) {
   return (
-    <a href={href} className={quiet} {...(onClick ? { onClick } : {})}>
+    <a href={href} className={cn(quiet, className)} {...(onClick ? { onClick } : {})}>
       {children}
     </a>
   );

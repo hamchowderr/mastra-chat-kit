@@ -146,6 +146,8 @@ export async function expectOneScreen(page: Page) {
     for (const el of story.querySelectorAll('h2, p, nav button, button, a, [data-sheet]')) {
       // What is on the sheet scrolls inside it.
       if (el.closest('[data-sheet]') && !el.matches('[data-sheet]')) continue;
+      // Left out on a narrow screen.
+      if (!el.getClientRects().length) continue;
       const r = el.getBoundingClientRect();
       const what = el.textContent || el.getAttribute('aria-label');
       const inside =
