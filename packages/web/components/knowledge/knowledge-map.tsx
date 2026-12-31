@@ -1,18 +1,27 @@
 'use client';
 
-import { PauseIcon, PlayIcon, XIcon } from 'lucide-react';
-import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
+import { AgentSheet } from '@/components/knowledge/agent-card';
 import { AgentList } from '@/components/knowledge/agent-list';
 import { EveryoneMap } from '@/components/knowledge/everyone-map';
-import { FilterButton, SearchBox, SearchResults } from '@/components/knowledge/map-controls';
+import { LookButtons, ViewSwitch } from '@/components/knowledge/look-buttons';
+import {
+  FilterButton,
+  MapHeader,
+  PauseButton,
+  SearchBox,
+  SearchResults,
+  Tag,
+} from '@/components/knowledge/map-controls';
 import { MapLead } from '@/components/knowledge/map-lead';
-import { pagesText } from '@/components/knowledge/map-units';
-import { PageList, TopicList } from '@/components/knowledge/more-list';
-import { PageDetailsView } from '@/components/knowledge/page-details';
-import { useTopColor } from '@/components/knowledge/page-pie';
-import { PageSheet } from '@/components/knowledge/page-sheet';
+import { MapTable } from '@/components/knowledge/map-table';
+import { pagesText, type Unit } from '@/components/knowledge/map-units';
+import { listName, PageList, TopicList } from '@/components/knowledge/more-list';
+import { PageDetailsView, when } from '@/components/knowledge/page-details';
+import { OpenPage, PageSheet } from '@/components/knowledge/page-sheet';
+import { useFoundPages } from '@/components/knowledge/use-found-pages';
 import { capital, useMapAgents } from '@/components/knowledge/use-map-agents';
+import { useMapLight } from '@/components/knowledge/use-map-light';
 import { useMapSteps } from '@/components/knowledge/use-map-steps';
 import { useMapView } from '@/components/knowledge/use-map-view';
 import { AgentLooks } from '@/components/monitor/agent-face';
@@ -36,7 +45,6 @@ import {
   type MapTopic,
   useKnowledgeMap,
 } from '@/lib/agent-controller/use-knowledge-map';
-import { useKnowledgeSearch } from '@/lib/agent-controller/use-knowledge-search';
 import { usePageDetails } from '@/lib/agent-controller/use-page-details';
 import { cn } from '@/lib/utils';
 
@@ -59,54 +67,47 @@ function useMatches(media: string): boolean {
   return matches;
 }
 
-const navLink =
-  'inline-flex min-h-11 items-center rounded-lg px-2 font-medium text-zinc-600 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring dark:text-zinc-300';
-
-/** An open topic or group, with the way out of it. */
-function Tag({ name, onClose }: { name: string; onClose: () => void }) {
-  return (
-    <button
-      type="button"
-      aria-label={`Close ${name}`}
-      onClick={onClose}
-      className="inline-flex min-h-11 min-w-0 items-center gap-2 rounded-xl bg-foreground px-4 font-medium text-background focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
-    >
-      <span className="truncate">{name}</span>
-      <XIcon aria-hidden className="size-4 shrink-0" />
-    </button>
-  );
-}
-
 /**
- * The knowledge page (beads mastra-chat-kit-m7r.13 and .14): what the agents know, on one map with
+ * The knowledge page (beads mastra-chat-kit-m7r.13 to .15): what the agents know, on one map with
  * all of them. Live: `useKnowledgeMap` for the pages, `useAgentMonitor` for the agents' status.
  */
 export function KnowledgeMap({ className }: { className?: string }) {
   const monitor = useAgentMonitor();
   const steps = useMapSteps();
-  const { pageId: selectedId, agentId: picked, topicId, groupId, first, list } = steps;
+  const { pageId: selectedId, agentId: picked, withId, topicId, groupId, first, list } = steps;
   const [pointed, setPointed] = useState<string>();
   const [paused, setPaused] = useState(false);
+  const [table, setTable] = useState(false);
   const small = useIsMobile();
   const wide = !useMatches(NARROW);
   const medium = useMatches(`${NARROW}, (max-height: 719px)`);
-  const most = LIMITS[small ? 'small' : medium ? 'medium' : 'large'];
+  const tight = useMatches('(max-width: 1599px)') && picked !== undefined;
+  const most = LIMITS[small ? 'small' : medium ? 'medium' : tight ? 'beside' : 'large'];
   const [filters, setFilters] = useState<PageFilters>({ writtenBy: 'all' });
 
   const groupPages = groupId === undefined ? undefined : groupQuery(groupId, most.agents);
   const scope: Scope = {
     ...(picked === undefined ? {} : { agentId: picked }),
+    ...(withId === undefined ? {} : { withId }),
     ...(topicId === undefined ? {} : { topicId }),
     // An agent's pages are the same ones in any group.
     ...(groupId === undefined || picked !== undefined
       ? {}
       : { group: { id: groupId, members: [], ...(groupPages ? { query: groupPages } : {}) } }),
     filters,
+    ...(steps.look ? { look: steps.look } : {}),
+    // The list has the most read first, also over the map by time.
+    ...(steps.time && !list ? { latest: true } : {}),
   };
   const { map, view: part, connected, loading } = useKnowledgeMap(scope);
   const [question, setQuestion] = useState('');
-  const search = useKnowledgeSearch(question);
   const { details, failed, reload } = usePageDetails(selectedId, map);
+  /** On a screen without room beside the map: whether the agent's card is open. */
+  const [about, setAbout] = useState(false);
+  const pickAgent = (agentId: string | undefined) => {
+    setAbout(false);
+    steps.pickAgent(agentId);
+  };
   // Text being edited, by page: opening another page keeps it.
   const [drafts, setDrafts] = useState<Record<string, Draft | undefined>>({});
 
@@ -121,7 +122,9 @@ export function KnowledgeMap({ className }: { className?: string }) {
     monitor,
   );
   const nameOf = (id: string) => agents.find((a) => a.id === id)?.name ?? capital(id);
-  const pickedAgent = agents.find((a) => a.id === picked);
+  const [pickedAgent, other] = [picked, withId].map((id) => agents.find((a) => a.id === id));
+  // By the minute, so the clock alone does not place every page again each second.
+  const now = Math.floor(monitor.now / 60_000) * 60_000;
   // A large map may not have it loaded.
   const selected = pages.find((p) => p.id === selectedId) ?? details?.page;
 
@@ -135,7 +138,7 @@ export function KnowledgeMap({ className }: { className?: string }) {
     return all;
   }, [map?.links, selectedId, details]);
 
-  const { view, marks, left, units, unitOf, looks, whole, groups, group } = useMapView({
+  const { view, asked, marks, left, units, unitOf, looks, whole, groups, group } = useMapView({
     map,
     part,
     scope,
@@ -144,8 +147,8 @@ export function KnowledgeMap({ className }: { className?: string }) {
     agents,
     most,
     small,
-    // By the minute, so the clock alone does not place every page again each second.
-    now: Math.floor(monitor.now / 60_000) * 60_000,
+    now,
+    table,
     selected,
     linked,
     related: details?.related ?? NO_PAGES,
@@ -158,15 +161,7 @@ export function KnowledgeMap({ className }: { className?: string }) {
     if (lost) openGroup(undefined);
   }, [lost]);
 
-  // By name first, also for pages no agent finds (made-up ones), then what agents would
-  // find. A page once, though a note on it can match as well.
-  const foundPages = useMemo(() => {
-    if (search.kind !== 'done') return [];
-    const asked = question.trim().toLowerCase();
-    const named = pages.filter((p) => p.name.toLowerCase().includes(asked));
-    const hits = search.hits.map((h) => ({ id: h.pageId, name: h.name }));
-    return [...new Map([...named, ...hits].map(({ id, name }) => [id, { id, name }])).values()];
-  }, [search, question, pages]);
+  const { search, foundPages } = useFoundPages(question, pages);
   const drawn = useMemo(() => new Set(marks.map((m) => m.id)), [marks]);
   const hasTopics = marks.some((m) => m.kind === 'topic');
   // Topics have no search result of their own.
@@ -175,24 +170,16 @@ export function KnowledgeMap({ className }: { className?: string }) {
     [search.kind, foundPages, hasTopics],
   );
 
-  // What stands out: what is pointed at, else the open page, what was found, the picked agent.
-  // Where the map has only the picked agent's pages, all of them do.
-  const onMap = selectedId !== undefined && drawn.has(selectedId);
-  const pointedUnit = pointed && (unitOf.get(pointed) ?? pointed);
-  const only =
-    (units.some((u) => u.id === pointedUnit) ? pointedUnit : undefined) ??
-    (onMap || found || !whole ? undefined : picked);
-  const lit = useMemo(() => {
-    if (only) return new Set(marks.filter((m) => m.reads[only]).map((m) => m.id));
-    if (selectedId && onMap) return new Set([selectedId, ...linked]);
-    if (found) return found;
-    if (!whole || !group) return undefined;
-    return new Set(
-      marks
-        .filter((m) => m.kind === 'page' && group.members.some((id) => m.page.opens[id]))
-        .map((m) => m.id),
-    );
-  }, [only, marks, selectedId, onMap, linked, found, whole, group]);
+  const { only, lit } = useMapLight({
+    marks,
+    units,
+    asked,
+    whole,
+    pointed: pointed && (unitOf.get(pointed) ?? pointed),
+    selectedId,
+    linked,
+    found,
+  });
 
   const topicOf = (page: MapPage) =>
     (page.topicId && topics.find((t) => t.id === page.topicId)?.name) || NO_TOPIC;
@@ -214,7 +201,9 @@ export function KnowledgeMap({ className }: { className?: string }) {
     }
     const by = readersOf(mark.page).map(nameOf);
     const behind = behindOn(mark.page).map(nameOf);
+    const last = steps.time && picked !== undefined && mark.page.opens[picked]?.last;
     return [
+      ...(last ? [`${nameOf(picked)} read it ${when(last)}`] : []),
       topicOf(mark.page),
       by.length ? `Read by ${listed(by)}` : 'Nobody reads it',
       ...(behind.length ? [`Changed since ${listed(behind)} read it`] : []),
@@ -242,40 +231,53 @@ export function KnowledgeMap({ className }: { className?: string }) {
     document.querySelector<HTMLElement>(`[data-mark-id="${CSS.escape(id)}"]`)?.focus();
   };
   const topic = topicId === undefined ? undefined : topicName(topics.find((t) => t.id === topicId));
-  const listOpen = Boolean(list && view && !selected);
+  const listOpen = Boolean(list && asked && !selected);
+  const agentOpen = Boolean(pickedAgent && !selected && !listOpen && (wide || about));
+  const listTopics = list === 'more' && left.length > 0;
+  const openUnit = (unit: Unit) => {
+    setPointed(undefined);
+    if (unit.kind === 'agent') pickAgent(unit.id);
+    else if (unit.kind === 'group') steps.openGroup(unit.id);
+    else {
+      // The next ones, and after the last the first again.
+      const next = first + most.agents - 1;
+      steps.showFrom(next < (group?.members.length ?? 0) ? next : 0);
+    }
+  };
 
-  const tags = (topic || group) && (
+  const names = other ? `${pickedAgent?.name} and ${other.name}` : pickedAgent?.name;
+  const tags = (topic || group || (names && !wide)) && (
     <div className="flex min-w-0 flex-wrap gap-1.5">
+      {names && !wide && (
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          onClick={() => setAbout(true)}
+          className="min-h-11 rounded-xl bg-zinc-100 px-4 font-medium focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 dark:bg-zinc-800"
+        >
+          About {names}
+        </button>
+      )}
       {group && <Tag name={group.name} onClose={() => steps.openGroup(undefined)} />}
       {topic && <Tag name={topic} onClose={() => steps.openTopic(undefined)} />}
     </div>
   );
+
+  const pickedIds = [picked, withId].filter((id) => id !== undefined);
 
   return (
     <AgentLooks.Provider value={looks}>
       <div
         className={cn(
           'flex min-h-dvh w-full flex-col lg:grid lg:h-dvh lg:min-h-[600px] lg:grid-rows-[minmax(0,1fr)]',
-          (selected || listOpen) && wide
+          (selected || listOpen || agentOpen) && wide
             ? 'lg:grid-cols-[272px_minmax(0,1fr)_400px]'
             : 'lg:grid-cols-[272px_minmax(0,1fr)]',
           className,
         )}
       >
         <div className="flex min-h-0 min-w-0 flex-col gap-1.5 pt-3 lg:gap-3 lg:border-r lg:pt-4 lg:pb-3">
-          <header className="flex items-center gap-0.5 pr-2 pl-4 lg:pl-5">
-            <h1 className="mr-auto font-semibold text-[25px] leading-tight lg:text-[22px] tracking-tight">
-              Knowledge
-            </h1>
-            <nav aria-label="Other pages" className="flex">
-              <Link href="/" className={navLink}>
-                Chat
-              </Link>
-              <Link href="/monitor" className={navLink}>
-                Monitor
-              </Link>
-            </nav>
-          </header>
+          <MapHeader />
           {Boolean(totals?.pages) && (
             <AgentList
               agents={agents}
@@ -284,7 +286,7 @@ export function KnowledgeMap({ className }: { className?: string }) {
               pages={totals?.pages ?? 0}
               picked={picked}
               still={paused}
-              onPick={steps.pickAgent}
+              onPick={pickAgent}
               onGroup={steps.openGroup}
               onPoint={setPointed}
             />
@@ -295,31 +297,27 @@ export function KnowledgeMap({ className }: { className?: string }) {
           aria-label="Map"
           className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 px-4 pt-2 pb-3 lg:px-5 lg:pt-4"
         >
-          {!totals || !view ? (
+          {!totals || !view || !asked ? (
             <p role="status" className="text-sm text-zinc-600 dark:text-zinc-300">
               Connecting to the knowledge map…
             </p>
           ) : (
             <>
               {totals.pages > 0 && (
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <SearchBox question={question} onAsk={setQuestion} />
                   <FilterButton filters={filters} onChange={setFilters} />
+                  <ViewSwitch
+                    table={table}
+                    onChange={(on) => {
+                      setTable(on);
+                      steps.showTime(false);
+                    }}
+                  />
                   {!small && tags}
-                  <button
-                    type="button"
-                    aria-label="Pause motion"
-                    title="Pause motion"
-                    aria-pressed={paused}
-                    onClick={() => setPaused((p) => !p)}
-                    className="ml-auto inline-flex size-11 shrink-0 items-center justify-center rounded-xl bg-zinc-100 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 motion-reduce:hidden dark:bg-zinc-800"
-                  >
-                    {paused ? (
-                      <PlayIcon aria-hidden className="size-4" />
-                    ) : (
-                      <PauseIcon aria-hidden className="size-4" />
-                    )}
-                  </button>
+                  <div className="ml-auto">
+                    <PauseButton paused={paused} onToggle={() => setPaused((p) => !p)} />
+                  </div>
                 </div>
               )}
               {!connected && (
@@ -337,6 +335,7 @@ export function KnowledgeMap({ className }: { className?: string }) {
                   {small && tags}
                   <MapLead
                     view={view}
+                    asked={asked}
                     marks={marks}
                     units={units}
                     agents={agents}
@@ -344,10 +343,15 @@ export function KnowledgeMap({ className }: { className?: string }) {
                     groups={Boolean(groups)}
                     group={group && { ...group, first }}
                     picked={pickedAgent}
+                    other={other}
                     selected={selected}
                     whole={whole}
+                    table={table}
                     nameOf={nameOf}
                   />
+                  {!steps.time && asked.looks && (
+                    <LookButtons counts={asked.looks} look={steps.look} onPick={steps.pickLook} />
+                  )}
                   {totals.test > 0 && (
                     <p className="text-amber-900 text-sm dark:text-amber-300">
                       Showing test data: {totals.test} of these {totals.pages.toLocaleString()}{' '}
@@ -360,7 +364,20 @@ export function KnowledgeMap({ className }: { className?: string }) {
                     hidden={foundPages.filter((p) => !drawn.has(p.id)).length}
                     onSelect={steps.selectPage}
                   />
-                  {marks.length === 0 ? (
+                  {table ? (
+                    <MapTable
+                      map={map}
+                      scope={{ ...scope, ...(group && scope.group ? { group } : {}) }}
+                      units={units}
+                      groups={units[0]?.kind === 'group' ? groups : undefined}
+                      picked={pickedIds}
+                      now={now}
+                      still={paused}
+                      onUnit={openUnit}
+                      onSelect={steps.selectPage}
+                      onTopic={steps.listTopic}
+                    />
+                  ) : marks.length === 0 ? (
                     <p role="status" className="py-10 text-center text-sm">
                       {loading
                         ? 'Loading the pages…'
@@ -374,25 +391,17 @@ export function KnowledgeMap({ className }: { className?: string }) {
                       marks={marks}
                       open={lines}
                       small={small}
+                      time={asked.scope.latest ? now : undefined}
                       lit={lit}
                       only={only}
-                      picked={picked}
+                      picked={pickedIds}
                       selectedId={selectedId}
                       linked={linked}
                       found={found}
                       still={paused}
                       describe={describe}
                       onOpen={openMark}
-                      onUnit={(unit) => {
-                        setPointed(undefined);
-                        if (unit.kind === 'agent') steps.pickAgent(unit.id);
-                        else if (unit.kind === 'group') steps.openGroup(unit.id);
-                        else {
-                          // The next ones, and after the last the first again.
-                          const next = first + most.agents - 1;
-                          steps.showFrom(next < (group?.members.length ?? 0) ? next : 0);
-                        }
-                      }}
+                      onUnit={openUnit}
                       onPoint={setPointed}
                     />
                   )}
@@ -429,40 +438,56 @@ export function KnowledgeMap({ className }: { className?: string }) {
           )}
         </OpenPage>
         <PageSheet
-          name={!listOpen ? undefined : left.length ? 'More topics' : (topic ?? 'All pages')}
+          name={!listOpen ? undefined : listTopics ? 'More topics' : listName(scope, names, topic)}
           topic={
-            left.length
+            listTopics
               ? `${left.length.toLocaleString()} topics`
-              : `${pagesText(view?.total ?? 0)}, most read first`
+              : `${pagesText(asked?.total ?? 0)}, most read first`
           }
           what="List"
           color={undefined}
           wide={wide}
           onClose={close}
         >
-          {left.length > 0 ? (
+          {listTopics ? (
             <TopicList topics={left} onOpen={steps.openTopic} />
           ) : (
-            view && (
+            asked && (
               <PageList
-                key={queryOf(view.scope, 0)}
-                view={view}
+                key={queryOf(asked.scope, 0)}
+                view={asked}
                 large={Boolean(map?.large)}
                 onSelect={steps.selectPage}
               />
             )
           )}
         </PageSheet>
+        <AgentSheet
+          map={map}
+          agent={pickedAgent}
+          other={other}
+          agents={agents}
+          filters={filters}
+          now={now}
+          open={agentOpen}
+          wide={wide}
+          still={paused}
+          time={Boolean(steps.time)}
+          onTime={(on) => {
+            setAbout(false);
+            setTable(false);
+            steps.showTime(on);
+          }}
+          onCompare={(id) => {
+            setAbout(false);
+            steps.compareWith(id);
+          }}
+          onAgent={pickAgent}
+          onSelect={steps.selectPage}
+          onAll={steps.listAgents}
+          onClose={() => (wide ? steps.leaveAgents() : setAbout(false))}
+        />
       </div>
     </AgentLooks.Provider>
   );
-}
-
-/** The open page's card, in the color of the agent that reads it most. */
-function OpenPage({
-  page,
-  ...card
-}: { page: MapPage | undefined } & Omit<Parameters<typeof PageSheet>[0], 'name' | 'color'>) {
-  const color = useTopColor(page);
-  return <PageSheet name={page?.name} color={color} {...card} />;
 }

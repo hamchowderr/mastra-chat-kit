@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils';
 // The marks in the middle of the knowledge map (beads mastra-chat-kit-m7r.13 and .14): a page is
 // a pie of its readers, a topic a ring of them with its number of pages inside.
 
+const NO_ONE: ReadonlySet<string> = new Set();
 /** The part of a topic's mark that its number has. */
 const HOLE = 0.68;
 
@@ -44,8 +45,8 @@ export function MarkButton({
   place: Placed;
   small: boolean;
   dim: boolean;
-  /** The one agent or group whose share is in color. */
-  only: string | undefined;
+  /** The agents or groups whose shares are in color. */
+  only: ReadonlySet<string> | undefined;
   pressed: boolean;
   found: boolean;
   /** Tab stops at this one. */
@@ -96,7 +97,7 @@ export function MarkButton({
             shares={mark}
             r={r}
             dim={dim && mark.kind === 'page'}
-            only={dim ? 'none' : only}
+            only={dim ? NO_ONE : only}
           />
         )}
         {mark.kind === 'topic' && (

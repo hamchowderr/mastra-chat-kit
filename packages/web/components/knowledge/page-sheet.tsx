@@ -1,19 +1,34 @@
 import { XIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { useTopColor } from '@/components/knowledge/page-pie';
 import { tintClass } from '@/components/knowledge/tint';
 import type { Color } from '@/components/monitor/agent-face';
 import { Sheet, SheetClose, SheetContent, SheetTitle } from '@/components/ui/sheet';
+import type { MapPage } from '@/lib/agent-controller/use-knowledge-map';
 import { cn } from '@/lib/utils';
 
 const closeButton =
   'inline-flex size-11 shrink-0 items-center justify-center rounded-xl hover:bg-foreground/10 focus-visible:outline-2 focus-visible:outline-ring';
 
-function Head({ topic, title, close }: { topic: string; title: ReactNode; close: ReactNode }) {
+const line = 'font-medium text-zinc-600 dark:text-zinc-300';
+
+function Head({
+  faces,
+  topic,
+  title,
+  close,
+}: {
+  faces: ReactNode;
+  topic: string;
+  title: ReactNode;
+  close: ReactNode;
+}) {
   return (
     <div className="grid grid-cols-[1fr_auto] items-center gap-x-2 bg-[color-mix(in_oklab,var(--tint)_15%,var(--card))] pt-4 pr-3.5 pb-5 pl-6">
-      <p className="font-medium text-zinc-600 dark:text-zinc-300">{topic}</p>
+      {faces ?? <p className={line}>{topic}</p>}
       {close}
       {title}
+      {faces && <p className={cn(line, 'col-span-2 mt-1')}>{topic}</p>}
     </div>
   );
 }
@@ -27,6 +42,7 @@ const heading =
 export function PageSheet({
   name,
   topic,
+  faces,
   what = 'Page',
   color,
   wide,
@@ -35,10 +51,12 @@ export function PageSheet({
 }: {
   /** Missing: no page is open. */
   name: string | undefined;
-  /** The small line above the name. */
+  /** The small line above the name, or below it when there are faces. */
   topic: string;
+  /** Whose card it is. */
+  faces?: ReactNode;
   /** What the card is of, for its accessible name. */
-  what?: 'Page' | 'List';
+  what?: 'Page' | 'List' | 'Agent' | 'Agents';
   color: Color | undefined;
   wide: boolean;
   /** `focus`: whether the focus still has to go back to the page's mark. */
@@ -55,6 +73,7 @@ export function PageSheet({
         )}
       >
         <Head
+          faces={faces}
           topic={topic}
           title={<h2 className={heading}>{name}</h2>}
           close={
@@ -84,6 +103,7 @@ export function PageSheet({
         )}
       >
         <Head
+          faces={faces}
           topic={topic}
           title={<SheetTitle className={heading}>{name}</SheetTitle>}
           close={
@@ -96,4 +116,13 @@ export function PageSheet({
       </SheetContent>
     </Sheet>
   );
+}
+
+/** The open page's card, in the color of the agent that reads it most. */
+export function OpenPage({
+  page,
+  ...card
+}: { page: MapPage | undefined } & Omit<Parameters<typeof PageSheet>[0], 'name' | 'color'>) {
+  const color = useTopColor(page);
+  return <PageSheet name={page?.name} color={color} {...card} />;
 }

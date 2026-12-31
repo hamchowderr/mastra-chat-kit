@@ -302,6 +302,24 @@ describe('a large map', () => {
     expect(byAgents + byPeople).toBe(5);
   });
 
+  it('gives the pages two agents share, and the ones an agent read last first', async () => {
+    const [one, two, three] = [await write('one'), await write('two'), await write('three')];
+    const at = (pageId: string, agentId: string, time: number) =>
+      opens.record({ pageId, agentId, resourceId: 'me', threadId: `t${time}`, at: time });
+    await at(one.id, 'chat', 1);
+    await at(one.id, 'chat', 2);
+    await at(two.id, 'chat', 9);
+    await at(two.id, 'code', 1);
+    await at(three.id, 'chat', 5);
+    const ask = async (query: Partial<Parameters<ReturnType<typeof source>['pages']>[1]>) => {
+      const list = await large().pages('me', { offset: 0, limit: 200, ...query });
+      return { names: list.pages.map((p) => p.name), one: list.looks.one };
+    };
+    expect(await ask({ agentId: 'chat' })).toEqual({ names: ['one', 'three', 'two'], one: 2 });
+    expect((await ask({ agentId: 'chat', latest: true })).names).toEqual(['two', 'three', 'one']);
+    expect(await ask({ agentId: 'chat', withId: 'code' })).toEqual({ names: ['two'], one: 0 });
+  });
+
   it('then sends the changed page and the counts it changed, nothing else', async () => {
     const page = await write('t/one');
     await write('u/other');

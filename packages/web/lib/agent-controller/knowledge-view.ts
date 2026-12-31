@@ -2,6 +2,7 @@
 // mastra-chat-kit-m7r.14): pages gather into topics, and agents into groups by the topic they
 // read most. No UI.
 
+import { hasLook, type Look, looksOf } from './knowledge-compare';
 import { matches, type PageFilters } from './knowledge-pages';
 import { NO_TOPIC, readersOf, readsOf } from './knowledge-readers';
 import type { MapLink, MapPage, MapReader, MapTopic } from './use-knowledge-map';
@@ -9,6 +10,8 @@ import type { MapLink, MapPage, MapReader, MapTopic } from './use-knowledge-map'
 /** The most the map draws at once: agents or groups, pages, and topics. */
 export const LIMITS = {
   large: { agents: 12, pages: 40, topics: 40 },
+  /** With an agent's card beside the map. As many pages, so none are gathered when it opens. */
+  beside: { agents: 12, pages: 40, topics: 16 },
   /** In a narrow or low window. */
   medium: { agents: 8, pages: 28, topics: 16 },
   /** On a phone. */
@@ -43,10 +46,15 @@ export type Group = {
 /** Which pages the map is about; empty for all of them. */
 export type Scope = {
   agentId?: string;
+  /** Another agent that has read them too. */
+  withId?: string;
   /** Empty for the pages without a topic. */
   topicId?: string;
   group?: Pick<Group, 'id' | 'members' | 'query'>;
   filters?: PageFilters;
+  look?: Look;
+  /** The ones the agent read last come first, not those it read most. */
+  latest?: true;
 };
 
 /** The pages of a scope, and what is in all of them. */
@@ -60,18 +68,24 @@ export type PageView = {
   topics: MapTopic[];
   /** The agents that read the most of them, that one first. */
   agents: Pick<MapReader, 'id' | 'pages'>[];
+  /** How many there are of each, whichever one is asked for. Missing until a large map's are here. */
+  looks?: Record<Look, number>;
 };
 
 const DAY = 24 * 3_600_000;
 
 /** The scope as the server's page list takes it. */
-export function queryOf({ agentId, topicId, group, filters }: Scope, now: number): string {
+export function queryOf(scope: Scope, now: number): string {
+  const { agentId, withId, topicId, group, filters, look, latest } = scope;
   const query = new URLSearchParams();
   if (agentId !== undefined) query.set('agent', agentId);
+  if (withId !== undefined) query.set('with', withId);
   if (topicId !== undefined) query.set('topic', topicId);
   for (const [name, value] of Object.entries(group?.query ?? {})) query.set(name, `${value}`);
   if (filters && filters.writtenBy !== 'all') query.set('by', filters.writtenBy);
   if (filters?.days) query.set('since', `${now - filters.days * DAY}`);
+  if (look) query.set('look', look);
+  if (latest) query.set('order', 'latest');
   return query.toString();
 }
 
@@ -81,16 +95,23 @@ export function viewOf(
   scope: Scope,
   now: number,
 ): PageView {
-  const { agentId, topicId, group, filters } = scope;
-  const pages = all.pages.filter(
+  const { agentId, withId, topicId, group, filters, look, latest } = scope;
+  const found = all.pages.filter(
     (p) =>
       (agentId === undefined || p.opens[agentId]) &&
+      (withId === undefined || p.opens[withId]) &&
       (topicId === undefined || (p.topicId ?? '') === topicId) &&
       (!group?.query || group.members.some((id) => p.opens[id])) &&
       (!filters || matches(p, now, filters)),
   );
+  const picked = [agentId, withId].filter((id) => id !== undefined);
+  const asked = picked.length ? picked : group?.query && group.members;
+  const pages = look ? found.filter((p) => hasLook(p, look, asked)) : found;
   const reads = new Map(
-    pages.map((p) => [p.id, agentId === undefined ? readsOf(p) : (p.opens[agentId]?.count ?? 0)]),
+    pages.map((p) => [
+      p.id,
+      agentId === undefined ? readsOf(p) : (p.opens[agentId]?.[latest ? 'last' : 'count'] ?? 0),
+    ]),
   );
   pages.sort((a, b) => (reads.get(b.id) ?? 0) - (reads.get(a.id) ?? 0) || (a.id < b.id ? -1 : 1));
   const topics = new Map<string, MapTopic>();
@@ -127,6 +148,7 @@ export function viewOf(
     agents: [...agents]
       .map(([id, count]) => ({ id, pages: count }))
       .sort((a, b) => b.pages - a.pages || (a.id < b.id ? -1 : 1)),
+    looks: looksOf(found, asked),
   };
 }
 
@@ -260,6 +282,9 @@ export function marksOf(
   most: { pages: number; topics: number },
 ): { marks: Mark[]; left: MapTopic[] } {
   const { pages, total, scope } = view;
+  // By time there is no "more": the map shows the last ones.
+  if (scope.latest)
+    return { marks: pages.slice(0, most.pages).map((p) => pageMark(p, unitOf)), left: [] };
   if (total <= most.pages || scope.topicId !== undefined) {
     const cut = total > most.pages ? most.pages - 1 : total;
     const marks = pages.slice(0, cut).map((p) => pageMark(p, unitOf));

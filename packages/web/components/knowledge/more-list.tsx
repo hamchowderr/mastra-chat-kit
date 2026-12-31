@@ -4,10 +4,21 @@ import { useState } from 'react';
 import { pagesText } from '@/components/knowledge/map-units';
 import { PageDot } from '@/components/knowledge/page-pie';
 import { readersOf } from '@/lib/agent-controller/knowledge-readers';
-import { type PageView, topicName } from '@/lib/agent-controller/knowledge-view';
+import { type PageView, type Scope, topicName } from '@/lib/agent-controller/knowledge-view';
 import { fetchPages, type MapPage, type MapTopic } from '@/lib/agent-controller/use-knowledge-map';
 
 // What the knowledge map has no room for, as a list (bead mastra-chat-kit-m7r.14).
+
+/** What a list of pages is of. */
+export function listName(
+  { look }: Scope,
+  names: string | undefined,
+  topic: string | undefined,
+): string {
+  if (names && look === 'behind') return `Changed since ${names} read them`;
+  if (names && look === 'one') return `Only ${names} reads`;
+  return topic ?? (names ? `Read by ${names}` : 'All pages');
+}
 
 const row =
   'flex min-h-11 w-full items-center gap-3 rounded-xl px-2.5 py-1.5 text-left hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2 dark:hover:bg-zinc-800';

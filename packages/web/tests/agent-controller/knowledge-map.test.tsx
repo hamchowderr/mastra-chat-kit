@@ -93,9 +93,12 @@ describe('KnowledgeMap', () => {
       onlyChat();
       fireEvent.mouseLeave(agent);
       everyone();
-      fireEvent.focus(agent);
+      // jsdom knows no keyboard: it takes no focus for a visible one.
+      const matches = vi.spyOn(agent, 'matches').mockReturnValue(true);
+      act(() => agent.focus());
+      matches.mockRestore();
       onlyChat();
-      fireEvent.blur(agent);
+      act(() => agent.blur());
       everyone();
     }
     // Picked, it stays so.
@@ -387,7 +390,8 @@ describe('a large map', () => {
       const [, agent, id] =
         String(url).match(/knowledge\/pages(?:(?:\?agent=(.+))?|\/(.+))$/) ?? [];
       if (String(url).includes('knowledge/pages') && !id) {
-        asked.push(agent ?? '');
+        // The agent's card asks for its own counts.
+        if (!agent?.includes('&')) asked.push(agent ?? '');
         const list = LISTS[agent ?? ''] ?? [];
         return Promise.resolve(
           Response.json({ pages: list, total: list.length, links: [], topics: [], agents: [] }),
