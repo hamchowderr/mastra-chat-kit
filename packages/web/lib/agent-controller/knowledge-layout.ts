@@ -1,16 +1,23 @@
-// Where everything goes on the knowledge map (bead mastra-chat-kit-m7r.13): the agents stand
+// Where everything goes on the knowledge map (beads mastra-chat-kit-m7r.13 and .14): the agents stand
 // around it, and each page sits nearest the agents that read it most. Plain numbers in
 // pixels from the top left, no UI: a component draws them.
 
-import { type Box, type Placed, short, widthOf } from './knowledge-names';
+import { type Box, LONGEST, type Placed, short, widthOf } from './knowledge-names';
 
-export type LayoutAgent = { id: string; name: string };
+export type LayoutAgent = {
+  id: string;
+  name: string;
+  /** How many agents a group has: written after its name. */
+  count?: number;
+};
 export type LayoutPage = {
   id: string;
   /** Reads by the agents around the map, by agent id. */
   reads: Record<string, number>;
   /** Reads by agents that are not around the map. */
   others: number;
+  /** A topic: its size, which reads don't say, and its name, which always needs room below. */
+  topic?: { r: number; name: string };
 };
 
 export type PlacedAgent = Placed & {
@@ -27,9 +34,6 @@ export type MapLayout = {
   /** Where "Nobody reads these" is written, when there are such pages. */
   shelf?: { x: number; y: number; text: string; box: Box };
 };
-
-/** The most agents and pages drawn at once, on a computer and on a phone. */
-export const MOST = { agents: 12, pages: 100, smallAgents: 6, smallPages: 40 } as const;
 
 const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
 const clamp = (value: number, least: number, most: number) =>
@@ -84,8 +88,9 @@ export function layoutMap(
   small = false,
 ): MapLayout {
   const readsOf = (page: LayoutPage) => sum(Object.values(page.reads)) + page.others;
-  const read = pages.filter((p) => readsOf(p) > 0);
-  const unread = pages.filter((p) => readsOf(p) === 0);
+  const isRead = (page: LayoutPage) => page.topic !== undefined || readsOf(page) > 0;
+  const read = pages.filter(isRead);
+  const unread = pages.filter((p) => !isRead(p));
 
   // The shelf: pages nobody reads, in one or more lines along the bottom.
   const text = small ? 'Nobody reads' : 'Nobody reads these';
@@ -111,11 +116,12 @@ export function layoutMap(
   const cy = (top + bottom) / 2;
   const rx = Math.max(0, width / 2 - face - (small ? 12 : 50));
   const ry = Math.max(0, (bottom - top) / 2);
-  const seats = agents.map(({ id, name }, i): PlacedAgent => {
+  const seats = agents.map(({ id, name, count }, i): PlacedAgent => {
     // Half a place on for an even number, so none stands at the top with one below it.
     const angle = ((-90 + ((i + (n % 2 ? 0 : 0.5)) * 360) / n) * Math.PI) / 180;
     const [x, y] = n === 1 ? [cx, top] : [cx + Math.cos(angle) * rx, cy + Math.sin(angle) * ry];
-    const label = short(name, small ? 12 : 18);
+    const most = small ? 12 : 18;
+    const label = count === undefined ? short(name, most) : `${short(name, most + 2)} ${count}`;
     const half = (widthOf(label) * (labelSize / 14) * 1.04) / 2 + 2;
     const labelX = clamp(x, half + 4, Math.max(half + 4, width - half - 4));
     const labelTop = y + face + 7;
@@ -134,6 +140,10 @@ export function layoutMap(
   const room = Math.sqrt((width * Math.max(1, height - shelfHeight)) / Math.max(1, read.length));
   const scale = Math.min(small ? 0.72 : 1, room / 62);
   const [gapX, gapY] = [Math.min(small ? 8 : 46, room / 3), Math.min(small ? 8 : 17, room / 5)];
+  // Marks with a size of their own take at most a fifth of the map, and need a line below
+  // them for their name.
+  const area = sum(read.map(({ topic }) => Math.PI * (topic?.r ?? 0) ** 2));
+  const fit = Math.min(1, Math.sqrt((width * (bottom - top) * 0.2) / Math.max(1, area)));
   const marks = [...read]
     .sort((a, b) => (a.id < b.id ? -1 : 1))
     .map((page, i) => {
@@ -144,13 +154,16 @@ export function layoutMap(
         middle + sum(seats.map((s, j) => ((at(s) - middle) * (pull[j] ?? 0)) / all)) * part;
       const [toX, toY] = [to((s) => s.x, cx), to((s) => s.y, cy)];
       const [x, y] = [toX + Math.cos(i * 2.4) * (6 + i), toY + Math.sin(i * 2.4) * (6 + i)];
-      return { id: page.id, r: Math.max(5, sizeOf(readsOf(page)) * scale), toX, toY, x, y };
+      const { topic } = page;
+      const r = topic ? topic.r * fit : Math.max(5, sizeOf(readsOf(page)) * scale);
+      const half = topic ? widthOf(short(topic.name, LONGEST)) / 2 + 3 : 0;
+      return { id: page.id, r, half, below: topic ? Math.min(20, room / 7) : 0, toX, toY, x, y };
     });
   const lowest = height - shelfHeight;
   for (let round = 0; round < 380; round++) {
     // The last rounds only separate what still touches, so no mark is squeezed.
     const last = round >= 320;
-    const pull = last ? 0 : 0.035 * (1 - round / 400);
+    const pull = round >= 250 ? 0 : 0.035 * (1 - round / 400);
     for (const m of marks) {
       m.x += (m.toX - m.x) * pull;
       m.y += (m.toY - m.y) * pull;
@@ -158,9 +171,26 @@ export function layoutMap(
     marks.forEach((a, i) => {
       for (let j = i + 1; j < marks.length; j++) {
         const b = marks[j] as typeof a;
+        if (a.half && b.half && !last && small) {
+          // On a phone, topics keep the box of mark and name free, moving the shorter way out of it.
+          const overX = Math.max(a.r, a.half) + Math.max(b.r, b.half) + 6 - Math.abs(b.x - a.x);
+          const down = b.y + b.below / 2 - a.y - a.below / 2;
+          const overY = a.r + b.r + (a.below + b.below) / 2 + 6 - Math.abs(down);
+          if (overX <= 0 || overY <= 0) continue;
+          if (overX < overY) {
+            const by = (b.x < a.x ? -overX : overX) / 2;
+            a.x -= by;
+            b.x += by;
+          } else {
+            const by = (down < 0 ? -overY : overY) / 2;
+            a.y -= by;
+            b.y += by;
+          }
+          continue;
+        }
         const [apartX, apartY] = [
-          a.r + b.r + (last ? GAP + 1 : gapX),
-          a.r + b.r + (last ? GAP + 1 : gapY),
+          last ? a.r + b.r + GAP + 1 : Math.max(a.r + b.r + gapX, a.half + b.half),
+          a.r + b.r + (last ? GAP + 1 : gapY + Math.max(a.below, b.below)),
         ];
         const dx = (b.x - a.x) / apartX;
         const dy = (b.y - a.y) / apartY;
@@ -177,7 +207,8 @@ export function layoutMap(
       for (const s of seats) {
         const [dx, dy] = [m.x - s.x, m.y - s.y];
         const d = Math.hypot(dx, dy) || 1;
-        const least = s.r + m.r + (last ? GAP + 2 : small ? 10 : 20);
+        const name = !last && m.y < s.y ? m.below : 0;
+        const least = s.r + m.r + (last ? GAP + 2 : small ? 10 : 20) + name;
         if (d < least) {
           m.x = s.x + (dx / d) * least;
           m.y = s.y + (dy / d) * least;
@@ -191,7 +222,7 @@ export function layoutMap(
         } else m.y += m.y < s.y ? -4 : by;
       }
       m.x = clamp(m.x, m.r + 6, width - m.r - 6);
-      m.y = clamp(m.y, m.r + 6, lowest - m.r - 6);
+      m.y = clamp(m.y, m.r + 6, lowest - m.r - m.below - 6);
     }
   }
   // Where it is too full for that, what still touches gets smaller.

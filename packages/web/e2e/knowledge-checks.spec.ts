@@ -52,7 +52,7 @@ const lowContrast = (page: Page) =>
     for (const el of document.querySelectorAll('[data-share]:not([class*="zinc"])')) {
       check(el, getComputedStyle(el).color);
     }
-    const lines = '[data-page-id] .stroke-zinc-500, [data-testid$="-line"], [data-link]';
+    const lines = '[data-mark-id] .stroke-zinc-500, [data-testid$="-line"], [data-link]';
     for (const el of document.querySelectorAll(lines)) check(el, getComputedStyle(el).stroke);
     for (const el of document.querySelectorAll('main svg text, main svg tspan')) {
       if (el.childElementCount) continue;
@@ -65,7 +65,7 @@ const lowContrast = (page: Page) =>
 
 test('the map works by keyboard alone, and every mark and text stands out', async ({ page }) => {
   await page.goto('/knowledge');
-  await expect(page.locator('[data-page-id]').first()).toBeVisible();
+  await expect(page.locator('[data-mark-id]').first()).toBeVisible();
   /** Tab until `selector` has the focus. */
   const tabTo = async (selector: string) => {
     for (let i = 0; i < 40; i++) {
@@ -88,7 +88,7 @@ test('the map works by keyboard alone, and every mark and text stands out', asyn
       await expectNoViolations(page);
       const { low, checked } = await lowContrast(page);
       expect(low).toEqual([]);
-      const marks = await page.locator('[data-page-id]').count();
+      const marks = await page.locator('[data-mark-id]').count();
       expect(marks).toBeGreaterThan(0);
       expect(checked).toBeGreaterThanOrEqual(marks);
     }
@@ -96,10 +96,10 @@ test('the map works by keyboard alone, and every mark and text stands out', asyn
   await standOut();
 
   // Pick an agent on the map, then everyone again in the list.
-  await tabTo('[data-agent-id]');
+  await tabTo('[data-unit-id]');
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Enter');
-  const agent = page.locator('[data-agent-id][aria-pressed="true"]');
+  const agent = page.locator('[data-unit-id][aria-pressed="true"]');
   await expect(agent).toHaveCount(1);
   await standOut();
   const everyone = page
@@ -112,9 +112,9 @@ test('the map works by keyboard alone, and every mark and text stands out', asyn
   await expect(agent).toHaveCount(0);
 
   // Reach a page and open it; then edit, save and close.
-  await tabTo('[data-page-id]');
+  await tabTo('[data-mark-id]');
   await page.keyboard.press('ArrowRight');
-  expect(await page.evaluate(() => document.activeElement?.hasAttribute('data-page-id'))).toBe(
+  expect(await page.evaluate(() => document.activeElement?.hasAttribute('data-mark-id'))).toBe(
     true,
   );
   await page.keyboard.press('Enter');
@@ -144,7 +144,7 @@ test('the map works by keyboard alone, and every mark and text stands out', asyn
 test('nothing on the map moves when the system asks for reduced motion', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/knowledge');
-  const marks = page.locator('[data-page-id]');
+  const marks = page.locator('[data-mark-id]');
   await expect(marks.first()).toBeVisible();
   const moving = () =>
     page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length);

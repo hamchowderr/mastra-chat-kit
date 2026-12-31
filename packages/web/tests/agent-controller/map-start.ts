@@ -19,6 +19,7 @@ export function totalsOf(pages: MapPage[]): MapTotals {
       name: top?.name ?? '',
       createdAt: top?.createdAt ?? 0,
       pages: 0,
+      reads: 0,
       readers: {},
       ...(top?.own ? { own: true as const } : {}),
       ...(top?.test ? { test: true as const } : {}),

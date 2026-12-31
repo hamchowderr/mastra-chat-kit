@@ -27,6 +27,7 @@ const heading =
 export function PageSheet({
   name,
   topic,
+  what = 'Page',
   color,
   wide,
   onClose,
@@ -34,7 +35,10 @@ export function PageSheet({
 }: {
   /** Missing: no page is open. */
   name: string | undefined;
+  /** The small line above the name. */
   topic: string;
+  /** What the card is of, for its accessible name. */
+  what?: 'Page' | 'List';
   color: Color | undefined;
   wide: boolean;
   /** `focus`: whether the focus still has to go back to the page's mark. */
@@ -44,7 +48,7 @@ export function PageSheet({
   if (wide) {
     return name === undefined ? null : (
       <aside
-        aria-label={`Page: ${name}`}
+        aria-label={`${what}: ${name}`}
         className={cn(
           tintClass(color),
           'my-4 mr-4 min-h-0 overflow-y-auto rounded-3xl bg-card text-card-foreground shadow-xl ring-1 ring-foreground/10',
@@ -56,7 +60,7 @@ export function PageSheet({
           close={
             <button
               type="button"
-              aria-label="Close page"
+              aria-label={`Close ${what.toLowerCase()}`}
               onClick={() => onClose(true)}
               className={closeButton}
             >
@@ -83,7 +87,7 @@ export function PageSheet({
           topic={topic}
           title={<SheetTitle className={heading}>{name}</SheetTitle>}
           close={
-            <SheetClose aria-label="Close page" className={closeButton}>
+            <SheetClose aria-label={`Close ${what.toLowerCase()}`} className={closeButton}>
               <XIcon aria-hidden className="size-5" />
             </SheetClose>
           }

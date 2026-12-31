@@ -1,13 +1,12 @@
 'use client';
 
 import { type KeyboardEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { MapAgent } from '@/components/knowledge/agent-list';
-import { AgentButton, between, GLIDE, Land, Line } from '@/components/knowledge/map-agents';
-import { PagePie } from '@/components/knowledge/page-pie';
-import { layoutMap } from '@/lib/agent-controller/knowledge-layout';
-import { type Placed, placeNames } from '@/lib/agent-controller/knowledge-names';
-import { behindOn, readsOf } from '@/lib/agent-controller/knowledge-readers';
-import type { MapPage } from '@/lib/agent-controller/use-knowledge-map';
+import { between, GLIDE, Land, Line, UnitButton } from '@/components/knowledge/map-agents';
+import { MarkButton, MarkCard } from '@/components/knowledge/map-marks';
+import type { Unit } from '@/components/knowledge/map-units';
+import { type LayoutPage, layoutMap } from '@/lib/agent-controller/knowledge-layout';
+import { placeNames } from '@/lib/agent-controller/knowledge-names';
+import type { Mark } from '@/lib/agent-controller/knowledge-view';
 import { cn } from '@/lib/utils';
 
 // In the component, as the avatar's motion is.
@@ -54,51 +53,37 @@ function onArrows(e: KeyboardEvent<HTMLElement>) {
   all[(at + step + all.length) % all.length]?.focus();
 }
 
-/** Beside the mark, on the side with room. Its text is the mark's accessible name too. */
-function PageCard({
-  mark,
-  width,
-  height,
-  title,
-  lines,
-}: {
-  mark: Placed;
-  width: number;
-  height: number;
-  title: string;
-  lines: string[];
-}) {
-  const left = mark.x + mark.r + 240 > width;
-  return (
-    <div
-      aria-hidden
-      data-testid="page-card"
-      className="-translate-y-1/2 pointer-events-none absolute z-10 w-56 rounded-xl border bg-popover p-3 text-popover-foreground text-sm shadow-lg"
-      style={{
-        top: Math.min(height - 50, Math.max(50, mark.y)),
-        ...(left
-          ? { right: Math.max(0, Math.min(width - 224, width - mark.x + mark.r + 12)) }
-          : { left: mark.x + mark.r + 12 }),
-      }}
-    >
-      <p className="font-medium">{title}</p>
-      {lines.map((line) => (
-        <p key={line} className="text-xs text-zinc-600 dark:text-zinc-300">
-          {line}
-        </p>
-      ))}
-    </div>
-  );
+const readsOf = ({ reads, others }: Mark) =>
+  Object.values(reads).reduce((sum, count) => sum + count, others);
+
+/** Topics by their number of pages, between a smallest and a largest size. */
+function sizes(marks: Mark[], small: boolean): LayoutPage[] {
+  const most = Math.max(1, ...marks.map((m) => (m.kind === 'topic' ? m.pages : 1)));
+  const scale = small ? 0.62 : 1;
+  return marks.map((mark): LayoutPage => {
+    const { id, reads, others } = mark;
+    if (mark.kind === 'page') return { id, reads, others };
+    const r = mark.kind === 'topic' ? 27 + 25 * Math.sqrt(mark.pages / most) : 27;
+    return { id, reads, others, topic: { r: r * scale, name: mark.name } };
+  });
 }
 
+/** A group's land goes only where it reads a good part, or every topic would have them all. */
+const landsOn = (unitId: string, mark: Mark | undefined) => {
+  const reads = mark?.reads[unitId] ?? 0;
+  return reads > 0 && mark !== undefined && (mark.kind === 'page' || reads > readsOf(mark) * 0.18);
+};
+
 /**
- * One map with every agent (bead mastra-chat-kit-m7r.13): the agents stand around it, and each
- * page is a pie of the agents that read it, sized by reads and nearest those that read it most.
- * Pages nobody reads lie along the bottom, and a dot marks a page changed since a read.
+ * One map with every agent (beads mastra-chat-kit-m7r.13 and .14): the agents, or groups of
+ * them, stand around it. Each page is a pie of those that read it, sized by reads and nearest
+ * those that read it most; each topic a ring of them, sized by its pages. Pages nobody reads
+ * lie along the bottom, and a dot marks a page changed since a read.
  */
 export function EveryoneMap({
-  agents,
-  pages,
+  units,
+  marks,
+  open,
   small,
   lit,
   only,
@@ -108,18 +93,20 @@ export function EveryoneMap({
   found,
   still,
   describe,
-  onSelect,
-  onPick,
+  onOpen,
+  onUnit,
   onPoint,
 }: {
-  /** In the order they stand in. `openId`: the page it has open. */
-  agents: (MapAgent & { openId?: string })[];
-  pages: MapPage[];
+  /** In the order they stand in. */
+  units: Unit[];
+  marks: Mark[];
+  /** What the agents have open now. */
+  open: { unitId: string; markId: string }[];
   /** Drawn for a phone. */
   small: boolean;
-  /** The pages that stand out; missing when all do. */
+  /** The marks that stand out; missing when all do. */
   lit: ReadonlySet<string> | undefined;
-  /** The one agent whose shares are in color. */
+  /** The one agent or group whose shares are in color. */
   only: string | undefined;
   picked: string | undefined;
   selectedId: string | undefined;
@@ -127,47 +114,46 @@ export function EveryoneMap({
   linked: ReadonlySet<string>;
   found: ReadonlySet<string> | undefined;
   still: boolean;
-  describe: (page: MapPage) => string[];
-  onSelect: (pageId: string | undefined) => void;
-  onPick: (agentId: string) => void;
-  /** The agent under the pointer or with the focus. */
-  onPoint: (agentId: string | undefined) => void;
+  describe: (mark: Mark) => string[];
+  onOpen: (mark: Mark) => void;
+  onUnit: (unit: Unit) => void;
+  /** The agent or group under the pointer or with the focus. */
+  onPoint: (unitId: string | undefined) => void;
 }) {
   const { ref, width, height } = useSize();
   const [nearId, setNearId] = useState<string>();
-  const seats = agents.map((a) => `${a.id} ${a.name}`).join('\n');
+  const seats = units.map((u) => `${u.id} ${u.label} ${u.count ?? ''}`).join('\n');
   // biome-ignore lint/correctness/useExhaustiveDependencies: a status change moves nothing
-  const layout = useMemo(() => {
-    const ids = new Set(agents.map((a) => a.id));
-    return layoutMap(
-      width,
-      height,
-      agents,
-      pages.map((page) => {
-        const reads: Record<string, number> = {};
-        let others = 0;
-        for (const [id, { count }] of Object.entries(page.opens)) {
-          if (ids.has(id)) reads[id] = count;
-          else others += count;
-        }
-        return { id: page.id, reads, others };
-      }),
-      small,
-    );
-  }, [seats, pages, width, height, small]);
+  const layout = useMemo(
+    () =>
+      layoutMap(
+        width,
+        height,
+        units.map(({ id, label, count }) => ({
+          id,
+          name: label,
+          ...(count === undefined ? {} : { count }),
+        })),
+        sizes(marks, small),
+        small,
+      ),
+    [seats, marks, width, height, small],
+  );
 
-  const byId = useMemo(() => new Map(pages.map((p) => [p.id, p])), [pages]);
-  const markOf = useMemo(() => new Map(layout.pages.map((m) => [m.id, m])), [layout]);
+  const byId = useMemo(() => new Map(marks.map((m) => [m.id, m])), [marks]);
+  const placeOf = useMemo(() => new Map(layout.pages.map((m) => [m.id, m])), [layout]);
   // Pointing at an agent moves no name: names make room only for what stays.
   const wanted = selectedId || found ? lit : undefined;
   const names = useMemo(() => {
+    const weight = (mark: Mark) =>
+      mark.kind === 'page' ? readsOf(mark) : 1e9 + (mark.kind === 'topic' ? mark.pages : 0);
     const named = layout.pages
-      .flatMap((mark) => {
-        const page = byId.get(mark.id);
-        return page && (!wanted || wanted.has(mark.id)) ? [{ ...mark, page }] : [];
+      .flatMap((place) => {
+        const mark = byId.get(place.id);
+        return mark && (!wanted || wanted.has(place.id)) ? [{ ...place, mark }] : [];
       })
-      .sort((a, b) => readsOf(b.page) - readsOf(a.page) || (a.id < b.id ? -1 : 1))
-      .map(({ page, ...mark }) => ({ ...mark, name: page.name }));
+      .sort((a, b) => weight(b.mark) - weight(a.mark) || (a.id < b.id ? -1 : 1))
+      .map(({ mark, ...place }) => ({ ...place, name: mark.name, below: mark.kind !== 'page' }));
     return placeNames(
       named,
       [...layout.pages, ...layout.agents.map(({ x, y, r }) => ({ x, y, r: r + 4 }))],
@@ -176,18 +162,17 @@ export function EveryoneMap({
     );
   }, [layout, byId, wanted, width, height]);
 
-  const selected = selectedId ? markOf.get(selectedId) : undefined;
-  const selectedPage = selectedId ? byId.get(selectedId) : undefined;
-  const near = nearId === selectedId ? undefined : markOf.get(nearId ?? '');
-  const nearPage = byId.get(nearId ?? '');
-  const reads = (agentId: string, page: MapPage | undefined) =>
-    Boolean(page?.opens[agentId]?.count);
-  const agentLit = (id: string) =>
-    only ? only === id : selectedPage ? reads(id, selectedPage) : true;
+  const selected = selectedId ? placeOf.get(selectedId) : undefined;
+  const selectedMark = selected && byId.get(selected.id);
+  const near = nearId === selectedId ? undefined : placeOf.get(nearId ?? '');
+  const nearMark = byId.get(nearId ?? '');
+  const unitLit = (id: string) =>
+    only ? only === id : selectedMark ? Boolean(selectedMark.reads[id]) : true;
   const inOrder = [...layout.pages].sort((a, b) =>
     (byId.get(a.id)?.name ?? '').localeCompare(byId.get(b.id)?.name ?? ''),
   );
   const stop = selected?.id ?? inOrder[0]?.id;
+  const seatOf = new Map(layout.agents.map((a) => [a.id, a]));
 
   return (
     <div
@@ -207,20 +192,20 @@ export function EveryoneMap({
           <Land
             key={agent.id}
             agent={agent}
-            pages={layout.pages.filter((m) => reads(agent.id, byId.get(m.id)))}
-            opacity={only ? (only === agent.id ? 0.2 : 0.03) : selectedPage ? 0.04 : 0.1}
+            pages={layout.pages.filter((m) => landsOn(agent.id, byId.get(m.id)))}
+            opacity={only ? (only === agent.id ? 0.2 : 0.03) : selectedMark ? 0.04 : 0.1}
           />
         ))}
         {selected &&
           layout.agents.map(
             (agent) =>
-              reads(agent.id, selectedPage) && (
+              selectedMark?.reads[agent.id] && (
                 <Line key={agent.id} kind="reads" agent={agent} page={selected} still />
               ),
           )}
         {selected &&
           [...linked].map((id) => {
-            const to = markOf.get(id);
+            const to = placeOf.get(id);
             return (
               to && (
                 <path
@@ -234,14 +219,19 @@ export function EveryoneMap({
             );
           })}
         {!selected &&
-          agents.map(({ id, openId }) => {
-            const agent = layout.agents.find((a) => a.id === id);
-            const page = markOf.get(openId ?? '');
+          open.map(({ unitId, markId }) => {
+            const [agent, page] = [seatOf.get(unitId), placeOf.get(markId)];
             return (
               agent &&
               page &&
-              (!only || only === id) && (
-                <Line key={id} kind="open" agent={agent} page={page} still={still} />
+              (!only || only === unitId) && (
+                <Line
+                  key={`${unitId} ${markId}`}
+                  kind="open"
+                  agent={agent}
+                  page={page}
+                  still={still}
+                />
               )
             );
           })}
@@ -258,21 +248,21 @@ export function EveryoneMap({
 
       {/* biome-ignore lint/a11y/useSemanticElements: a drawing's buttons, not a form's fields */}
       <div role="group" aria-label="Agents around the map" onKeyDown={onArrows}>
-        {layout.agents.map((place, i) => {
-          const agent = agents[i];
+        {units.map((unit, i) => {
+          const place = seatOf.get(unit.id);
           return (
-            agent && (
-              <AgentButton
-                key={agent.id}
-                agent={agent}
+            place && (
+              <UnitButton
+                key={unit.id}
+                unit={unit}
                 place={place}
                 small={small}
-                dim={!agentLit(agent.id)}
-                pressed={picked === agent.id}
-                stop={picked && agents.some((a) => a.id === picked) ? picked === agent.id : i === 0}
+                dim={!unitLit(unit.id)}
+                pressed={picked === unit.id}
+                stop={units.some((u) => u.id === picked) ? picked === unit.id : i === 0}
                 still={still}
-                onPick={() => onPick(agent.id)}
-                onPoint={(on) => onPoint(on ? agent.id : undefined)}
+                onOpen={() => onUnit(unit)}
+                onPoint={(on) => onPoint(on && unit.kind !== 'next' ? unit.id : undefined)}
               />
             )
           );
@@ -281,75 +271,29 @@ export function EveryoneMap({
 
       {/* biome-ignore lint/a11y/useSemanticElements: a drawing's buttons, not a form's fields */}
       <div role="group" aria-label="Pages on the map" onKeyDown={onArrows}>
-        {inOrder.map((mark) => {
-          const page = byId.get(mark.id);
-          if (!page) return null;
-          const { r } = mark;
-          const size = Math.max(small ? 32 : 28, 2 * r + 10);
-          const dim = Boolean(lit && !lit.has(page.id));
-          const pressed = page.id === selectedId;
+        {inOrder.map((place) => {
+          const mark = byId.get(place.id);
           return (
-            <button
-              key={page.id}
-              type="button"
-              tabIndex={page.id === stop ? 0 : -1}
-              aria-pressed={pressed}
-              aria-label={[
-                page.name,
-                ...(found?.has(page.id) ? ['Found'] : []),
-                ...describe(page),
-              ].join('. ')}
-              data-page-id={page.id}
-              data-found={found?.has(page.id) ? '' : undefined}
-              data-dim={dim ? '' : undefined}
-              onClick={() => onSelect(pressed ? undefined : page.id)}
-              onKeyDown={(e) => {
-                if (e.key !== 'Escape') return;
-                onSelect(undefined);
-                setNearId(undefined);
-              }}
-              onMouseEnter={() => setNearId(page.id)}
-              onMouseLeave={() => setNearId(undefined)}
-              // Not when a closed page gives the focus back after a click.
-              onFocus={(e) => e.target.matches(':focus-visible') && setNearId(page.id)}
-              onBlur={() => setNearId(undefined)}
-              className={cn(
-                GLIDE,
-                'group absolute top-0 left-0 grid place-items-center outline-none',
-              )}
-              style={{
-                width: size,
-                height: size,
-                transform: `translate(${mark.x - size / 2}px, ${mark.y - size / 2}px)`,
-              }}
-            >
-              <svg
-                aria-hidden="true"
-                viewBox={`${-size / 2} ${-size / 2} ${size} ${size}`}
-                className="size-full overflow-visible"
-              >
-                <circle r={r + 2} className="fill-background" />
-                <PagePie page={page} r={r} dim={dim} only={only} />
-                {!dim && behindOn(page).length > 0 && (
-                  <circle
-                    cx={r * 0.78}
-                    cy={-r * 0.78}
-                    r={Math.min(5, Math.max(3, r * 0.4))}
-                    strokeWidth={2}
-                    data-testid="changed-dot"
-                    className="fill-foreground stroke-background"
-                  />
-                )}
-                <circle
-                  r={r + 4}
-                  strokeWidth={2.5}
-                  className={cn(
-                    'fill-none stroke-foreground opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100',
-                    pressed && 'opacity-100',
-                  )}
-                />
-              </svg>
-            </button>
+            mark && (
+              <MarkButton
+                key={mark.id}
+                mark={mark}
+                place={place}
+                small={small}
+                dim={Boolean(lit && !lit.has(mark.id))}
+                only={only}
+                pressed={mark.id === selectedId}
+                found={Boolean(found?.has(mark.id))}
+                stop={mark.id === stop}
+                label={[
+                  mark.name,
+                  ...(found?.has(mark.id) ? ['Found'] : []),
+                  ...describe(mark),
+                ].join('. ')}
+                onOpen={() => onOpen(mark)}
+                onNear={(on) => setNearId(on ? mark.id : undefined)}
+              />
+            )
           );
         })}
       </div>
@@ -368,7 +312,8 @@ export function EveryoneMap({
             textAnchor={anchor}
             className={cn(
               GLIDE,
-              'fill-foreground stroke-background font-medium text-[14px] [paint-order:stroke]',
+              'fill-foreground stroke-background text-[14px] [paint-order:stroke]',
+              byId.get(id)?.kind === 'page' ? 'font-medium' : 'font-semibold',
               lit && !lit.has(id) && 'invisible',
             )}
             style={{ transform: `translate(${x}px, ${y}px)` }}
@@ -385,7 +330,7 @@ export function EveryoneMap({
               GLIDE,
               'stroke-background font-semibold [paint-order:stroke]',
               small ? 'text-[13.5px]' : 'text-[16px]',
-              agentLit(id) ? 'fill-foreground' : 'fill-zinc-600 dark:fill-zinc-400',
+              unitLit(id) ? 'fill-foreground' : 'fill-zinc-600 dark:fill-zinc-400',
             )}
             style={{ transform: `translate(${labelX}px, ${labelY}px)` }}
           >
@@ -393,13 +338,13 @@ export function EveryoneMap({
           </text>
         ))}
       </svg>
-      {near && nearPage && (
-        <PageCard
-          mark={near}
+      {near && nearMark && (
+        <MarkCard
+          place={near}
           width={width}
           height={height}
-          title={nearPage.name}
-          lines={describe(nearPage)}
+          title={nearMark.name}
+          lines={describe(nearMark)}
         />
       )}
     </div>

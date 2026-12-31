@@ -1,10 +1,11 @@
 'use client';
 
-// The knowledge map's state (beads mastra-chat-kit-m7r.3 and .12): the pages the signed-in user
+// The knowledge map's state (beads mastra-chat-kit-m7r.3, .12 and .14): the pages the signed-in user
 // may read with their topic, links and opens, and the whole map counted, kept live from GET
 // /agent-controller/knowledge/feed (server routes/knowledge-map.ts). UI-free: a view draws it.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { type PageView, queryOf, type Scope } from './knowledge-view';
 import { openLiveFeed } from './live-feed';
 
 /** One page, as the server sends it (server lib/map-types.ts). Times are epoch ms. */
@@ -37,8 +38,12 @@ export type MapTopic = {
   createdAt: number;
   /** How many pages it has. */
   pages: number;
+  /** How often they were read in all. */
+  reads: number;
   /** The agents that read it most, by agent id. Missing where there are too many topics. */
   readers?: Record<string, MapReads>;
+  /** Reads by groups of agents: those that read the same topic most, by that topic's id. */
+  groups?: Record<string, number>;
   own?: true;
   test?: true;
 };
@@ -56,13 +61,16 @@ export type MapTotals = {
 
 export type KnowledgeMap = {
   totals: MapTotals;
-  /** Every page; on a large map, the pages `useKnowledgeMap` was asked for. */
+  /** Every page; on a large map, some of the scope `useKnowledgeMap` was asked for. */
   pages: MapPage[];
   links: MapLink[];
-  /** `pages` is not all of them. */
-  large?: true;
-  /** The pages asked for are not here yet. */
-  loading?: true;
+  /** A large map only: `pages` is not all of them. */
+  large?: {
+    /** What `pages` are of, and all of those counted. Missing until the first ones are here. */
+    part?: { scope: Scope } & Omit<PageList, 'pages' | 'links'>;
+    /** Pages that changed since the map was opened, the last one last. */
+    recent: MapPage[];
+  };
 };
 
 /** What the server starts with. A large map has only the totals. */
@@ -79,8 +87,8 @@ export type KnowledgeMapUpdate = {
   totals?: MapTotals & { gone: { topics: string[]; agents: string[] } };
 };
 
-/** Some pages of a large map, most read first. */
-type PageList = Pick<KnowledgeMap, 'pages' | 'links'>;
+/** Some pages of a large map, most read first, as the server sends them. */
+type PageList = Pick<PageView, 'pages' | 'links' | 'total' | 'agents'> & { topics?: MapTopic[] };
 
 function merged<T extends { id: string }>(items: T[], changed: T[], gone: string[]): T[] {
   const byId = new Map(items.map((item) => [item.id, item]));
@@ -89,16 +97,13 @@ function merged<T extends { id: string }>(items: T[], changed: T[], gone: string
   return [...byId.values()];
 }
 
-/** `agentId`: whose pages a large map holds; missing, those read most by all. */
-export function applyUpdate(
-  map: KnowledgeMap,
-  update: KnowledgeMapUpdate,
-  agentId?: string,
-): KnowledgeMap {
+/** How many changed pages of a large map are kept: more than any screen has agents. */
+const RECENT = 300;
+
+export function applyUpdate(map: KnowledgeMap, update: KnowledgeMapUpdate): KnowledgeMap {
+  const { large } = map;
   const here = new Set(map.pages.map((p) => p.id));
-  const changed = map.large
-    ? update.pages.filter((p) => here.has(p.id) || (agentId && p.opens[agentId]))
-    : update.pages;
+  const changed = large ? update.pages.filter((p) => here.has(p.id)) : update.pages;
   const { totals, links } = update;
   const gone = new Set(update.removed);
   const relinked = new Set([...(links?.of ?? []), ...gone]);
@@ -119,75 +124,111 @@ export function applyUpdate(
           ...(links?.links ?? []),
         ]
       : map.links,
+    ...(large
+      ? {
+          large: {
+            ...large,
+            // Taken out first, so a page that changed again is the last one.
+            recent: merged(
+              merged(
+                large.recent,
+                [],
+                update.pages.map((p) => p.id),
+              ),
+              update.pages,
+              update.removed,
+            ).slice(-RECENT),
+          },
+        }
+      : {}),
   };
 }
 
 const API = '/api/agent-controller/knowledge';
 /** Wait this long before asking again for pages that did not come. */
 const RETRY_MS = 5_000;
+/** Changes come in bursts: a large map's pages are asked for again after the first one. */
+const AGAIN_MS = 1_000;
+
+/** Pages of a large map from `offset` on, the most read first. */
+export async function fetchPages(scope: Scope, offset = 0, signal?: AbortSignal) {
+  const query = new URLSearchParams(queryOf(scope, Date.now()));
+  if (offset) query.set('offset', `${offset}`);
+  const res = await fetch(`${API}/pages${query.size ? `?${query}` : ''}`, {
+    cache: 'no-store',
+    ...(signal ? { signal } : {}),
+  });
+  if (!res.ok) throw new Error(`${res.status}`);
+  return (await res.json()) as PageList;
+}
 
 /**
  * The map, live. `map` is undefined until the first snapshot. While `connected` is false
  * the map may be out of date; the next connection starts with a fresh one. A small map has
- * every page. A large one has the pages `agentId` has read, or without it the pages all
- * agents read, the most read first.
+ * every page. A large one has the first pages of `scope`; `view` is that part, counted, and
+ * undefined on a small map. While `loading`, it is still the part asked for before.
  */
-export function useKnowledgeMap(agentId?: string) {
+export function useKnowledgeMap(scope: Scope = {}) {
   const [map, setMap] = useState<KnowledgeMap>();
   const [connected, setConnected] = useState(false);
-  /** Counts the snapshots of a large map: each one needs its pages again. */
+  /** Counts what makes a large map's pages out of date: a snapshot, or a change. */
   const [asks, setAsks] = useState(0);
-  const agent = useRef(agentId);
-  agent.current = agentId;
-
-  useEffect(
-    () =>
-      openLiveFeed({
-        url: `${API}/feed`,
-        on: {
-          snapshot: ({ totals, pages, links }: KnowledgeMapStart) => {
-            if (pages) {
-              setMap({ totals, pages, links: links ?? [] });
-              setAsks(0);
-              return;
-            }
-            // The pages on screen stay until the new ones are here.
-            setMap((before) => ({
-              ...(before ?? { pages: [], links: [] }),
-              totals,
-              large: true,
-              loading: true,
-            }));
-            setAsks((n) => n + 1);
-          },
-          update: (update: KnowledgeMapUpdate) =>
-            setMap((before) => before && applyUpdate(before, update, agent.current)),
-        },
-        onConnected: setConnected,
-      }),
-    [],
-  );
 
   useEffect(() => {
-    if (!asks) return;
+    let again: ReturnType<typeof setTimeout> | undefined;
+    const stop = openLiveFeed({
+      url: `${API}/feed`,
+      on: {
+        snapshot: ({ totals, pages, links }: KnowledgeMapStart) => {
+          if (pages) {
+            setMap({ totals, pages, links: links ?? [] });
+            return;
+          }
+          // The pages on screen stay until the new ones are here.
+          setMap((before) => ({
+            ...(before ?? { pages: [], links: [] }),
+            totals,
+            large: before?.large ?? { recent: [] },
+          }));
+          setAsks((n) => n + 1);
+        },
+        update: (update: KnowledgeMapUpdate) => {
+          setMap((before) => before && applyUpdate(before, update));
+          again ??= setTimeout(() => {
+            again = undefined;
+            setAsks((n) => n + 1);
+          }, AGAIN_MS);
+        },
+      },
+      onConnected: setConnected,
+    });
+    return () => {
+      clearTimeout(again);
+      stop();
+    };
+  }, []);
+
+  const large = Boolean(map?.large);
+  // Not the time itself, or every render would ask again.
+  const key = queryOf(scope, 0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` stands for `scope`, and `asks` is the trigger
+  useEffect(() => {
+    if (!large) return;
     const stop = new AbortController();
     let retry: ReturnType<typeof setTimeout> | undefined;
-    setMap((before) => before && { ...before, loading: true });
     const ask = async () => {
       try {
-        const of = agentId === undefined ? '' : `?agent=${encodeURIComponent(agentId)}`;
-        const res = await fetch(`${API}/pages${of}`, {
-          cache: 'no-store',
-          signal: stop.signal,
-        });
-        if (!res.ok) throw new Error(`${res.status}`);
-        const { pages, links } = (await res.json()) as PageList;
+        const { pages, links, ...part } = await fetchPages(scope, 0, stop.signal);
         if (stop.signal.aborted) return;
-        setMap((before) => {
-          if (!before) return before;
-          const { loading: _, ...rest } = before;
-          return { ...rest, pages, links };
-        });
+        setMap(
+          (before) =>
+            before?.large && {
+              ...before,
+              pages,
+              links,
+              large: { ...before.large, part: { ...part, scope } },
+            },
+        );
       } catch {
         if (!stop.signal.aborted) retry = setTimeout(ask, RETRY_MS);
       }
@@ -197,7 +238,18 @@ export function useKnowledgeMap(agentId?: string) {
       stop.abort();
       clearTimeout(retry);
     };
-  }, [asks, agentId]);
+  }, [large, asks, key]);
 
-  return { map, connected };
+  const view = useMemo((): PageView | undefined => {
+    if (!map?.large) return undefined;
+    const { pages, links, totals } = map;
+    const { part } = map.large;
+    // The whole map's counts are live, and here before its pages are.
+    if (!key || !part || !queryOf(part.scope, 0)) {
+      const { topics, agents, pages: total } = totals;
+      return { scope: {}, pages, links, total, topics, agents: part?.agents ?? agents };
+    }
+    return { ...part, topics: part.topics ?? [], pages, links };
+  }, [map, key]);
+  return { map, view, connected, loading: Boolean(view) && queryOf(view?.scope ?? {}, 0) !== key };
 }

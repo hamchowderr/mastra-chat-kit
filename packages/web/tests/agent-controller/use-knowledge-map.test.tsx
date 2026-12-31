@@ -51,7 +51,7 @@ describe('useKnowledgeMap', () => {
   it('starts with the snapshot and applies changes, opens and removals without a reload', () => {
     const { result } = renderHook(() => useKnowledgeMap());
     expect(latest().url).toBe('/api/agent-controller/knowledge/feed');
-    expect(result.current).toEqual({ map: undefined, connected: false });
+    expect(result.current).toMatchObject({ map: undefined, connected: false });
 
     const link = { from: 'a', to: 'b', kind: 'body' as const };
     latest().emit('snapshot', { ...startOf([page('a'), page('b')], [link]), heartbeatMs: 1000 });
@@ -113,22 +113,34 @@ describe('useKnowledgeMap', () => {
     const fetched = vi.fn(async (url: string) => {
       if (url.includes('research') && fails) throw new Error('offline');
       const agentId = url.split('agent=')[1] ?? '';
-      return Response.json({ pages: [read('a', agentId)], links: [] });
+      return Response.json({
+        pages: [read('a', agentId)],
+        links: [],
+        total: 7,
+        topics: [],
+        agents: [],
+      });
     });
     vi.stubGlobal('fetch', fetched);
-    const { result, rerender } = renderHook(({ agent }) => useKnowledgeMap(agent), {
-      initialProps: { agent: 'chat' },
+    const { result, rerender } = renderHook(({ agentId }) => useKnowledgeMap({ agentId }), {
+      initialProps: { agentId: 'chat' },
     });
     const totals = totalsOf([read('a', 'chat'), read('b', 'research')]);
     latest().emit('snapshot', { totals, heartbeatMs: 60_000 });
-    expect(result.current.map).toMatchObject({ large: true, loading: true, pages: [], totals });
+    // The whole map, counted, until the pages asked for are here.
+    expect(result.current).toMatchObject({ loading: true, map: { pages: [], totals } });
+    expect(result.current.view).toMatchObject({ scope: {}, total: 2 });
     await vi.waitFor(() => expect(result.current.map?.pages.map((p) => p.id)).toEqual(['a']));
-    expect(result.current.map).not.toHaveProperty('loading');
+    expect(result.current.loading).toBe(false);
+    expect(result.current.view).toMatchObject({ scope: { agentId: 'chat' }, total: 7 });
 
-    // A page this agent has now read joins; another agent's does not.
+    // Another page that changed is kept aside, for what agents have open. What was asked for is
+    // asked for again.
+    vi.useFakeTimers();
     const [agent] = totals.agents;
+    const before = fetched.mock.calls.length;
     latest().emit('update', {
-      pages: [read('new', 'chat'), read('other', 'research')],
+      pages: [read('new', 'chat')],
       removed: [],
       totals: {
         ...totals,
@@ -138,19 +150,22 @@ describe('useKnowledgeMap', () => {
         gone: { topics: [], agents: ['research'] },
       },
     });
-    expect(result.current.map?.pages.map((p) => p.id)).toEqual(['a', 'new']);
+    expect(result.current.map?.pages.map((p) => p.id)).toEqual(['a']);
+    expect(result.current.map?.large?.recent.map((p) => p.id)).toEqual(['new']);
     expect(result.current.map?.totals.pages).toBe(4);
     expect(result.current.map?.totals.agents).toEqual([{ ...agent, pages: 2 }]);
     expect(result.current.map?.totals.topics).toEqual(totals.topics);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(1_000)));
+    expect(fetched.mock.calls.length).toBe(before + 1);
+    expect(result.current.loading).toBe(false);
 
     // It asks again when the pages did not come.
-    vi.useFakeTimers();
-    rerender({ agent: 'research' });
+    rerender({ agentId: 'research' });
     await act(async () => void (await vi.advanceTimersByTimeAsync(10)));
-    expect(result.current.map?.loading).toBe(true);
+    expect(result.current.loading).toBe(true);
     fails = false;
     await act(async () => void (await vi.advanceTimersByTimeAsync(5_000)));
     expect(result.current.map?.pages[0]?.opens).toHaveProperty('research');
-    expect(result.current.map).not.toHaveProperty('loading');
+    expect(result.current.loading).toBe(false);
   });
 });

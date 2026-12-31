@@ -1,18 +1,26 @@
 'use client';
 
-import { type MapAgent, pagesText } from '@/components/knowledge/agent-list';
+import { useContext } from 'react';
+import { GroupFace } from '@/components/knowledge/group-face';
+import { pagesText, type Unit } from '@/components/knowledge/map-units';
 import { AgentAvatar } from '@/components/monitor/agent-avatar';
-import { BODY_COLORS, DIM, useAgentLook } from '@/components/monitor/agent-face';
+import { AgentLooks, BODY_COLORS, DIM } from '@/components/monitor/agent-face';
 import type { PlacedAgent } from '@/lib/agent-controller/knowledge-layout';
 import type { Placed } from '@/lib/agent-controller/knowledge-names';
 import { STATUS_LABEL } from '@/lib/agent-controller/use-agent-monitor';
 import { cn } from '@/lib/utils';
 
-// The agents of the knowledge map (bead mastra-chat-kit-m7r.13): each one's button, its bands to
+// The agents of the knowledge map (beads mastra-chat-kit-m7r.13 and .14), or groups of them: each one's button, its bands to
 // the pages it reads, and its lines to an open page.
 
 /** Marks glide when the map changes, but not into their first places. */
 export const GLIDE = 'transition-none duration-700 motion-safe:in-data-ready:transition-transform';
+
+/** The color of an agent or a group on this screen. The last groups, as one, have none. */
+function useColorClass(id: string): string {
+  const look = useContext(AgentLooks).get(id);
+  return look ? BODY_COLORS[look.color].className : 'text-zinc-500 dark:text-zinc-400';
+}
 
 /** From one mark's edge to another's. */
 export function between(a: Placed, b: Placed): string {
@@ -32,7 +40,7 @@ export function Land({
   pages: Placed[];
   opacity: number;
 }) {
-  const { color } = useAgentLook(agent.id);
+  const color = useColorClass(agent.id);
   const width = Math.round(agent.r * 0.6);
   return (
     <g
@@ -40,10 +48,7 @@ export function Land({
       stroke="currentColor"
       strokeLinecap="round"
       opacity={opacity}
-      className={cn(
-        BODY_COLORS[color].className,
-        'transition-opacity motion-reduce:transition-none',
-      )}
+      className={cn(color, 'transition-opacity motion-reduce:transition-none')}
     >
       {pages.map(({ x, y, r }) => (
         <g key={`${x} ${y}`}>
@@ -67,7 +72,7 @@ export function Line({
   kind: 'open' | 'reads';
   still: boolean;
 }) {
-  const { color } = useAgentLook(agent.id);
+  const color = useColorClass(agent.id);
   return (
     <path
       d={between(agent, page)}
@@ -80,30 +85,45 @@ export function Line({
       strokeWidth={kind === 'open' ? 3 : 4}
       strokeLinecap="round"
       strokeDasharray={kind === 'open' ? '1 9' : undefined}
-      className={cn(BODY_COLORS[color].className, kind === 'open' && 'open-line')}
+      className={cn(color, kind === 'open' && 'open-line')}
     />
   );
 }
 
-export function AgentButton({
-  agent,
+/** What the button says to a screen reader. */
+function labelOf(unit: Unit): string {
+  if (unit.kind === 'next') return `Next agents of this group. ${unit.left} are not on the map`;
+  if (unit.kind === 'group') {
+    const { count, reading } = unit;
+    return `${unit.name} on the map. ${count} ${count === 1 ? 'agent' : 'agents'}${
+      reading ? `, ${reading} reading now` : ''
+    }. Open the group`;
+  }
+  const { agent } = unit;
+  return `${agent.name} on the map. ${STATUS_LABEL[agent.status]}. ${
+    agent.open ? `Reading ${agent.open}. ` : ''
+  }Has read ${pagesText(agent.pages)}`;
+}
+
+export function UnitButton({
+  unit,
   place,
   small,
   dim,
   pressed,
   stop,
   still,
-  onPick,
+  onOpen,
   onPoint,
 }: {
-  agent: MapAgent;
+  unit: Unit;
   place: PlacedAgent;
   small: boolean;
   dim: boolean;
   pressed: boolean;
   stop: boolean;
   still: boolean;
-  onPick: () => void;
+  onOpen: () => void;
   onPoint: (on: boolean) => void;
 }) {
   const size = 2 * place.r + (small ? 8 : 12);
@@ -111,20 +131,19 @@ export function AgentButton({
     <button
       type="button"
       tabIndex={stop ? 0 : -1}
-      aria-pressed={pressed}
-      aria-label={`${agent.name} on the map. ${STATUS_LABEL[agent.status]}. ${
-        agent.open ? `Reading ${agent.open}. ` : ''
-      }Has read ${pagesText(agent.pages)}`}
-      data-agent-id={agent.id}
+      {...(unit.kind === 'agent' ? { 'aria-pressed': pressed } : {})}
+      aria-label={labelOf(unit)}
+      data-unit-id={unit.id}
       data-dim={dim ? '' : undefined}
-      onClick={onPick}
+      onClick={onOpen}
       onMouseEnter={() => onPoint(true)}
       onMouseLeave={() => onPoint(false)}
       onFocus={() => onPoint(true)}
       onBlur={() => onPoint(false)}
       className={cn(
         GLIDE,
-        'absolute top-0 left-0 grid place-items-center rounded-full bg-background/85 focus-visible:outline-2 focus-visible:outline-ring',
+        'absolute top-0 left-0 grid place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-ring',
+        unit.kind === 'next' ? 'bg-zinc-100 dark:bg-zinc-800' : 'bg-background/85',
         pressed && 'outline-2 outline-foreground',
       )}
       style={{
@@ -134,14 +153,25 @@ export function AgentButton({
       }}
     >
       <span aria-hidden className="grid" style={dim ? { opacity: DIM } : undefined}>
-        <AgentAvatar
-          status={agent.status}
-          {...(agent.tool ? { tool: agent.tool } : {})}
-          agentId={agent.id}
-          size={place.r * 2.1}
-          still={still}
-          full
-        />
+        {unit.kind === 'next' ? (
+          <span className="font-semibold tabular-nums">+{unit.left}</span>
+        ) : unit.kind === 'group' ? (
+          <GroupFace
+            id={unit.id}
+            count={unit.count}
+            awake={unit.reading > 0}
+            size={place.r * 2.1}
+          />
+        ) : (
+          <AgentAvatar
+            status={unit.agent.status}
+            {...(unit.agent.tool ? { tool: unit.agent.tool } : {})}
+            agentId={unit.id}
+            size={place.r * 2.1}
+            still={still}
+            full
+          />
+        )}
       </span>
     </button>
   );

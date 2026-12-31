@@ -39,8 +39,12 @@ export type MapTopic = {
   createdAt: number;
   /** How many pages it has, its own included. */
   pages: number;
+  /** How often its pages were read in all. */
+  reads: number;
   /** The agents that read it most, by agent id. Missing where there are too many topics. */
   readers?: Record<string, MapOpens>;
+  /** Reads by groups of agents: those that read the same topic most, by that topic's id. */
+  groups?: Record<string, number>;
   own?: true;
   test?: true;
 };
@@ -74,7 +78,7 @@ export type MapStart = {
   links?: MapLink[];
 };
 
-/** Some pages of a large map: a topic's, or those an agent has read. */
+/** Some pages of a large map, and what is in all of those asked for. */
 export type MapPageList = {
   /** Most read first. */
   pages: MapPage[];
@@ -82,6 +86,10 @@ export type MapPageList = {
   total: number;
   /** The links between these pages. */
   links: MapLink[];
+  /** The topics of all of them; left out when one topic's were asked for. */
+  topics?: MapTopic[];
+  /** The agents that read the most of them. */
+  agents: MapReader[];
 };
 
 /** What changed. */
