@@ -5,7 +5,8 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import type { PageFilters } from '@/lib/agent-controller/knowledge-pages';
-import type { KnowledgeSearch } from '@/lib/agent-controller/use-knowledge-search';
+import type { MapFound } from '@/lib/agent-controller/use-knowledge-map';
+import type { TypedSearch } from '@/lib/agent-controller/use-knowledge-search';
 import { cn } from '@/lib/utils';
 
 const WRITTEN_BY = [
@@ -175,20 +176,20 @@ export function SearchBox({
   );
 }
 
-/** What the search answered: the pages, best match first. They light up on the map. */
+/** What the search answered. The pages with the words light up on the map; the others don't. */
 export function SearchResults({
   search,
-  found,
-  hidden,
+  drawn,
   onSelect,
 }: {
-  search: KnowledgeSearch;
-  /** The pages found, best match first. */
-  found: { id: string; name: string }[];
-  /** How many of them the map leaves out. */
-  hidden: number;
+  search: TypedSearch<MapFound>;
+  /** The pages on the map; undefined when it shows topics. */
+  drawn: ReadonlySet<string> | undefined;
   onSelect: (id: string) => void;
 }) {
+  const { matches, related, more } =
+    search.kind === 'done' ? search.hits : { matches: [], related: [], more: undefined };
+  const hidden = drawn ? matches.filter((p) => !drawn.has(p.id)).length : 0;
   return (
     <div className="flex flex-col gap-2 empty:hidden has-[>p:only-child:empty]:hidden">
       <p role="status" className="text-sm empty:hidden">
@@ -196,30 +197,46 @@ export function SearchResults({
         {search.kind === 'off' && 'Knowledge is turned off on this server.'}
         {search.kind === 'error' && 'The search didn’t go through. Try again.'}
         {search.kind === 'done' &&
-          (found.length === 0
-            ? 'No page was found. Your agents would find nothing about this either.'
-            : `${found.length === 1 ? '1 page found' : `${found.length} pages found, the best match first. The last ones may have little to do with it`}.${
-                hidden ? ` ${hidden} of them ${hidden === 1 ? 'is' : 'are'} not on the map.` : ''
-              }`)}
+          (matches.length === 0
+            ? 'No page has that in its name, text or notes.'
+            : `${matches.length === 1 ? '1 page' : `${matches.length.toLocaleString()} pages`} found.${
+                more ? ' There may be more: add a word to find fewer.' : ''
+              }${hidden ? ` ${hidden.toLocaleString()} of them ${hidden === 1 ? 'is' : 'are'} not on the map.` : ''}`)}
       </p>
-      {found.length > 0 && (
-        <ol
-          aria-label="Pages found"
-          className="flex max-h-[84px] flex-wrap gap-1.5 overflow-y-auto p-0.5"
-        >
-          {found.map(({ id, name }) => (
-            <li key={id}>
-              <button
-                type="button"
-                onClick={() => onSelect(id)}
-                className="min-h-9 rounded-full border bg-card px-3.5 text-card-foreground text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
-              >
-                {name}
-              </button>
-            </li>
-          ))}
-        </ol>
+      <FoundPages label="Pages found" pages={matches} onSelect={onSelect} />
+      {related.length > 0 && (
+        <section aria-label="Might be related" className="flex flex-col gap-1">
+          <h2 className="text-sm text-zinc-600 dark:text-zinc-300">Might be related</h2>
+          <FoundPages label="Pages that might be related" pages={related} onSelect={onSelect} />
+        </section>
       )}
     </div>
+  );
+}
+
+function FoundPages({
+  label,
+  pages,
+  onSelect,
+}: {
+  label: string;
+  pages: { id: string; name: string }[];
+  onSelect: (id: string) => void;
+}) {
+  if (pages.length === 0) return null;
+  return (
+    <ol aria-label={label} className="flex max-h-[84px] flex-wrap gap-1.5 overflow-y-auto p-0.5">
+      {pages.map(({ id, name }) => (
+        <li key={id}>
+          <button
+            type="button"
+            onClick={() => onSelect(id)}
+            className="min-h-9 rounded-full border bg-card px-3.5 text-card-foreground text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
+          >
+            {name}
+          </button>
+        </li>
+      ))}
+    </ol>
   );
 }

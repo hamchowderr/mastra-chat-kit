@@ -10,6 +10,8 @@
 //   GET    /agent-controller/knowledge/table            how many pages of each topic every agent of
 //                                                       ?columns= or each of ?groups= has read;
 //                                                       the same pages can be asked for
+//   GET    /agent-controller/knowledge/find             the pages with the words of ?q=, and the
+//                                                       ones only near in meaning
 //   GET    /agent-controller/knowledge/pages/:id        one page's text, notes, changes and opens
 //   PATCH  /agent-controller/knowledge/pages/:id        its text, or the topic it is under
 //   DELETE /agent-controller/knowledge/pages/:id
@@ -43,6 +45,7 @@ export type KnowledgeMapDeps = {
 
 /** Longer than any page an agent can write in one go, and short enough to refuse junk early. */
 const MAX_TEXT = 200_000;
+const MAX_QUESTION = 1_000;
 
 // biome-ignore lint/suspicious/noExplicitAny: the Hono context type is Mastra-internal
 const jsonOf = async (c: any): Promise<Record<string, unknown>> => {
@@ -154,6 +157,14 @@ export const createKnowledgeMapRoutes = (deps: KnowledgeMapDeps | undefined) => 
         const [scope, columns] = [scopeOf(c), columnsOf(c)];
         if (!scope || !columns) return answer(c, BAD_REQUEST);
         return c.json(await source.table(userOf(c), scope, columns));
+      },
+    }),
+    registerApiRoute('/agent-controller/knowledge/find', {
+      method: 'GET',
+      handler: async (c) => {
+        const question = c.req.query('q') ?? '';
+        if (question.length > MAX_QUESTION) return answer(c, BAD_REQUEST);
+        return c.json(await source.search(userOf(c), question));
       },
     }),
     registerApiRoute('/agent-controller/knowledge/pages/:id', {

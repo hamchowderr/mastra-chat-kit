@@ -163,19 +163,26 @@ test("a page's details link each change to its conversation, on a phone too", as
   await expect(page.getByRole('log').getByText('Added the note to Tool approvals')).toBeVisible();
 });
 
-test('a question lights up the pages the search returns, and dims the rest', async ({ page }) => {
+test('a search lights up only the pages with the word, and lists related ones apart', async ({
+  page,
+}) => {
   await page.goto('/knowledge');
   await expect(page.getByRole('button', { name: /^Tool approvals\./ })).toBeVisible();
-  const answered = page.waitForResponse((r) => r.url().includes('/knowledge/search?q='));
-  await page.getByRole('searchbox').fill('When does a tool ask for approval?');
-  const { hits } = (await (await answered).json()) as { hits: { pageId: string }[] };
-  const expected = [...new Set(hits.map((h) => h.pageId))].sort();
-  expect(expected.length).toBeGreaterThan(0);
+  const answered = page.waitForResponse((r) => r.url().includes('/knowledge/find?q='));
+  await page.getByRole('searchbox').fill('approval');
+  type Pages = { id: string; name: string }[];
+  const { matches, related } = (await (await answered).json()) as Record<string, Pages>;
+  expect(matches?.[0]?.name).toBe('Tool approvals');
+  const ids = matches?.map((p) => p.id).sort();
+  expect(related?.filter((p) => ids?.includes(p.id))).toEqual([]);
   const found = () =>
     page
       .locator('[data-found]')
       .evaluateAll((all) => all.map((el) => el.getAttribute('data-mark-id')).sort());
-  await expect.poll(found).toEqual(expected);
+  await expect.poll(found).toEqual(ids);
+  await expect(page.getByRole('list', { name: 'Pages found' }).getByRole('button')).toHaveCount(
+    ids?.length ?? 0,
+  );
   await expectNoViolations(page);
 
   const others = page.locator('[data-mark-id]:not([data-found])');

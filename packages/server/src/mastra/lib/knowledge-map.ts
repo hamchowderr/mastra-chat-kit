@@ -20,9 +20,11 @@ import {
   type Reader,
 } from './knowledge-index';
 import { inScope, type MapColumns, type MapScope, tableOf } from './map-scope';
+import { searchMap } from './map-search';
 import { totalsOf } from './map-totals';
 import type {
   KnowledgeMapUpdate,
+  MapFound,
   MapNote,
   MapPage,
   MapPageDetails,
@@ -34,7 +36,7 @@ import type {
 import type { PageOpen } from './page-opens';
 
 export type KnowledgeMapConfig = {
-  knowledge: Pick<Knowledge, 'readScopeFor' | 'getStorage' | 'onChange'>;
+  knowledge: Pick<Knowledge, 'readScopeFor' | 'getStorage' | 'onChange' | 'searchPages'>;
   /** The scope with the pages everyone shares. */
   orgScope: string;
   opens: IndexConfig['opens'] & {
@@ -251,6 +253,12 @@ export function createKnowledgeMap(config: KnowledgeMapConfig) {
       return tableOf(found, index.views, agents, columns);
     });
 
+  /** The pages with the words of a question, and the ones only near in meaning. */
+  const search = (resourceId: string, question: string): Promise<MapFound> =>
+    using(resourceId, async (index) =>
+      searchMap(question, await open(resourceId), knowledge, byReads([...index.views.values()])),
+    );
+
   /** One page with its text, notes, links, changes and opens; undefined when it can't be read. */
   const details = (pageId: string, resourceId: string): Promise<MapPageDetails | undefined> =>
     using(resourceId, async (index) => {
@@ -329,7 +337,7 @@ export function createKnowledgeMap(config: KnowledgeMapConfig) {
       };
     });
 
-  return { map, pages, table, details, watch };
+  return { map, pages, table, search, details, watch };
 }
 
 export type KnowledgeMapSource = ReturnType<typeof createKnowledgeMap>;

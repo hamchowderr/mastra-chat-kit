@@ -175,6 +175,76 @@ describe('GET /agent-controller/knowledge/table', () => {
   ])('refuses %o', async (query) => expect((await ask(query)).status).toBe(400));
 });
 
+describe('GET /agent-controller/knowledge/find', () => {
+  type Found = { matches: { name: string }[]; related: { name: string }[]; more?: true };
+  const ask = async (q: string, options?: Parameters<typeof routes>[0], resourceId = 'me') => {
+    const call = ctx({ resourceId, query: { q } });
+    await find(routes(options), '/agent-controller/knowledge/find', 'GET').handler(call.c);
+    const { matches, related, more } = call.captured.body as Found;
+    const names = (pages: { name: string }[]) => pages.map((p) => p.name);
+    return { matches: names(matches), related: names(related), more };
+  };
+
+  it('lists only the pages with the word, also the made-up ones, by name first', async () => {
+    await addTestData(knowledge);
+    const { matches } = await ask('refund', { testData: true });
+    expect(matches.slice(0, 2)).toEqual(['Refunds', 'Returns']);
+    expect(matches).toContain('Cancelled orders');
+    expect(matches).not.toContain('Gift orders');
+    expect(await ask('refund')).toMatchObject({ matches: [], related: [] });
+  });
+
+  it('looks for every word, in the text and the notes together', async () => {
+    await write(ORG, 'one', 'Bikes are blue.');
+    await write(ORG, 'two', 'Bikes are red.');
+    await knowledge.addNote({ scope: ORG, path: 'one', text: 'Sold in May', author: 'user:me' });
+    expect((await ask('“bikes” may?')).matches).toEqual(['The one page']);
+    expect((await ask(' ?! ')).matches).toEqual([]);
+  });
+
+  it('does not find a page by the code of a link in its text', async () => {
+    await write(ORG, 'guides/refund');
+    await write(ORG, 'linking', `See [[${ORG}#guides/refund]].`);
+    expect((await ask('chat-kit')).matches).toEqual([]);
+    expect((await ask('refund')).matches).toEqual(['The guides/refund page', 'The linking page']);
+  });
+
+  it('keeps pages near in meaning apart, and leaves out those without text', async () => {
+    const near = [
+      await write(ORG, 'money', 'Money back.'),
+      await write(ORG, 'refund', 'A refund.'),
+      await write(ORG, 'empty', ' '),
+      await write('resource:bob', 'secret', 'Money back.'),
+    ];
+    vi.spyOn(knowledge, 'searchPages').mockResolvedValue(
+      near.map((page) => ({ type: 'page' as const, page })),
+    );
+    expect(await ask('refund')).toMatchObject({
+      matches: ['The refund page'],
+      related: ['The money page'],
+    });
+  });
+
+  it("never finds another user's own pages", async () => {
+    await write('resource:alice', 'diary', 'A refund for Alice.');
+    expect((await ask('refund', {}, 'alice')).matches).toEqual(['The diary page']);
+    expect(await ask('refund', {}, 'bob')).toMatchObject({ matches: [], related: [] });
+  });
+
+  it('says when there are too many to look through', async () => {
+    await Promise.all(Array.from({ length: 101 }, (_, i) => write(ORG, `p${i}`, 'refund')));
+    const { matches, more } = await ask('refund');
+    expect(matches).toHaveLength(100);
+    expect(more).toBe(true);
+  });
+
+  it('refuses a question longer than a person types', async () => {
+    const call = ctx({ resourceId: 'me', query: { q: 'a'.repeat(1_001) } });
+    await find(routes(), '/agent-controller/knowledge/find', 'GET').handler(call.c);
+    expect(call.captured.status).toBe(400);
+  });
+});
+
 describe('GET /agent-controller/knowledge/pages', () => {
   const ask = async (query: Record<string, string>) => {
     const call = ctx({ resourceId: 'me', query });

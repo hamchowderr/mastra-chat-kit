@@ -169,6 +169,24 @@ export async function fetchPart<T>(
   return (await res.json()) as T;
 }
 
+/** What a search of the map found, as the server's map-types.ts has it. */
+export type MapFound = {
+  /** The pages with every word in their name, text or notes. */
+  matches: { id: string; name: string }[];
+  /** Pages without the words that are near in meaning. */
+  related: { id: string; name: string }[];
+  /** There are more pages with the words than were looked through. */
+  more?: true;
+};
+
+/** Search the map. Null when the server has no map. */
+export async function findPages(question: string, signal: AbortSignal): Promise<MapFound | null> {
+  const res = await fetch(`${API}/find?q=${encodeURIComponent(question)}`, { signal });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`${res.status}`);
+  return (await res.json()) as MapFound;
+}
+
 /** Pages of a large map from `offset` on, the most read first. */
 export const fetchPages = (scope: Scope, offset = 0, signal?: AbortSignal) =>
   fetchPart<PageList>('pages', scope, offset ? { offset } : {}, signal);

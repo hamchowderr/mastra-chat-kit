@@ -19,7 +19,6 @@ import { pagesText, type Unit } from '@/components/knowledge/map-units';
 import { listName, PageList, TopicList } from '@/components/knowledge/more-list';
 import { PageDetailsView, when } from '@/components/knowledge/page-details';
 import { OpenPage, PageSheet } from '@/components/knowledge/page-sheet';
-import { useFoundPages } from '@/components/knowledge/use-found-pages';
 import { capital, useMapAgents } from '@/components/knowledge/use-map-agents';
 import { useMapLight } from '@/components/knowledge/use-map-light';
 import { useMapSteps } from '@/components/knowledge/use-map-steps';
@@ -40,11 +39,13 @@ import {
 import type { Draft } from '@/lib/agent-controller/page-edits';
 import { useAgentMonitor } from '@/lib/agent-controller/use-agent-monitor';
 import {
+  findPages,
   type MapPage,
   type MapReader,
   type MapTopic,
   useKnowledgeMap,
 } from '@/lib/agent-controller/use-knowledge-map';
+import { useTypedSearch } from '@/lib/agent-controller/use-knowledge-search';
 import { usePageDetails } from '@/lib/agent-controller/use-page-details';
 import { cn } from '@/lib/utils';
 
@@ -161,13 +162,16 @@ export function KnowledgeMap({ className }: { className?: string }) {
     if (lost) openGroup(undefined);
   }, [lost]);
 
-  const { search, foundPages } = useFoundPages(question, pages);
+  const search = useTypedSearch(question, findPages);
   const drawn = useMemo(() => new Set(marks.map((m) => m.id)), [marks]);
   const hasTopics = marks.some((m) => m.kind === 'topic');
   // Topics have no search result of their own.
   const found = useMemo(
-    () => (search.kind === 'done' && !hasTopics ? new Set(foundPages.map((p) => p.id)) : undefined),
-    [search.kind, foundPages, hasTopics],
+    () =>
+      search.kind === 'done' && !hasTopics
+        ? new Set(search.hits.matches.map((p) => p.id))
+        : undefined,
+    [search, hasTopics],
   );
 
   const { only, lit } = useMapLight({
@@ -360,8 +364,7 @@ export function KnowledgeMap({ className }: { className?: string }) {
                   )}
                   <SearchResults
                     search={search}
-                    found={foundPages}
-                    hidden={foundPages.filter((p) => !drawn.has(p.id)).length}
+                    drawn={hasTopics ? undefined : drawn}
                     onSelect={steps.selectPage}
                   />
                   {table ? (
