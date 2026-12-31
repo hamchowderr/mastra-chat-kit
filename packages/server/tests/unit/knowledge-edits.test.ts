@@ -1,7 +1,8 @@
 import { Knowledge, knowledgeMemoryScopes } from '@mastra/core/knowledge';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createKnowledgeEdits } from '../../src/mastra/lib/knowledge-edits';
-import { createKnowledgeMap, type MapPageDetails } from '../../src/mastra/lib/knowledge-map';
+import { createKnowledgeMap } from '../../src/mastra/lib/knowledge-map';
+import type { MapPageDetails } from '../../src/mastra/lib/map-types';
 import { createPageOpens } from '../../src/mastra/lib/page-opens';
 import { createKnowledgeMapRoutes } from '../../src/mastra/routes/knowledge-map';
 import { createTestDatabase, type TestDatabase } from '../helpers/database';

@@ -1,7 +1,10 @@
 // ──────────────────────────────────────────────────────────────────────────
 // The knowledge map's routes (beads mastra-chat-kit-m7r.3 and .7), all as the signed-in user:
 //
-//   GET    /agent-controller/knowledge/map              every page, topic and link they may read
+//   GET    /agent-controller/knowledge/map              the topics and agents, counted; a small
+//                                                       map has every page and link they may read
+//   GET    /agent-controller/knowledge/pages            some pages of a large map, most read first:
+//                                                       ?topic= or ?agent=, with offset and limit
 //   GET    /agent-controller/knowledge/pages/:id        one page's text, notes, changes and opens
 //   PATCH  /agent-controller/knowledge/pages/:id        its text, or the topic it is under
 //   DELETE /agent-controller/knowledge/pages/:id
@@ -10,14 +13,13 @@
 //
 // A change names the version the person read: 409 with `conflict` when the page changed since.
 //
-// The feed sends a `snapshot` of the map, then an `update` with what changed, and a regular
-// `heartbeat` (event-stream.ts). Mastra's change events carry ids only and don't say who may
-// read the page, so each change reads the map again as this user and sends the difference.
+// The feed sends a `snapshot` of what /map answers, then an `update` with what changed, and a
+// regular `heartbeat` (event-stream.ts). lib/knowledge-map.ts reads it all as this user.
 // ──────────────────────────────────────────────────────────────────────────
 
 import { registerApiRoute } from '@mastra/core/server';
 import type { EditResult, KnowledgeEdits } from '../lib/knowledge-edits';
-import { type KnowledgeMap, type KnowledgeMapSource, mapUpdate } from '../lib/knowledge-map';
+import { type KnowledgeMapSource, MAX_LIST } from '../lib/knowledge-map';
 import { DEFAULT_HEARTBEAT_MS, eventStream } from './event-stream';
 import { resourceIdOf } from './resource';
 
@@ -31,9 +33,6 @@ export type KnowledgeMapDeps = {
   /** Told when a read of the map failed and the feed was closed. */
   onError?: (error: unknown) => void;
 };
-
-/** Changes this close together become one update: writing a page emits several. */
-const SETTLE_MS = 100;
 
 /** Longer than any page an agent can write in one go, and short enough to refuse junk early. */
 const MAX_TEXT = 200_000;
@@ -62,6 +61,23 @@ export const createKnowledgeMapRoutes = (deps: KnowledgeMapDeps | undefined) => 
     registerApiRoute('/agent-controller/knowledge/map', {
       method: 'GET',
       handler: async (c) => c.json(await source.map(userOf(c))),
+    }),
+    registerApiRoute('/agent-controller/knowledge/pages', {
+      method: 'GET',
+      handler: async (c) => {
+        const topicId = c.req.query('topic');
+        const agentId = c.req.query('agent');
+        const offset = Number(c.req.query('offset') ?? 0);
+        const limit = Number(c.req.query('limit') ?? MAX_LIST);
+        const of =
+          agentId !== undefined ? { agentId } : topicId !== undefined ? { topicId } : undefined;
+        const inRange = (n: number, from: number, to: number) =>
+          Number.isInteger(n) && n >= from && n <= to;
+        if (!of || !inRange(offset, 0, Number.MAX_SAFE_INTEGER) || !inRange(limit, 1, MAX_LIST)) {
+          return answer(c, BAD_REQUEST);
+        }
+        return c.json(await source.pages(userOf(c), { ...of, offset, limit }));
+      },
     }),
     registerApiRoute('/agent-controller/knowledge/pages/:id', {
       method: 'GET',
@@ -111,51 +127,17 @@ export const createKnowledgeMapRoutes = (deps: KnowledgeMapDeps | undefined) => 
       method: 'GET',
       handler: async (c) => {
         const resourceId = userOf(c);
-        return eventStream(c.req.raw.signal, heartbeatMs, ({ send, close }) => {
-          let sent: KnowledgeMap | undefined;
-          let reading = false;
-          let again = false;
-          let timer: ReturnType<typeof setTimeout> | undefined;
-
-          const read = async () => {
-            if (reading) {
-              again = true;
-              return;
-            }
-            reading = true;
-            try {
-              do {
-                again = false;
-                const map = await source.map(resourceId);
-                if (!sent) send('snapshot', { ...map, heartbeatMs });
-                else {
-                  const update = mapUpdate(sent, map);
-                  if (update) send('update', update);
-                }
-                sent = map;
-              } while (again);
-            } catch (error) {
-              // The page would go on showing an old map: end the feed, so it starts afresh.
+        return eventStream(c.req.raw.signal, heartbeatMs, ({ send, close }) =>
+          source.watch(resourceId, {
+            start: (start) => send('snapshot', { ...start, heartbeatMs }),
+            update: (update) => send('update', update),
+            // The page would go on showing an old map: end the feed, so it starts afresh.
+            failed: (error) => {
               deps.onError?.(error);
               close();
-            } finally {
-              reading = false;
-            }
-          };
-
-          // Listening before the first read, so nothing between the two is missed.
-          const stopChanges = source.onChange(() => {
-            timer ??= setTimeout(() => {
-              timer = undefined;
-              void read();
-            }, SETTLE_MS);
-          });
-          void read();
-          return () => {
-            clearTimeout(timer);
-            stopChanges();
-          };
-        });
+            },
+          }),
+        );
       },
     }),
   ];

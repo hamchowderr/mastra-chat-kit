@@ -4,6 +4,7 @@ import { KnowledgeMap } from '@/components/knowledge/knowledge-map';
 import { moveTargets } from '@/lib/agent-controller/page-edits';
 import type { MapPage } from '@/lib/agent-controller/use-knowledge-map';
 import { fakeController } from './fake-controller';
+import { startOf, totalsOf } from './map-start';
 
 // Changing a page from the map (bead mastra-chat-kit-m7r.7). The fake server keeps the pages
 // and their versions, and refuses a change made from an old one, as the real one does.
@@ -55,6 +56,8 @@ function answer(method: string, path: string, body: string | undefined): Respons
       mentions: [],
       linksTo: [],
       linkedFrom: [],
+      linkedFromTotal: 0,
+      related: [],
       changes: [],
       opens: [],
       can,
@@ -86,7 +89,7 @@ const agentWrites = (over: Partial<Stored>) => {
   Object.assign(now, { by: 'agent:writer', ...over, version: now.version + 1 });
 };
 const liveUpdate = () =>
-  act(async () => feed?.({ data: JSON.stringify({ pages: PAGES, links: [] }) } as MessageEvent));
+  act(async () => feed?.({ data: JSON.stringify(startOf(PAGES)) } as MessageEvent));
 
 const panel = () => within(screen.getByRole('complementary'));
 const button = (name: string) => panel().getByRole('button', { name });
@@ -292,7 +295,7 @@ describe('changing a page from the map', () => {
 
 describe('moveTargets', () => {
   it('lists topics and top pages of the page’s own kind', () => {
-    const { topics, others } = moveTargets(PAGES[0] as MapPage, PAGES);
+    const { topics, others } = moveTargets(PAGES[0] as MapPage, totalsOf(PAGES).topics, PAGES);
     expect(topics.map((p) => p.id)).toEqual(['policies']);
     expect(others.map((p) => p.id)).toEqual(['loose']);
   });

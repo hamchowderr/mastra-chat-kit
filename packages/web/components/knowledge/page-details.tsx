@@ -9,10 +9,10 @@ import { topicClass } from '@/components/knowledge/topic-colors';
 import { WriterFace } from '@/components/knowledge/writer-face';
 import { AgentFace } from '@/components/monitor/agent-face';
 import { pageIdOf, withPageLinks } from '@/lib/agent-controller/knowledge-pages';
-import { topicColors } from '@/lib/agent-controller/knowledge-topics';
 import type { Draft } from '@/lib/agent-controller/page-edits';
-import type { MapPage } from '@/lib/agent-controller/use-knowledge-map';
+import type { MapPage, MapTopic } from '@/lib/agent-controller/use-knowledge-map';
 import type { MapThread, PageDetails } from '@/lib/agent-controller/use-page-details';
+import { cn } from '@/lib/utils';
 
 /** Mastra's activity actions (KnowledgePageActivityAction, core 1.91) in plain words. */
 const ACTION: Record<string, string> = {
@@ -72,7 +72,9 @@ export function PageDetailsView({
   page,
   details,
   failed,
-  pages,
+  topics,
+  pages: loaded,
+  colorOf,
   agentId,
   opened,
   nameOf,
@@ -85,8 +87,12 @@ export function PageDetailsView({
   page: MapPage;
   details: PageDetails | undefined;
   failed: boolean;
-  /** Every page on the map, to name the linked ones. */
+  /** Every topic of the map. */
+  topics: MapTopic[];
+  /** The pages on the map. */
   pages: MapPage[];
+  /** From `topicColors`. */
+  colorOf: (topicId: string | undefined) => number;
   /** The agent in the middle. */
   agentId: string;
   /** How that agent read it, in words. */
@@ -100,8 +106,9 @@ export function PageDetailsView({
   reload: () => Promise<PageDetails | undefined>;
   onDeleted: () => void;
 }) {
-  const byId = new Map(pages.map((p) => [p.id, p]));
-  const colorOf = topicColors(pages);
+  // The map's own copy of a page is the newer one.
+  const byId = new Map([...(details?.related ?? []), ...loaded].map((p) => [p.id, p]));
+  const pages = [...byId.values()];
   // A link in the text to another page opens that page here.
   const onClick = (e: MouseEvent) => {
     const id = pageIdOf((e.target as Element).closest('a')?.getAttribute('href'));
@@ -158,6 +165,7 @@ export function PageDetailsView({
             key={page.id}
             page={page}
             details={details}
+            topics={topics}
             pages={pages}
             draft={draft}
             onDraft={onDraft}
@@ -193,7 +201,17 @@ export function PageDetailsView({
               </ul>
             </Section>
           )}
-          {linked.length > 0 && <Section title="Linked pages">{pageLinks(linked)}</Section>}
+          {linked.length > 0 && (
+            <Section title="Linked pages">
+              {pageLinks(linked)}
+              {details.linkedFromTotal > details.linkedFrom.length && (
+                <p className={cn(small, 'mt-2')}>
+                  And {(details.linkedFromTotal - details.linkedFrom.length).toLocaleString()} more
+                  that link to this page.
+                </p>
+              )}
+            </Section>
+          )}
           {details.mentions.length > 0 && (
             <Section title="Mentioned in notes on">
               <ul className="flex flex-col gap-3">

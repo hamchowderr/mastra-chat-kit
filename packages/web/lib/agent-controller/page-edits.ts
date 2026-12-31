@@ -2,7 +2,7 @@
 // routes (server routes/knowledge-map.ts). Each names the version it was made from, so the
 // server refuses to write over a newer one. No UI.
 
-import type { MapPage } from './use-knowledge-map';
+import type { MapPage, MapTopic } from './use-knowledge-map';
 
 export type EditAnswer = { ok: true } | { ok: false; error: string; conflict: boolean };
 
@@ -46,13 +46,12 @@ export const deletePage = (id: string, version: number) =>
  */
 export function moveTargets(
   page: MapPage,
+  topics: MapTopic[],
   pages: MapPage[],
-): { topics: MapPage[]; others: MapPage[] } {
-  const near = pages
-    .filter((p) => p.id !== page.id && p.own === page.own && p.test === page.test)
-    .sort((a, b) => a.name.localeCompare(b.name));
-  return {
-    topics: near.filter((p) => p.topicId === p.id),
-    others: near.filter((p) => p.topicId === undefined),
-  };
+): { topics: MapTopic[]; others: MapPage[] } {
+  const near = <T extends Pick<MapTopic, 'id' | 'name' | 'own' | 'test'>>(all: T[]) =>
+    all
+      .filter((p) => p.id && p.id !== page.id && p.own === page.own && p.test === page.test)
+      .sort((a, b) => a.name.localeCompare(b.name));
+  return { topics: near(topics), others: near(pages.filter((p) => p.topicId === undefined)) };
 }

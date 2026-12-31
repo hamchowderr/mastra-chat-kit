@@ -15,12 +15,15 @@ beforeEach(async () => {
 afterEach(() => db.remove());
 
 const store = () => createPageOpens(db.tables());
+const DAY = 24 * 3_600_000;
+const START = Date.now() - DAY;
+/** `at` counts in milliseconds from a day ago. */
 const open = (pageId: string, at = 1) => ({
   pageId,
   agentId: 'chat',
   resourceId: 'me',
   threadId: 't1',
-  at,
+  at: START + at,
 });
 
 describe('page opens store', () => {
@@ -57,6 +60,57 @@ describe('page opens store', () => {
     stop();
     await opens.record(open('b'));
     expect(heard).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts the opens from before the totals once, and keeps the counts of old ones', async () => {
+    const tables = db.tables();
+    const history = tables.table('chat_kit_page_opens');
+    const saved = async (pageId: string, at: number) =>
+      tables.run(
+        `INSERT INTO ${history} (page_id, agent_id, resource_id, thread_id, opened_at) VALUES (?, 'chat', 'me', 't1', ?)`,
+        [pageId, at],
+      );
+    // The history as an earlier version of the kit left it: no totals, and opens of any age.
+    await store().list();
+    await tables.run(`DROP TABLE ${tables.table('chat_kit_page_reads')}`);
+    const old = START - 100 * DAY;
+    await saved('a', old);
+    await saved('a', START);
+    await saved('b', old);
+
+    const expected = [
+      { pageId: 'a', agentId: 'chat', last: START, count: 2 },
+      { pageId: 'b', agentId: 'chat', last: old, count: 1 },
+    ];
+    const summary = async () =>
+      (await store().summary()).sort((x, y) => x.pageId.localeCompare(y.pageId));
+    expect(await summary()).toEqual(expected);
+    // Starting again counts nothing twice, and only the recent single open is still there.
+    expect(await summary()).toEqual(expected);
+    expect((await store().list()).map((o) => o.at)).toEqual([START]);
+
+    await store().record(open('a', 5));
+    expect(await store().summary(['a'])).toEqual([
+      { pageId: 'a', agentId: 'chat', last: START + 5, count: 3 },
+    ]);
+  });
+
+  it('adds up the counts of merged pages, with the later time', async () => {
+    const opens = store();
+    const heard = vi.fn();
+    await opens.record(open('from', 9));
+    await opens.record(open('into', 3));
+    await opens.record({ ...open('from', 4), agentId: 'research' });
+    opens.onChange(heard);
+    await opens.mergePage('from', 'into');
+    const rows = (await opens.summary()).sort((x, y) => x.agentId.localeCompare(y.agentId));
+    expect(rows).toEqual([
+      { pageId: 'into', agentId: 'chat', last: START + 9, count: 2 },
+      { pageId: 'into', agentId: 'research', last: START + 4, count: 1 },
+    ]);
+    expect(heard).toHaveBeenCalledWith(['from', 'into']);
+    await opens.removePage('into');
+    expect(await opens.summary()).toEqual([]);
   });
 
   it('removes a deleted page’s opens and moves a merged page’s', async () => {

@@ -21,7 +21,7 @@ import {
   savePageText,
 } from '@/lib/agent-controller/page-edits';
 import { editableText, savedText } from '@/lib/agent-controller/page-text';
-import type { MapPage } from '@/lib/agent-controller/use-knowledge-map';
+import type { MapPage, MapTopic } from '@/lib/agent-controller/use-knowledge-map';
 import type { PageDetails } from '@/lib/agent-controller/use-page-details';
 import { cn } from '@/lib/utils';
 
@@ -70,6 +70,7 @@ function TextField({
 export function PageEditor({
   page,
   details,
+  topics: allTopics,
   pages,
   draft,
   onDraft,
@@ -80,6 +81,8 @@ export function PageEditor({
 }: {
   page: MapPage;
   details: PageDetails;
+  /** Every topic, to move the page to. */
+  topics: MapTopic[];
   pages: MapPage[];
   draft: Draft | undefined;
   onDraft: (draft: Draft | undefined) => void;
@@ -177,7 +180,9 @@ export function PageEditor({
     e.preventDefault();
     return run(
       () => onLatest((v) => movePageTo(page.id, v, target || null)),
-      target ? `Moved to ${pages.find((p) => p.id === target)?.name}.` : 'Moved out of its topic.',
+      target
+        ? `Moved to ${[...topics, ...others].find((p) => p.id === target)?.name}.`
+        : 'Moved out of its topic.',
     );
   };
   const remove = async () => {
@@ -196,7 +201,7 @@ export function PageEditor({
   };
 
   const { can } = details;
-  const { topics, others } = moveTargets(page, pages);
+  const { topics, others } = moveTargets(page, allTopics, pages);
   const other = versionNames(details.page.updatedBy, nameOf);
   const cancelButton = (
     <button type="button" className={quietButton} onClick={cancel} disabled={busy}>

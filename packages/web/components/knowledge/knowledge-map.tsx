@@ -32,11 +32,14 @@ import {
 import {
   type MapConversation,
   type MapPage,
+  type MapTopic,
   useKnowledgeMap,
 } from '@/lib/agent-controller/use-knowledge-map';
 import { useKnowledgeSearch } from '@/lib/agent-controller/use-knowledge-search';
 import { usePageDetails } from '@/lib/agent-controller/use-page-details';
 import { cn } from '@/lib/utils';
+
+const NONE: MapTopic[] = [];
 
 export type MapAgent = { id: string; name: string };
 
@@ -44,13 +47,9 @@ export type MapAgent = { id: string; name: string };
 const capital = (id: string) => id.charAt(0).toUpperCase() + id.slice(1);
 
 /** The agents to pick from: the chat, the specialists, and any other that opened a page. */
-export function agentsOf(pages: MapPage[], specialists: MapAgent[]): MapAgent[] {
+export function agentsOf(readers: { id: string }[], specialists: MapAgent[]): MapAgent[] {
   const names = new Map([['chat', 'Chat'], ...specialists.map((s) => [s.id, s.name] as const)]);
-  for (const page of pages) {
-    for (const id of Object.keys(page.opens)) {
-      if (!names.has(id)) names.set(id, capital(id));
-    }
-  }
+  for (const { id } of readers) if (!names.has(id)) names.set(id, capital(id));
   return [...names].map(([id, name]) => ({ id, name }));
 }
 
@@ -102,10 +101,10 @@ function useWide(): boolean {
  * a time. Live: `useKnowledgeMap` for the pages, `useAgentMonitor` for the agent's status.
  */
 export function KnowledgeMap({ className }: { className?: string }) {
-  const { map, connected } = useKnowledgeMap();
   const monitor = useAgentMonitor();
   const specialists = useSpecialists();
   const [agentId, setAgentId] = useState('chat');
+  const { map, connected } = useKnowledgeMap(agentId);
   const [paused, setPaused] = useState(false);
 
   const isMobile = useIsMobile();
@@ -130,18 +129,20 @@ export function KnowledgeMap({ className }: { className?: string }) {
   const pages = map?.pages;
   const conversations = map?.conversations;
   const [talksShown, setTalksShown] = useState(true);
-  const agents = useMemo(() => agentsOf(pages ?? [], specialists), [pages, specialists]);
+  const totals = map?.totals;
+  const topics = totals?.topics ?? NONE;
+  const agents = useMemo(() => agentsOf(totals?.agents ?? [], specialists), [totals, specialists]);
   const agent = agents.find((a) => a.id === agentId) ?? { id: 'chat', name: 'Chat' };
   const { circle, shown } = useMemo(() => {
     const all = pages ?? [];
     const shown = all.filter((p) => matches(p, agent.id, monitor.now, filters));
     return {
       shown,
-      circle: circleOf(shown, agent.id, monitor.now, all, talksShown ? conversations : []),
+      circle: circleOf(shown, agent.id, monitor.now, topics, talksShown ? conversations : []),
     };
-  }, [pages, conversations, talksShown, agent.id, monitor.now, filters]);
+  }, [pages, topics, conversations, talksShown, agent.id, monitor.now, filters]);
   const open = pages && openPage(pages, monitor.cards, agent.id);
-  const colorOf = useMemo(() => topicColors(pages ?? []), [pages]);
+  const colorOf = useMemo(() => topicColors(topics), [topics]);
   const linked = useMemo(
     () => neighborsOf(map?.links ?? []).get(selectedId ?? '') ?? new Set<string>(),
     [map, selectedId],
@@ -168,10 +169,10 @@ export function KnowledgeMap({ className }: { className?: string }) {
     [search.kind, foundPages],
   );
   const inView = new Set((view === 'links' ? links : circle).marks.map((m) => m.page.id));
-  const testPages = pages?.filter((p) => p.test).length ?? 0;
 
   const names = new Map(pages?.map((p) => [p.id, p.name]));
-  const topicOf = (page: MapPage) => names.get(page.topicId ?? '') ?? NO_TOPIC;
+  const topicOf = (page: MapPage) =>
+    (page.topicId && topics.find((t) => t.id === page.topicId)?.name) || NO_TOPIC;
   const writerName = (author: string) => {
     const writer = writerOf(author);
     if (writer.kind !== 'agent') return writer.kind === 'person' ? 'A person' : 'A folder';
@@ -205,13 +206,16 @@ export function KnowledgeMap({ className }: { className?: string }) {
     ];
   };
 
-  const selected = pages?.find((p) => p.id === selectedId);
+  // A large map may not have it loaded.
+  const selected = pages?.find((p) => p.id === selectedId) ?? details?.page;
   const panel = selected && (
     <PageDetailsView
       page={selected}
       details={details}
       failed={failed}
+      topics={topics}
       pages={pages ?? []}
+      colorOf={colorOf}
       agentId={agent.id}
       opened={openedText(selected)}
       nameOf={writerName}
@@ -240,7 +244,7 @@ export function KnowledgeMap({ className }: { className?: string }) {
         <h1 className="mr-auto font-semibold text-[28px] leading-tight tracking-tight sm:text-[32px]">
           Knowledge
         </h1>
-        {Boolean(pages?.length) && (
+        {Boolean(totals?.pages) && (
           <>
             <SearchBox question={question} onAsk={setQuestion} />
             <FilterButton
@@ -268,7 +272,7 @@ export function KnowledgeMap({ className }: { className?: string }) {
         )}
       </header>
 
-      {!pages ? (
+      {!pages || !totals ? (
         <p role="status" className="text-sm text-zinc-600 dark:text-zinc-300">
           Connecting to the knowledge map…
         </p>
@@ -279,7 +283,7 @@ export function KnowledgeMap({ className }: { className?: string }) {
               Connection lost. The map may be out of date until it is back.
             </p>
           )}
-          {pages.length === 0 ? (
+          {totals.pages === 0 ? (
             <p className="text-sm text-zinc-600 dark:text-zinc-300">
               No pages yet. Agents fill this map as they work: each page one of them writes shows up
               here.
@@ -315,10 +319,16 @@ export function KnowledgeMap({ className }: { className?: string }) {
                 </fieldset>
                 <Lead circle={circle} agent={agent} open={open} />
               </div>
-              {testPages > 0 && (
+              {totals.test > 0 && (
                 <p className="self-start rounded-md border border-amber-600 px-2.5 py-1 text-amber-900 text-sm dark:border-amber-400 dark:text-amber-300">
-                  Showing test data: {testPages} of these {pages.length} pages are made up. Agents
+                  Showing test data: {totals.test} of these {totals.pages} pages are made up. Agents
                   never see them.
+                </p>
+              )}
+              {map.large && !map.loading && pages.length > 0 && (
+                <p className="text-sm text-zinc-600 dark:text-zinc-300">
+                  Showing the {pages.length.toLocaleString()} pages {agent.name} reads most, of{' '}
+                  {totals.pages.toLocaleString()} in all. Search finds the others.
                 </p>
               )}
               <SearchResults
@@ -335,7 +345,11 @@ export function KnowledgeMap({ className }: { className?: string }) {
               >
                 {circle.marks.length === 0 ? (
                   <p role="status" className="py-10 text-center text-sm">
-                    No pages match these filters.
+                    {map.loading
+                      ? `Loading the pages ${agent.name} has read…`
+                      : map.large && !pages.length
+                        ? `${agent.name} has not read any of the ${totals.pages.toLocaleString()} pages yet.`
+                        : 'No pages match these filters.'}
                   </p>
                 ) : view === 'groups' ? (
                   <KnowledgeGroups
